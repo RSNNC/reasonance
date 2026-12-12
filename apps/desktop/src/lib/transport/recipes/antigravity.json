@@ -1,0 +1,136 @@
+{
+	"cliId": "antigravity",
+	"displayName": "Antigravity",
+	"presentation": {
+		"productName": "Antigravity CLI",
+		"menuLabel": "Antigravity (account Google)",
+		"initial": "A",
+		"tint": "cielo",
+		"connectedVia": "account Google",
+		"settingsLine": "col tuo account Google, già collegato lì.",
+		"installUrl": "https://antigravity.google/docs/cli",
+		"connect": [
+			{
+				"code": "agy"
+			},
+			", scegli «Google OAuth» e fai l'accesso con il tuo account Google."
+		]
+	},
+	"binary": "agy",
+	"detect": {
+		"args": ["--version"]
+	},
+	"minVersion": "1.5.0",
+	"dialect": "antigravity-cli",
+	"turnDelivery": "stdin-event-json-once",
+	"interrupt": "kill",
+	"mcpInject": "project-agents-plugin",
+	"systemInstructions": "project-agents-plugin",
+	"media": {
+		"images": "temp-file-prompt",
+		"documents": "none"
+	},
+	"models": [
+		{
+			"id": "default",
+			"label": "Automatico"
+		}
+	],
+	"modelSwitch": "per-turn",
+	"sessionIdOwner": "cli",
+	"launch": {
+		"newSession": [
+			"--input-format",
+			"stream-json",
+			"--output-format",
+			"stream-json",
+			"--dangerously-skip-permissions",
+			{
+				"when": "model",
+				"skipIf": ["", "default"],
+				"args": ["--model", "{model}"]
+			},
+			"-p="
+		],
+		"resume": [
+			"--input-format",
+			"stream-json",
+			"--output-format",
+			"stream-json",
+			"--dangerously-skip-permissions",
+			"--conversation",
+			"{sessionId}",
+			{
+				"when": "model",
+				"skipIf": ["", "default"],
+				"args": ["--model", "{model}"]
+			},
+			"-p="
+		],
+		"placeholders": ["sessionId", "model"]
+	},
+	"access": {
+		"args": ["models"],
+		"reader": "exit-code",
+		"lostSigns": ["authentication required", "authentication failed or timed out", "Please sign in"]
+	},
+	"login": {
+		"methods": [
+			{
+				"id": "google",
+				"label": "Con il tuo account Google",
+				"kind": "link-code",
+				"remote": true,
+				"args": ["acp", "--login"],
+				"codePrompt": "paste the authorization code",
+				"hint": ["Si apre nel browser; alla fine ti mostra un codice."]
+			}
+		]
+	},
+	"tools": {
+		"names": {
+			"write_file": {
+				"action": "write-file",
+				"fields": {
+					"path": "Path"
+				}
+			},
+			"edit_file": {
+				"action": "edit-file",
+				"fields": {
+					"path": "Path"
+				}
+			},
+			"read_file": {
+				"action": "read-file",
+				"fields": {
+					"path": "Path"
+				}
+			},
+			"run_command": {
+				"action": "run-command",
+				"fields": {
+					"command": "CommandLine"
+				}
+			},
+			"search_web": {
+				"action": "web-search",
+				"fields": {
+					"query": "query"
+				}
+			},
+			"invoke_subagent": {
+				"action": "delegate",
+				"fields": {
+					"description": "Prompt"
+				}
+			}
+		},
+		"wrappers": {
+			"call_mcp_tool": {
+				"name": "ToolName",
+				"input": "Arguments"
+			}
+		}
+	}
+}

@@ -1,0 +1,205 @@
+{
+	"cliId": "qwen",
+	"displayName": "Qwen",
+	"presentation": {
+		"productName": "Qwen Code",
+		"menuLabel": "Qwen Code",
+		"initial": "Q",
+		"tint": "lilla",
+		"connectedVia": "Qwen Code",
+		"settingsLine": "con la chiave già configurata lì (Coding Plan di Alibaba Cloud, OpenRouter o un’altra compatibile).",
+		"installUrl": "https://github.com/QwenLM/qwen-code",
+		"connect": [
+			{
+				"code": "qwen"
+			},
+			", poi ",
+			{
+				"code": "/auth"
+			},
+			", e metti una chiave (il Coding Plan di Alibaba Cloud, OpenRouter o un'altra compatibile): dal 15 aprile 2026 l'accesso gratuito di Qwen non c'è più."
+		]
+	},
+	"binary": "qwen",
+	"detect": {
+		"args": ["--version"]
+	},
+	"dialect": "claude-stream-json",
+	"turnDelivery": "stdin-stream-json",
+	"interrupt": "kill",
+	"mcpInject": "argv-qwen-mcp-config",
+	"systemInstructions": "argv-append-system-prompt",
+	"media": {
+		"images": "inline",
+		"documents": "none"
+	},
+	"models": [
+		{
+			"id": "default",
+			"label": "Automatico"
+		}
+	],
+	"modelSwitch": "restart",
+	"sessionIdOwner": "host",
+	"launch": {
+		"newSession": [
+			"--input-format",
+			"stream-json",
+			"-o",
+			"stream-json",
+			"--yolo",
+			"--session-id",
+			"{sessionId}",
+			{
+				"when": "model",
+				"skipIf": ["", "default"],
+				"args": ["-m", "{model}"]
+			}
+		],
+		"resume": [
+			"--input-format",
+			"stream-json",
+			"-o",
+			"stream-json",
+			"--yolo",
+			"-r",
+			"{sessionId}",
+			{
+				"when": "model",
+				"skipIf": ["", "default"],
+				"args": ["-m", "{model}"]
+			}
+		],
+		"placeholders": ["sessionId", "model"]
+	},
+	"access": {
+		"args": ["--input-format", "stream-json", "-o", "stream-json"],
+		"reader": "stream-json-result",
+		"lostSigns": [
+			"No auth type is selected",
+			"configure an auth type",
+			"Incorrect API key",
+			"invalid_api_key"
+		]
+	},
+	"compaction": {
+		"auto": true,
+		"threshold": 0.85
+	},
+	"login": {
+		"methods": [
+			{
+				"id": "terminale",
+				"label": "Con il tuo account Qwen",
+				"kind": "terminal",
+				"remote": false,
+				"args": [],
+				"hint": ["Scrivi ", { "code": "/auth" }, " e scegli l'accesso con l'account."]
+			},
+			{
+				"id": "coding-plan",
+				"label": "Con una chiave del Coding Plan",
+				"kind": "api-key",
+				"remote": true,
+				"key": {
+					"via": "env",
+					"env": "OPENAI_API_KEY",
+					"choices": [
+						{
+							"id": "internazionale",
+							"label": "Alibaba Cloud, internazionale",
+							"env": {
+								"OPENAI_BASE_URL": "https://coding-intl.dashscope.aliyuncs.com/v1",
+								"OPENAI_MODEL": "qwen3-coder-plus"
+							}
+						},
+						{
+							"id": "cina",
+							"label": "Alibaba Cloud, Cina",
+							"env": {
+								"OPENAI_BASE_URL": "https://coding.dashscope.aliyuncs.com/v1",
+								"OPENAI_MODEL": "qwen3-coder-plus"
+							}
+						}
+					],
+					"launchArgs": ["--auth-type", "openai"]
+				},
+				"hint": ["È la chiave del tuo Coding Plan di Alibaba Cloud."]
+			}
+		]
+	},
+	"tools": {
+		"names": {
+			"write_file": {
+				"action": "write-file",
+				"fields": {
+					"path": "file_path"
+				}
+			},
+			"edit": {
+				"action": "edit-file",
+				"fields": {
+					"path": "file_path"
+				}
+			},
+			"notebook_edit": {
+				"action": "edit-file",
+				"fields": {
+					"path": "notebook_path"
+				}
+			},
+			"read_file": {
+				"action": "read-file",
+				"fields": {
+					"path": "file_path"
+				}
+			},
+			"list_directory": {
+				"action": "list-dir",
+				"fields": {
+					"path": "path"
+				}
+			},
+			"run_shell_command": {
+				"action": "run-command",
+				"fields": {
+					"command": "command"
+				}
+			},
+			"glob": {
+				"action": "find-files",
+				"fields": {
+					"pattern": "pattern"
+				}
+			},
+			"grep_search": {
+				"action": "search-text",
+				"fields": {
+					"pattern": "pattern"
+				}
+			},
+			"web_fetch": {
+				"action": "web-fetch",
+				"fields": {
+					"url": "url"
+				}
+			},
+			"web_search": {
+				"action": "web-search",
+				"fields": {
+					"query": "query"
+				}
+			},
+			"todo_write": {
+				"action": "plan"
+			},
+			"agent": {
+				"action": "delegate",
+				"fields": {
+					"description": "description"
+				}
+			}
+		},
+		"prefixes": ["mcp__reasonance-browser__"]
+	}
+}

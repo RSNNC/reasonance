@@ -1,0 +1,279 @@
+name: Release
+
+# Su tag `vX.Y.Z`: builda Linux e Windows, firma (minisign), pubblica su reasonance-build con auto-update.
+# 📌 POLITICA DELLE VERSIONI: dal 2026-12-12 si pubblica OGNI versione, anche le intermedie (2.1.0…). Il
+# proprietario: con la repo pubblica i minuti di GitHub non sono più un limite, quindi non ha più senso
+# tenere fuori le intermedie (prima, dal 2026-10-30, uscivano solo le maggiori). Si pubblicano solo
+# versioni pulite `X.Y.Z`: niente tag di prova (`v2.1.0-prova.1`), che il filtro e `create-release` scartano. Linux = binario nudo + manifest custom `latest.json` (piatto, retrocompatibile con
+# le v0.0.x già installate). Windows (NSIS) = bundle + updater Tauri → `latest-tauri.json`.
+# ⏸️ macOS SOSPESO dal 2026-10-29 (decisione dell'utente: le prime prove sono su Linux e Windows;
+# i minuti macOS costano 10 volte quelli Linux). Il job resta qui spento: per riattivarlo, togli
+# `if: false` dal job `macos` e rimetti `macos` e `darwin-aarch64` nel job `manifest` (#331).
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+env:
+  BUILD_REPO: RSNNC/reasonance-build
+
+jobs:
+  # 1) Crea la release (vuota) su reasonance-build; gli altri job ci caricano gli asset.
+  create-release:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        run: |
+          set -euo pipefail
+          V="${GITHUB_REF_NAME#v}"
+          if ! [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::v$V non è una versione pulita (X.Y.Z): i tag di prova non si pubblicano"
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+      - name: Crea release su reasonance-build
+        env:
+          GH_TOKEN: ${{ secrets.BUILD_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          V="${GITHUB_REF_NAME#v}"
+          if gh release view "v$V" --repo "$BUILD_REPO" >/dev/null 2>&1; then
+            echo "release v$V già esistente"; exit 0
+          fi
+          gh release create "v$V" --repo "$BUILD_REPO" \
+            --title "Reasonance v$V" \
+            --notes "Build automatica dal tag v$V — Linux (binario nudo) e Windows (NSIS), aggiornamento automatico firmato." \
+            --latest
+
+  # 2) Linux: binario nudo + tarball + latest.json (piatto, updater custom).
+  linux:
+    needs: create-release
+    # ⚠️ NON `ubuntu-latest`: il 30/10/2026 era già Ubuntu 26.04 (glibc 2.43) e il binario 1.0.0 non partiva
+    # su Debian 13 / Ubuntu 24.04 («GLIBC_2.43 not found») — e l'aggiornamento automatico l'avrebbe
+    # installato sopra le app funzionanti. Si compila sulla base più VECCHIA disponibile: il binario
+    # chiede la glibc di chi compila, e gira su tutte le distribuzioni da lì in su.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Deps Tauri (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev libspeechd-dev libclang-dev clang libasound2-dev cmake build-essential patchelf curl wget file
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+          # La chiave di rust-cache distingue «Linux», non la versione di Ubuntu: il 30/10 ha riportato su
+          # 22.04 la cache compilata su 26.04 (aws-lc-sys con i simboli `__isoc23_*` di glibc 2.38+) e il
+          # collegamento è fallito. Una cache per immagine.
+          key: ubuntu-22.04
+      # rust-cache, prima di salvare, cancella i FILE delle cartelle di `target/` che non sono profili
+      # cargo: `target/sherpa-onnx-prebuilt/` torna dalla cache VUOTA. Il build script di
+      # sherpa-onnx-sys non riparte (risulta già eseguito) e, se ripartisse, vedrebbe la cartella
+      # `lib/` e la darebbe per buona → «could not find native static library sherpa-onnx-c-api».
+      # Si cancellano la cartella e l'esito del build script: riscarica le librerie (#305).
+      - name: sherpa-onnx — librerie native da riscaricare
+        working-directory: apps/desktop/src-tauri
+        shell: bash
+        run: rm -rf target/sherpa-onnx-prebuilt target/*/build/sherpa-onnx-sys-* target/*/.fingerprint/sherpa-onnx-sys-* target/*/*/build/sherpa-onnx-sys-* target/*/*/.fingerprint/sherpa-onnx-sys-*
+      - run: pnpm install --frozen-lockfile
+      - run: node apps/desktop/packaging/bump-version.mjs "${{ needs.create-release.outputs.version }}"
+      - name: Build frontend + binario nudo
+        run: |
+          pnpm build
+          pnpm --filter ./apps/desktop exec tauri build --no-bundle
+      - name: Il binario deve girare anche sulle distribuzioni di qualche anno fa (glibc ≤ 2.35)
+        run: |
+          set -euo pipefail
+          MAX="$(objdump -T apps/desktop/src-tauri/target/release/reasonance | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)"
+          echo "glibc più nuova richiesta dal binario: $MAX"
+          if [ "$(printf '%s\n' "$MAX" 2.35 | sort -V | tail -1)" != "2.35" ]; then
+            echo "::error::il binario chiede glibc $MAX (> 2.35): non partirebbe su Debian 12, Ubuntu 22.04/24.04. Non pubblico."
+            exit 1
+          fi
+      - name: Pacchettizza + firma + latest.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          set -euo pipefail
+          V="${{ needs.create-release.outputs.version }}"
+          ROOT="$(pwd)"
+          chmod +x apps/desktop/packaging/linux/*.sh
+          apps/desktop/packaging/linux/package.sh "$V" apps/desktop/src-tauri/target/release/reasonance dist
+          # `pnpm --filter … exec` gira con cwd in apps/desktop → il file va passato ASSOLUTO.
+          pnpm --filter ./apps/desktop exec tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p '' "$ROOT/dist/reasonance"
+          SIG="$(base64 -d "$ROOT/dist/reasonance.sig")"
+          jq -n --arg v "$V" --arg notes "Reasonance $V" \
+            --arg url "https://github.com/$BUILD_REPO/releases/download/v$V/reasonance" \
+            --arg sig "$SIG" \
+            '{version:$v, notes:$notes, url:$url, signature:$sig}' > dist/latest.json
+      - name: Pubblica asset Linux
+        env:
+          GH_TOKEN: ${{ secrets.BUILD_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          V="${{ needs.create-release.outputs.version }}"
+          gh release upload "v$V" --repo "$BUILD_REPO" --clobber \
+            "dist/reasonance-$V-linux-x86_64.tar.gz" "dist/reasonance" "dist/latest.json"
+
+  # 3) Windows: NSIS .exe + updater artifacts (firmati da tauri build).
+  windows:
+    needs: create-release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      sig: ${{ steps.pub.outputs.sig }}
+      url: ${{ steps.pub.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      # rust-cache, prima di salvare, cancella i FILE delle cartelle di `target/` che non sono profili
+      # cargo: `target/sherpa-onnx-prebuilt/` torna dalla cache VUOTA. Il build script di
+      # sherpa-onnx-sys non riparte (risulta già eseguito) e, se ripartisse, vedrebbe la cartella
+      # `lib/` e la darebbe per buona → «could not find native static library sherpa-onnx-c-api».
+      # Si cancellano la cartella e l'esito del build script: riscarica le librerie (#305).
+      - name: sherpa-onnx — librerie native da riscaricare
+        working-directory: apps/desktop/src-tauri
+        shell: bash
+        run: rm -rf target/sherpa-onnx-prebuilt target/*/build/sherpa-onnx-sys-* target/*/.fingerprint/sherpa-onnx-sys-* target/*/*/build/sherpa-onnx-sys-* target/*/*/.fingerprint/sherpa-onnx-sys-*
+      - run: pnpm install --frozen-lockfile
+      - run: node apps/desktop/packaging/bump-version.mjs "${{ needs.create-release.outputs.version }}"
+      - name: Build (NSIS + updater artifacts)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          pnpm build
+          pnpm --filter ./apps/desktop exec tauri build
+      - id: pub
+        env:
+          GH_TOKEN: ${{ secrets.BUILD_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          V="${{ needs.create-release.outputs.version }}"
+          base="apps/desktop/src-tauri/target/release/bundle/nsis"
+          sig=$(find "$base" -name '*-setup.exe.sig' | head -1)
+          exe="${sig%.sig}"
+          if [ -z "$sig" ] || [ ! -f "$exe" ]; then
+            echo "::error::artefatti NSIS non trovati"; ls -R "$base" || true; exit 1
+          fi
+          gh release upload "v$V" --repo "$BUILD_REPO" --clobber "$exe" "$sig"
+          name=$(basename "$exe")
+          SIGV=$(cat "$sig")
+          { echo "sig<<EOF"; echo "$SIGV"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+          echo "url=https://github.com/$BUILD_REPO/releases/download/v$V/$name" >> "$GITHUB_OUTPUT"
+
+  # 3bis) AUR: aggiorna `reasonance-bin` (Arch) appena il pacchetto Linux è pubblicato. Il lavoro sta in
+  #       `aur.yml`, che si può lanciare anche a mano quando cambia solo il PKGBUILD (sale `pkgrel`).
+  aur:
+    needs: [create-release, linux]
+    uses: ./.github/workflows/aur.yml
+    with:
+      versione: ${{ needs.create-release.outputs.version }}
+      pubblica: true
+    secrets: inherit
+
+  # 4) macOS Apple Silicon: .app.tar.gz (updater) + .dmg (primo install). ⏸️ SOSPESO (vedi in cima).
+  macos:
+    if: false
+    needs: create-release
+    runs-on: macos-14
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      sig: ${{ steps.pub.outputs.sig }}
+      url: ${{ steps.pub.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      # rust-cache, prima di salvare, cancella i FILE delle cartelle di `target/` che non sono profili
+      # cargo: `target/sherpa-onnx-prebuilt/` torna dalla cache VUOTA. Il build script di
+      # sherpa-onnx-sys non riparte (risulta già eseguito) e, se ripartisse, vedrebbe la cartella
+      # `lib/` e la darebbe per buona → «could not find native static library sherpa-onnx-c-api».
+      # Si cancellano la cartella e l'esito del build script: riscarica le librerie (#305).
+      - name: sherpa-onnx — librerie native da riscaricare
+        working-directory: apps/desktop/src-tauri
+        shell: bash
+        run: rm -rf target/sherpa-onnx-prebuilt target/*/build/sherpa-onnx-sys-* target/*/.fingerprint/sherpa-onnx-sys-* target/*/*/build/sherpa-onnx-sys-* target/*/*/.fingerprint/sherpa-onnx-sys-*
+      - run: pnpm install --frozen-lockfile
+      - run: node apps/desktop/packaging/bump-version.mjs "${{ needs.create-release.outputs.version }}"
+      - name: Build (app + dmg + updater artifacts)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          pnpm build
+          pnpm --filter ./apps/desktop exec tauri build --target aarch64-apple-darwin
+      - id: pub
+        env:
+          GH_TOKEN: ${{ secrets.BUILD_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          V="${{ needs.create-release.outputs.version }}"
+          root="apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle"
+          sig=$(find "$root/macos" -name '*.app.tar.gz.sig' | head -1)
+          tgz="${sig%.sig}"
+          dmg=$(find "$root/dmg" -name '*.dmg' | head -1)
+          if [ -z "$sig" ] || [ ! -f "$tgz" ]; then
+            echo "::error::artefatti macOS non trovati"; ls -R "$root" || true; exit 1
+          fi
+          gh release upload "v$V" --repo "$BUILD_REPO" --clobber "$tgz" "$sig" ${dmg:+"$dmg"}
+          name=$(basename "$tgz")
+          SIGV=$(cat "$sig")
+          { echo "sig<<EOF"; echo "$SIGV"; echo "EOF"; } >> "$GITHUB_OUTPUT"
+          echo "url=https://github.com/$BUILD_REPO/releases/download/v$V/$name" >> "$GITHUB_OUTPUT"
+
+  # 5) Manifest Tauri → latest-tauri.json. Solo Windows finché macOS è sospeso: con `macos` fra i
+  #    `needs`, un job saltato farebbe saltare anche questo, e il manifest non uscirebbe mai (#331).
+  manifest:
+    needs: [create-release, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assembla e pubblica latest-tauri.json
+        env:
+          GH_TOKEN: ${{ secrets.BUILD_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          V="${{ needs.create-release.outputs.version }}"
+          DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          jq -n \
+            --arg v "$V" --arg notes "Reasonance $V" --arg date "$DATE" \
+            --arg wsig "${{ needs.windows.outputs.sig }}" --arg wurl "${{ needs.windows.outputs.url }}" \
+            '{version:$v, notes:$notes, pub_date:$date, platforms:{
+               "windows-x86_64":{signature:$wsig, url:$wurl}
+             }}' > latest-tauri.json
+          cat latest-tauri.json
+          gh release upload "v$V" --repo "$BUILD_REPO" --clobber latest-tauri.json

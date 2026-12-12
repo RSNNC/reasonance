@@ -1,0 +1,171 @@
+/* Menu e conferme — .menu, .conferma, .velo, .viste, .segmenti, .interruttore
+   Regola: ciò che sale sopra il lavoro ha la carta più alta, il raggio della finestra e l'ombra lontana, come la scheda
+   del punto (base: ciò che sale con ombra e raggio 10-12, R04 menu «+», R20). Un menu nasce dal comando che lo apre e
+   gli sta accanto; dentro, le voci sono righe intere da toccare, con il loro stato in parole sotto il nome. La scelta
+   fatta porta la spunta (il modello scelto con la spunta a destra è il tratto comune dei menu dei modelli: R39 v0 e
+   R37 Claude Code, concorrenti, solo come convenzione del genere). In fondo, separata, l'azione che porta fuori («Collega
+   un'altra AI», come «Add models» in R39).
+   Movimento: entra salendo di poco e sfumando (500 ms, curva d'entrata; opacità 400 ms ease), esce sfumando con passo
+   costante (300 ms lineare), come la scheda: R01 apre il menu in 267 ms ed esce in 266 ms, sfumando. Esc chiude e il
+   fuoco torna al comando. Movimento ridotto: solo la dissolvenza.
+   La conferma è una finestra al centro, sopra un velo: per le scelte che cambiano qualcosa sul disco (il nome della
+   cartella nuova al primo invio, P3; eliminare, giro 4). */
+
+.menu {
+  position: fixed; z-index: 45; left: var(--x, 0rem); top: var(--y, 0rem);
+  width: var(--scheda-larghezza); max-height: calc(var(--altezza-finestra) - var(--s-16));
+  overflow-y: auto; overscroll-behavior: contain;
+  display: grid; gap: var(--s-1); padding: var(--s-2);
+  background: var(--c-superficie-sopra); color: var(--c-testo);
+  border-radius: var(--r-finestra); box-shadow: var(--ombra-sopra);
+  font-size: var(--testo-piccolo);
+}
+.menu__titolo { padding: var(--s-2) var(--s-2) var(--s-1); font-weight: var(--peso-forte); font-size: var(--testo-base); }
+.menu__gruppo { padding: var(--s-3) var(--s-2) var(--s-1); color: var(--c-testo-3); font-size: var(--testo-minimo); }
+.menu__frase { padding: var(--s-1) var(--s-2) var(--s-2); color: var(--c-testo-2); }
+.menu__voce {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s-3);
+  width: 100%; min-height: var(--comando-tocco); padding: var(--s-2); border: 0; border-radius: var(--r-comando);
+  background: transparent; color: inherit; text-align: start; text-decoration: none;
+  transition: background-color var(--t-rapido) var(--curva-standard);
+}
+.menu__voce > span:first-child { display: grid; gap: 0; min-width: 0; }
+.menu__voce b { font-weight: var(--peso-medio); color: var(--c-testo); }
+button.menu__voce:hover, a.menu__voce:hover { background: var(--c-fondo); }
+.menu__voce[aria-disabled="true"] { cursor: default; }
+.menu__voce[aria-disabled="true"] b { color: var(--c-testo-2); }
+.menu__voce[aria-disabled="true"]:hover { background: transparent; }
+.menu__voce > .icona { color: var(--c-accento); opacity: 0; }
+.menu__voce[aria-checked="true"] > .icona { opacity: 1; }
+.menu__voce kbd { font: inherit; color: var(--c-testo-3); font-size: var(--testo-minimo); }
+.menu__stato { color: var(--c-testo-3); font-size: var(--testo-minimo); }
+.menu__nota { color: var(--c-testo-3); font-size: var(--testo-minimo); white-space: nowrap; }
+.menu__voce--ai { display: grid; justify-content: stretch; background: var(--c-fondo); }
+.menu__modelli { display: grid; gap: 0; }
+.menu__modello {
+  display: flex; align-items: center; justify-content: space-between; min-height: var(--comando-altezza);
+  padding: 0 var(--s-2); border: 0; border-radius: var(--r-chip); background: transparent; color: var(--c-testo-2); text-align: start;
+  transition: background-color var(--t-rapido) var(--curva-standard), color var(--t-rapido) var(--curva-standard);
+}
+.menu__modello:hover { background: var(--c-superficie-sopra); color: var(--c-testo); }
+.menu__modello .icona { color: var(--c-accento); opacity: 0; }
+.menu__modello[aria-checked="true"] { color: var(--c-testo); font-weight: var(--peso-medio); }
+.menu__modello[aria-checked="true"] .icona { opacity: 1; }
+.menu__spazio { margin-top: var(--s-2); padding: var(--s-2); border-top: var(--filetto) solid var(--c-linea); color: var(--c-testo-3); font-size: var(--testo-minimo); }
+.menu__piede {
+  display: flex; align-items: center; gap: var(--s-2); min-height: var(--comando-tocco); padding: 0 var(--s-2);
+  border: 0; border-top: var(--filetto) solid var(--c-linea); border-radius: 0; background: transparent; color: var(--c-testo-2);
+  transition: background-color var(--t-rapido) var(--curva-standard), color var(--t-rapido) var(--curva-standard);
+}
+.menu__piede:not([aria-disabled="true"]):hover { background: var(--c-fondo); color: var(--c-testo); }
+.menu__piede[aria-disabled="true"] { cursor: default; }
+.menu [data-cartella-chat], .menu [data-cartella-casa] { display: grid; gap: var(--s-1); }
+.menu [hidden] { display: none; }
+:root[data-scena="casa"] [data-nuova-chat], :root[data-scena="casa"] .menu__spazio { display: none; }
+
+/* la conferma, al centro, sopra un velo */
+.velo { position: fixed; inset: 0; z-index: 46; background: var(--c-velo-fondo); }
+.conferma {
+  position: fixed; z-index: 47; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(var(--conferma-larghezza), calc(var(--larghezza-finestra) - var(--s-8)));
+  display: grid; gap: var(--s-3); padding: var(--s-6);
+  max-height: calc(var(--altezza-finestra-dinamica) - var(--s-4)); overflow-y: auto; overscroll-behavior: contain; /* P2: dove lo schermo è più basso della domanda (326×326, telefono girato) scorre dentro, e il nome, l'errore e i comandi si raggiungono */
+  background: var(--c-superficie-sopra); border-radius: var(--r-finestra); box-shadow: var(--ombra-sopra);
+}
+.conferma__titolo { font-size: var(--testo-grande); font-weight: var(--peso-forte); letter-spacing: var(--spaziatura-titolo); line-height: var(--interlinea-stretta); }
+.conferma__frase { color: var(--c-testo-2); }
+.conferma__campo {
+  min-height: var(--comando-tocco); padding: 0 var(--s-3); border: var(--filetto) solid var(--c-linea-forte); border-radius: var(--r-comando);
+  background: var(--c-superficie-alta); font-size: var(--testo-medio); color: var(--c-testo);
+}
+.conferma__campo:focus { outline: 0; border-color: var(--c-accento); box-shadow: 0 0 0 var(--s-1) var(--c-accento-velo); }
+.conferma__dove { display: flex; align-items: center; gap: var(--s-2); color: var(--c-testo-3); font-size: var(--testo-piccolo); }
+.conferma__dove b { color: var(--c-testo-2); font-weight: var(--peso-medio); }
+.conferma__comandi { display: flex; justify-content: flex-end; gap: var(--s-2); margin-top: var(--s-2); }
+
+/* le viste del risultato: la pagina, la cartella, la storia (D11) */
+.viste { display: flex; flex-wrap: wrap; max-width: 100%; gap: var(--s-1); } /* P4-costruzione: a 320 px le tre schede andavano 3 px oltre il foglio: a capo invece che fuori */
+.viste__vista {
+  min-height: var(--comando-altezza); padding: 0 var(--s-2); border: 0; border-radius: var(--r-comando);
+  background: transparent; color: var(--c-testo-3); font-size: var(--testo-piccolo); font-weight: var(--peso-medio);
+  transition: background-color var(--t-rapido) var(--curva-standard), color var(--t-rapido) var(--curva-standard);
+}
+.viste__vista[aria-selected="true"] { color: var(--c-testo); box-shadow: inset 0 calc(-1 * var(--filetto-forte)) 0 var(--c-testo); border-radius: 0; }
+.viste__vista[aria-disabled="true"] { cursor: default; }
+.viste__vista:not([aria-disabled="true"]):not([aria-selected="true"]):hover { color: var(--c-testo); }
+
+/* segmenti e interruttori delle impostazioni */
+.segmenti { display: inline-flex; padding: var(--filetto-forte); gap: var(--filetto-forte); border-radius: var(--r-comando); background: var(--c-fondo); box-shadow: inset 0 0 0 var(--filetto) var(--c-linea); }
+.segmenti > button {
+  min-height: var(--comando-altezza); padding: 0 var(--s-3); border: 0; border-radius: var(--r-chip);
+  background: transparent; color: var(--c-testo-2); font-size: var(--testo-piccolo); font-weight: var(--peso-medio);
+  transition: background-color var(--t-rapido) var(--curva-standard), color var(--t-rapido) var(--curva-standard), box-shadow var(--t-rapido) var(--curva-standard);
+}
+.segmenti > button[aria-checked="true"] { background: var(--c-superficie-alta); color: var(--c-testo); box-shadow: var(--ombra-fotogramma), 0 0 0 var(--filetto) var(--segmento-scelto-filetto); } /* d11: di notte il filetto stacca la voce scelta dal fondo del gruppo (3:1; token.css) */
+.segmenti > button:not([aria-checked="true"]):not(:disabled):hover { color: var(--c-testo); background: var(--c-superficie-sopra); }
+.interruttore {
+  position: relative; flex: none; width: var(--s-10); height: var(--s-6); padding: 0; border: 0; border-radius: var(--s-3);
+  background: var(--c-linea-forte); transition: background-color var(--t-breve) var(--curva-standard), box-shadow var(--t-breve) var(--curva-standard);
+}
+.interruttore::after {
+  content: ""; position: absolute; top: var(--filetto-forte); left: var(--filetto-forte);
+  width: calc(var(--s-6) - 2 * var(--filetto-forte)); height: calc(var(--s-6) - 2 * var(--filetto-forte));
+  border-radius: var(--r-tondo); background: var(--c-superficie-alta); box-shadow: var(--ombra-fotogramma);
+  transition: transform var(--t-breve) var(--curva-entrata), background-color var(--t-breve) var(--curva-standard);
+}
+/* v1.8.21 (nota 2 del giudizio della coautore, «sì» del proprietario, 10/12/2026): lo spento ha il suo confine. Il binario spento (--c-linea-forte) stava a 1,58:1 sul fondo di giorno e a 1,47:1 di notte, e con
+   «Più contrasto» non cambiava (cambiava solo il testo): l'interruttore spento quasi non si vedeva. Ora lo spento ha un contorno e un pallino scuri (--interruttore-spento, token.css: 5,0-6,6:1 sul fondo, 14-19:1 con
+   «Più contrasto»), il pallino a sinistra; l'acceso resta il riempimento d'accento con il pallino chiaro a destra. È la forma che i colori forzati hanno dalla v1.8.11 (RG22), ora anche col sistema normale. La forma
+   (40 × 24, il pallino di 20) e il riempimento non cambiano. Passandoci sopra il contorno e il pallino scuriscono (--interruttore-spento-sopra). Fermo (`disabled`, `aria-disabled`) resta com'era: non si può usare. */
+.interruttore:not([aria-checked="true"]):not(:disabled):not([aria-disabled="true"]) { box-shadow: inset 0 0 0 var(--filetto-forte) var(--interruttore-spento); }
+.interruttore:not([aria-checked="true"]):not(:disabled):not([aria-disabled="true"])::after { background: var(--interruttore-spento); box-shadow: none; }
+.interruttore:not([aria-checked="true"]):not(:disabled):not([aria-disabled="true"]):hover { box-shadow: inset 0 0 0 var(--filetto-forte) var(--interruttore-spento-sopra); }
+.interruttore:not([aria-checked="true"]):not(:disabled):not([aria-disabled="true"]):hover::after { background: var(--interruttore-spento-sopra); }
+.interruttore[aria-checked="true"] { background: var(--c-accento); }
+.interruttore[aria-checked="true"]:not(:disabled):hover { background: var(--c-accento); box-shadow: inset 0 0 0 var(--filetto-forte) transparent, 0 0 0 var(--s-1) var(--c-accento-velo); } /* v1.8.21: il livello interno trasparente fa sì che il contorno dello spento e l'alone dell'acceso si trasformino l'uno nell'altro (due ombre di tipo diverso non si interpolano: il contorno scattava mentre il binario sfumava) */
+.interruttore[aria-checked="true"]::after { transform: translateX(var(--s-4)); }
+/* P13: al tocco l'interruttore resta del suo disegno (--s-10 × --s-6) e si prende in 44 px (--bersaglio-tocco) con un segno invisibile
+   intorno; la misura minima di base.css lo avrebbe allungato a 40 × 44, una pillola alta con il pallino in cima */
+@media (pointer: coarse) {
+  .interruttore { min-block-size: 0; }
+  .interruttore::before { content: ""; position: absolute; inset: min(0px, calc((var(--s-6) - var(--bersaglio-tocco)) / 2)) min(0px, calc((var(--s-10) - var(--bersaglio-tocco)) / 2)); }
+}
+
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  .menu { left: var(--s-2) !important; right: var(--s-2); width: auto; top: auto !important; bottom: var(--s-2); max-height: var(--menu-telefono-altezza); }
+}
+:where(:root[data-stretta]) .menu { left: var(--s-2) !important; right: var(--s-2); width: auto; top: auto !important; bottom: var(--s-2); max-height: var(--menu-telefono-altezza); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+
+/* L'errore del campo della conferma (primo invio: nome vuoto, già usato, con segni che il computer non accetta, cartella
+   che non si crea): una frase sotto il campo, nel colore dell'errore, con il recupero accanto; il campo prende il bordo
+   dell'errore e il fuoco ci torna. Si toglie appena la persona cambia il nome. */
+.conferma__campo[aria-invalid="true"] { border-color: var(--c-errore); }
+.conferma__errore { display: grid; justify-items: start; gap: var(--s-2); color: var(--c-errore); font-size: var(--testo-piccolo); text-wrap: pretty; }
+.conferma__errore .comando { white-space: normal; text-align: start; }
+
+/* M2-correzioni (matrice, famiglia G): i segmenti vanno a capo, ogni segmento tiene la sua etichetta su una riga */
+.segmenti { flex-wrap: wrap; max-width: 100%; }
+.segmenti > button { white-space: nowrap; }
+/* M2-correzioni (matrice, famiglia G): le righe di un menu non spingono più la carta oltre il suo bordo (a 200% «pronta · il tuo
+   abbonamento» e la spunta uscivano a destra): le colonne possono stringersi e il testo va a capo. */
+.menu, .menu__voce--ai, .menu__modelli { grid-template-columns: minmax(0, 1fr); }
+
+/* ── Colori forzati (revisione estetica, d10, bloccante; vale anche per il resto di questo foglio) ─────────────────────────────
+   Regola: coi colori forzati il sistema toglie fondi e ombre, e la voce scelta di un gruppo, l'interruttore e la scheda aperta, che
+   avevano soltanto quelli, diventavano tutti uguali: chi usa uno schema ad alto contrasto non sapeva in che tema era, se un
+   interruttore era acceso, in quale vista si trovava (giudizio d, giro 2; il disegno approvato aveva lo stesso difetto).
+   Ora lo stato si dice con la forma e non con il solo colore: la voce scelta si riempie del colore d'evidenza del sistema (con il
+   suo testo), il gruppo ha il suo contorno; l'interruttore ha un contorno, il pallino a sinistra da spento e a destra, pieno
+   d'evidenza, da acceso (da fermo, nel colore dei comandi spenti); la scheda aperta è sottolineata. Solo colori di sistema (token.css). */
+@media (forced-colors: active) {
+  .segmenti { border: var(--filetto) solid var(--fc-bordo); }
+  .segmenti > button[aria-checked="true"] { forced-color-adjust: none; background: var(--fc-evidenza); color: var(--fc-testo-evidenza); box-shadow: none; }
+  .interruttore { forced-color-adjust: none; background: var(--fc-fondo); box-shadow: inset 0 0 0 var(--filetto-forte) var(--fc-bordo); }
+  .interruttore::after { background: var(--fc-bordo); box-shadow: none; }
+  .interruttore[aria-checked="true"], .interruttore[aria-checked="true"]:not(:disabled):hover { background: var(--fc-evidenza); box-shadow: inset 0 0 0 var(--filetto-forte) var(--fc-evidenza); }
+  .interruttore[aria-checked="true"]::after { background: var(--fc-testo-evidenza); }
+  .interruttore:disabled, .interruttore[aria-disabled="true"] { box-shadow: inset 0 0 0 var(--filetto-forte) var(--fc-spento); }
+  .interruttore:disabled::after, .interruttore[aria-disabled="true"]::after { background: var(--fc-spento); }
+  .interruttore[aria-checked="true"]:disabled, .interruttore[aria-checked="true"][aria-disabled="true"] { background: var(--fc-fondo); }
+  .viste__vista[aria-selected="true"] { box-shadow: none; text-decoration: underline; text-decoration-thickness: var(--filetto-forte); text-underline-offset: var(--s-2); }
+}

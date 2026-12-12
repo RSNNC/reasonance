@@ -1,0 +1,38 @@
+{
+	"name": "reasonance",
+	"version": "2.1.0",
+	"private": true,
+	"license": "SEE LICENSE IN LICENSE",
+	"description": "Reasonance — GUI desktop accessibile attorno alla Claude CLI, harness e deploy. Monorepo (rebuild requirements-first).",
+	"type": "module",
+	"packageManager": "pnpm@12.16.1",
+	"engines": {
+		"node": ">=24",
+		"pnpm": ">=12"
+	},
+	"scripts": {
+		"check": "pnpm -r --if-present check",
+		"test": "pnpm -r --if-present test",
+		"test:a11y": "pnpm -r --if-present test:a11y",
+		"test:e2e": "pnpm -r --if-present test:e2e",
+		"test:all": "pnpm -r --if-present test:all",
+		"collauda": "node tools/collauda.mjs",
+		"build": "pnpm -r --if-present build",
+		"lint": "eslint . && prettier --check .",
+		"format": "prettier --write ."
+	},
+	"devDependencies": {
+		"@eslint/js": "^10.0.1",
+		"@types/node": "^26.6.5",
+		"eslint": "^10.13.0",
+		"eslint-config-prettier": "^10.1.8",
+		"eslint-plugin-svelte": "^3.23.1",
+		"globals": "^17.13.0",
+		"playwright": "catalog:",
+		"prettier": "^3.9.10",
+		"prettier-plugin-svelte": "^4.1.1",
+		"svelte": "^5.57.3",
+		"typescript": "^6.0.3",
+		"typescript-eslint": "^8.72.1"
+	}
+}

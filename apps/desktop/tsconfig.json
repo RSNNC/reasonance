@@ -1,0 +1,9 @@
+{
+	"extends": "$app/tsconfig",
+	"compilerOptions": {
+		"strict": true,
+		"noUncheckedIndexedAccess": true,
+		"sourceMap": true
+	},
+	"include": ["src", "vite.config.ts", "playwright.config.ts", "tests"]
+}

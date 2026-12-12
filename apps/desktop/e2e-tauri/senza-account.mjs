@@ -1,0 +1,304 @@
+#!/usr/bin/env node
+/**
+ * Le prove dell'app vera che girano senza account, coi finti server, ognuna nella sua casa di prova.
+ *
+ * Perché esiste (08/11/2026): `pnpm collauda` lanciava `test:tauri` senza casa di prova, e le prove che la chiedono si
+ * saltavano da sole, dentro file che risultavano «passati». Il verdetto diceva «22 su 22» con 24 prove saltate (il giro da
+ * utente sull'app vera l'ha trovato). Qui ogni gruppo ha la sua casa e i suoi finti, come dicono README.md e l'intestazione
+ * di ogni prova, e **una prova saltata è un rosso**: se una manca, il giro lo dice.
+ *
+ * Restano fuori, e il giro lo stampa: la prova di Codex in `modelli-cli` (usa l'account ChatGPT di chi la lancia),
+ * `pilot-vision`, `cambio-modello`, `cli-lasciate`, `guard` e `account-veri` (mandano richieste a Claude vero, con l'abbonamento di chi
+ * le lancia: `REASONANCE_E2E_AGENT=1`, solo al passo 6 del porting, D21). Solo Linux: i finti sono script di shell, e il lettore di
+ * schermo è AT-SPI.
+ *
+ * Uso: node apps/desktop/e2e-tauri/senza-account.mjs   (dal binario `pnpm -C apps/desktop build:debug`, con un display)
+ *
+ * Una prova sola, o poche, con la stessa casa e gli stessi finti del giro intero (#405: per dire se un rosso è stabile bisogna
+ * poterlo rilanciare da solo, nelle condizioni in cui è rosso): `--solo accesso-perso,collega`. I nomi sono quelli dei file di
+ * `specs/` e dei quattro passi che non sono WebdriverIO: `atspi`, `notifiche`, `dialoghi`, `microfono`.
+ */
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { classificaSaltate, cliMancanti } from './saltate.mjs';
+import { nelMioTurno } from './turno.mjs';
+
+const DESKTOP = resolve(import.meta.dirname, '..');
+const casa = (nome) => mkdtempSync(join(tmpdir(), `reasonance-e2e-${nome}-`));
+
+const GRUPPI = [
+	{
+		nome: 'le istruzioni, i file, il ritorno, Antigravity e il giro da utente (finto modello e finto Gemini)',
+		specs: [
+			'istruzioni',
+			'ripristino',
+			'file-nelle-risposte',
+			'anteprime',
+			'antigravity',
+			'giro-utente',
+			'account-chat',
+			'coautore',
+			'chiave-api'
+		],
+		env: () => {
+			// il «programma del computer»: un `xdg-open` finto, primo nel PATH, che annota che cosa gli si chiede di aprire
+			const d = casa('apri');
+			writeFileSync(join(d, 'xdg-open'), '#!/bin/sh\necho "$*" >> "$(dirname "$0")/aperti.log"\n');
+			chmodSync(join(d, 'xdg-open'), 0o755);
+			return {
+				REASONANCE_E2E_HOME: casa('casa'),
+				REASONANCE_E2E_ISTRUZIONI: '1',
+				REASONANCE_E2E_ANTIGRAVITY: '1',
+				REASONANCE_E2E_APRI: join(d, 'aperti.log'),
+				PATH: `${d}:${process.env.PATH}`
+			};
+		}
+	},
+	{
+		nome: "collegare le CLI, l'accesso perso e gli account (nessun browser si apre)",
+		specs: ['collega', 'accesso-perso', 'account'],
+		env: () => ({
+			REASONANCE_E2E_HOME: casa('collega'),
+			REASONANCE_E2E_COLLEGA: '1',
+			BROWSER: '/bin/true'
+		})
+	},
+	{
+		nome: "un'AI troppo vecchia (un opencode finto alla 1.0.3, primo nel PATH)",
+		specs: ['versione-minima'],
+		env: () => {
+			const d = casa('vecchia');
+			writeFileSync(
+				join(d, 'opencode'),
+				'#!/bin/sh\nif [ "$1" = "--version" ]; then echo 1.0.3; exit 0; fi\n' +
+					'echo "$*" >> "$(dirname "$0")/lanciato.log"; exit 1\n'
+			);
+			chmodSync(join(d, 'opencode'), 0o755);
+			return {
+				REASONANCE_E2E_HOME: casa('casa'),
+				REASONANCE_E2E_ISTRUZIONI: '1',
+				REASONANCE_E2E_VECCHIA: join(d, 'lanciato.log'),
+				PATH: `${d}:${process.env.PATH}`
+			};
+		}
+	},
+	{
+		nome: 'una cartella da fuori: `reasonance <cartella>` e la seconda chiamata (#404, D-Bus privato)',
+		specs: ['da-fuori'],
+		// l'istanza unica passa da D-Bus: un bus di sessione privato, così la prova non parla con un'app aperta da altri
+		prima: ['dbus-run-session', '--'],
+		env: () => {
+			const radice = casa('da-fuori');
+			for (const c of ['negozio-da-fuori', 'blog-da-fuori']) mkdirSync(join(radice, c));
+			return {
+				REASONANCE_E2E_HOME: casa('casa'),
+				REASONANCE_E2E_ISTRUZIONI: '1',
+				REASONANCE_E2E_DA_FUORI: radice,
+				REASONANCE_E2E_ARGOMENTI: JSON.stringify([join(radice, 'negozio-da-fuori')])
+			};
+		}
+	}
+];
+
+if (process.platform !== 'linux') {
+	console.log(
+		'Le prove senza account dell’app vera girano su Linux: qui non si fanno (e lo si dice).'
+	);
+	process.exit(2);
+}
+
+// un solo giro dell'app vera alla volta su questo computer (#405): il secondo aspetta, dicendolo, e riparte da capo col turno in mano
+const uscitaDelTurno = nelMioTurno();
+if (uscitaDelTurno !== null) process.exit(uscitaDelTurno);
+
+const iSolo = process.argv.indexOf('--solo');
+const solo = iSolo > 0 ? new Set((process.argv[iSolo + 1] ?? '').split(',').filter(Boolean)) : null;
+if (iSolo > 0 && solo.size === 0) {
+	console.log(
+		'--solo vuole i nomi di cosa girare, separati da virgole (per esempio `--solo accesso-perso,atspi`)'
+	);
+	process.exit(2);
+}
+const nomi = new Set([
+	...GRUPPI.flatMap((g) => g.specs),
+	'atspi',
+	'notifiche',
+	'dialoghi',
+	'microfono'
+]);
+for (const n of solo ?? []) {
+	if (!nomi.has(n)) {
+		console.log(`--solo: «${n}» non c'è. Ci sono: ${[...nomi].join(', ')}`);
+		process.exit(2);
+	}
+}
+/** Gira questo passo? Sempre, salvo `--solo` che non lo nomina. */
+const gira = (nome) => !solo || solo.has(nome);
+
+let rossi = 0;
+/** Le prove saltate perché manca una CLI, di tutti i gruppi. */
+const saltatePerCli = [];
+for (const g of GRUPPI) {
+	const quali = g.specs.filter(gira);
+	if (quali.length === 0) continue;
+	const env = { ...process.env, ...g.env() };
+	const specs = quali.flatMap((s) => ['--spec', `e2e-tauri/specs/${s}.e2e.js`]);
+	console.log(`\n▶ ${g.nome}`);
+	const comando = [
+		...(g.prima ?? []),
+		'pnpm',
+		'exec',
+		'wdio',
+		'run',
+		'e2e-tauri/wdio.conf.js',
+		...specs
+	];
+	const r = spawnSync(comando[0], comando.slice(1), {
+		cwd: DESKTOP,
+		env,
+		encoding: 'utf8',
+		maxBuffer: 64 * 1024 * 1024
+	});
+	const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+	process.stdout.write(out);
+	// lo spec reporter scrive «- titolo» per ogni prova saltata: qui una prova saltata non è verde, a meno che
+	// - la prova dica che manca una CLI (`SALTATA (CLI non installata: …)`, aiuti.js: un pezzo dell'ambiente, non un rosso: lo si
+	//   elenca in chiaro in fondo e lo rimette `tools/cli-per-le-prove.sh`), oppure
+	// - il titolo nomini la issue della funzione che manca (allora è un «da fare» scritto, e lo si stampa)
+	const { perCli, daFare, senzaMotivo } = classificaSaltate(out);
+	for (const t of daFare) console.log(`  ⏸️  da fare, con la sua issue: ${t}`);
+	for (const p of perCli)
+		console.log(`  ↷ saltata: CLI non installata (${p.programma}): ${p.titolo}`);
+	saltatePerCli.push(...perCli);
+	if (r.status !== 0 || senzaMotivo.length > 0) {
+		rossi++;
+		console.log(`  ❌ ${r.status !== 0 ? `rosso (uscita ${r.status})` : ''}`);
+		for (const t of senzaMotivo) console.log(`  ❌ saltata senza motivo: ${t}`);
+	} else console.log('  ✅ verde');
+	rmSync(env.REASONANCE_E2E_HOME, { recursive: true, force: true });
+	if (env.REASONANCE_E2E_DA_FUORI)
+		rmSync(env.REASONANCE_E2E_DA_FUORI, { recursive: true, force: true });
+}
+
+let atspiNonGira = '';
+// il lettore di schermo: lo script fa da sé la sessione D-Bus, la casa e l'ascoltatore AT-SPI
+if (gira('atspi')) {
+	console.log('\n▶ il lettore di schermo (AT-SPI, #379)');
+	const atspi = spawnSync('bash', [join(DESKTOP, 'e2e-tauri/ascolto-atspi/ascolta.sh')], {
+		cwd: DESKTOP,
+		encoding: 'utf8',
+		maxBuffer: 64 * 1024 * 1024
+	});
+	process.stdout.write(`${atspi.stdout ?? ''}${atspi.stderr ?? ''}`);
+	// uscita 3 = manca un pezzo (pyatspi per il Python di sistema: `ascolta.sh` lo controlla prima di cominciare, #405): non gira qui e lo dice
+	if (atspi.status === 3) {
+		atspiNonGira =
+			'\nNon gira qui, per un pezzo che manca: il lettore di schermo di prova, senza pyatspi (vedi sopra).';
+		console.log('  ↷ non gira qui');
+	} else if (atspi.status !== 0) {
+		rossi++;
+		console.log(`  ❌ rosso (uscita ${atspi.status})`);
+	} else console.log('  ✅ verde');
+}
+
+let nonGirano = '';
+let dialoghiNonGirano = '';
+// le notifiche del sistema (#355): display virtuale, D-Bus privato e dunst come demone, tutto da sé. Uscita 3 = manca un pezzo
+// (dunst, xdotool, il binario…): non è verde e non è rosso, lo si dice e basta
+if (gira('notifiche')) {
+	console.log('\n▶ le notifiche del sistema, con un demone vero (dunst, #355)');
+	const notifiche = spawnSync('bash', [join(DESKTOP, 'e2e-tauri/notifiche-vere.sh')], {
+		cwd: DESKTOP,
+		encoding: 'utf8',
+		maxBuffer: 64 * 1024 * 1024
+	});
+	process.stdout.write(`${notifiche.stdout ?? ''}${notifiche.stderr ?? ''}`);
+	if (notifiche.status === 3) {
+		nonGirano =
+			'\nNon girano qui, per un pezzo che manca: le notifiche del sistema con dunst (vedi sopra).';
+		console.log('  ↷ non gira qui');
+	} else if (notifiche.status !== 0) {
+		rossi++;
+		console.log(`  ❌ rosso (uscita ${notifiche.status})`);
+	} else console.log('  ✅ verde');
+}
+
+// il selettore di cartelle del sistema (#349), il pacchetto voce (uno solo, #352: modelli «installati per finta» nella casa di prova, niente
+// scaricamenti pesanti) e l'annullamento del suo scaricamento (#389): display virtuale e D-Bus suoi, come le anteprime
+// (`anteprime-vere.sh`); lo scaricamento vero vuole la rete (senza, quelle prove si saltano e lo dicono). Uscita 3 = manca un pezzo
+if (gira('dialoghi')) {
+	console.log(
+		'\n▶ il selettore di cartelle, il pacchetto voce e il suo annullamento, sull’app vera (#349, #352, #389)'
+	);
+	const dialoghi = spawnSync('bash', [join(DESKTOP, 'e2e-tauri/anteprime-vere.sh')], {
+		cwd: DESKTOP,
+		env: { ...process.env, REASONANCE_E2E_SPECS: 'selettore-cartella scaricamento-voce voice' },
+		encoding: 'utf8',
+		maxBuffer: 64 * 1024 * 1024
+	});
+	const outDialoghi = `${dialoghi.stdout ?? ''}${dialoghi.stderr ?? ''}`;
+	process.stdout.write(outDialoghi);
+	for (const m of outDialoghi.matchAll(/^\[[^\]]+\]\s+- (.+)$/gm))
+		console.log(`  ⏸️  da fare, con la sua issue: ${m[1].trim()}`);
+	if (dialoghi.status === 3) {
+		dialoghiNonGirano =
+			'\nNon girano qui, per un pezzo che manca: il selettore di cartelle e il pacchetto voce (vedi sopra).';
+		console.log('  ↷ non gira qui');
+	} else if (dialoghi.status !== 0) {
+		rossi++;
+		console.log(`  ❌ rosso (uscita ${dialoghi.status})`);
+	} else console.log('  ✅ verde');
+}
+
+// la voce dal microfono (#385): un microfono VIRTUALE che suona frasi registrate dentro l'app vera, con un server audio privato (PipeWire +
+// WirePlumber) e il server audio del computer nascosto al processo. La dettatura (anche lunga e nel rumore, col taglio ai silenzi) e la
+// Conversazione (il turno che si chiude da solo) dall'audio alla chat. Come le notifiche: display, D-Bus e casa suoi, e uscita 3 = manca un
+// pezzo (il server audio, il modello Parakeet, il parlato di FLEURS, uno spazio dei nomi senza root): non gira qui, e dice perché.
+// Il microfono fisico di una persona resta a lei (#385). Una prova saltata, qui, è rossa: lo script controlla i pezzi prima.
+let microfonoNonGira = '';
+if (gira('microfono')) {
+	console.log(
+		'\n▶ la voce dal microfono (virtuale): la dettatura e la Conversazione dall’audio alla chat, sull’app vera (#385)'
+	);
+	const mic = spawnSync('bash', [join(DESKTOP, 'e2e-tauri/microfono-virtuale.sh')], {
+		cwd: DESKTOP,
+		encoding: 'utf8',
+		maxBuffer: 64 * 1024 * 1024
+	});
+	const outMic = `${mic.stdout ?? ''}${mic.stderr ?? ''}`;
+	process.stdout.write(outMic);
+	if (mic.status === 3) {
+		const perche = [...outMic.matchAll(/^↷ (.+)$/gm)]
+			.map((m) => m[1].replace(/^il microfono virtuale non gira qui, perché /, ''))
+			.join('; ');
+		microfonoNonGira = `\nNon gira qui, per un pezzo che manca: la voce dal microfono virtuale (${perche || 'vedi sopra'}).`;
+		console.log('  ↷ non gira qui');
+	} else if (mic.status !== 0) {
+		rossi++;
+		console.log(`  ❌ rosso (uscita ${mic.status})`);
+	} else console.log('  ✅ verde');
+}
+
+console.log(
+	'\nNon girano qui, perché usano un account vero: la prova di Codex in modelli-cli (ChatGPT), pilot-vision, cambio-modello, cli-lasciate e guard (Claude vero, REASONANCE_E2E_AGENT=1) e account-veri (due account Claude veri, REASONANCE_E2E_ACCOUNT_VERI=1).'
+);
+if (nonGirano) console.log(nonGirano);
+if (dialoghiNonGirano) console.log(dialoghiNonGirano);
+if (atspiNonGira) console.log(atspiNonGira);
+if (microfonoNonGira) console.log(microfonoNonGira);
+if (saltatePerCli.length)
+	console.log(
+		`\nNon girano qui, perché manca una CLI (${cliMancanti(saltatePerCli).join(', ')}): ${saltatePerCli.length} prove saltate in chiaro, né verdi né rosse. \`tools/cli-per-le-prove.sh\` le rimette nella casa, senza sudo e senza account.`
+	);
+console.log(
+	rossi
+		? `\n❌ ${rossi} gruppi rossi o con prove saltate`
+		: saltatePerCli.length
+			? `\n✅ nessun rosso, ma ${saltatePerCli.length} prove non hanno girato perché manca una CLI (vedi sopra)`
+			: microfonoNonGira
+				? '\n✅ nessun rosso, ma la voce dal microfono virtuale non ha girato: manca un pezzo (vedi sopra)'
+				: '\n✅ tutte le prove senza account verdi'
+);
+process.exit(rossi ? 1 : 0);

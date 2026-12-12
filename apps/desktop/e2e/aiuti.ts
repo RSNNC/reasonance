@@ -1,0 +1,90 @@
+import { expect, type Page } from '@playwright/test';
+
+/**
+ * I gesti che tornano in quasi tutte le prove dell'interfaccia (la finestra del design system «La linea del lavoro»),
+ * detti come li farebbe una persona: scrivere nella domanda, aspettare che l'agente finisca, aprire «Progetti e chat»
+ * dal nome del progetto, aprire le Impostazioni dalla barra. Nel browser l'app usa il MockAdapter: pensa, scrive, legge
+ * README.md, scrive ancora, finisce.
+ */
+
+/**
+ * Il campo della domanda («La tua domanda», design system, porting passo 2). Quando l'AI ha fatto una domanda e aspetta
+ * (#356) è lo stesso campo e si chiama «La tua risposta a Claude».
+ */
+export const campo = (page: Page) =>
+	page.getByRole('textbox', { name: /^La tua (domanda|risposta ad? .+)$/ });
+
+/** La conversazione: l'elenco dei turni («La conversazione»), occupato mentre l'agente lavora. */
+export const log = (page: Page) => page.getByRole('list', { name: 'La conversazione' });
+
+/** Scrive e invia con Invio; con `aspetta` attende che l'agente abbia finito (la conversazione non è più occupata). */
+export async function invia(page: Page, testo: string, { aspetta = true } = {}): Promise<void> {
+	await campo(page).fill(testo);
+	await campo(page).press('Enter');
+	if (aspetta) await expect(log(page)).toHaveAttribute('aria-busy', 'false', { timeout: 15_000 });
+}
+
+/** Il nome del progetto nella testata: apre il suo menu (Nuova chat, I tuoi progetti, Tutte le chat, Impostazioni). */
+export const nomeProgetto = (page: Page) => page.locator('.testata__progetto');
+
+/** «Progetti e chat»: sale dal nome del progetto, con «Tutte le chat». */
+export const elenco = (page: Page) => page.getByRole('complementary', { name: 'Progetti e chat' });
+
+/** Apre «Progetti e chat» dal nome del progetto, come farebbe una persona (se non è già aperto). */
+export async function colonna(page: Page): Promise<void> {
+	// aperto davvero: la conversazione sotto è inerte (un elenco che si sta chiudendo sfuma ancora, ma lei è già viva)
+	if ((await page.locator('.app__corpo[inert]').count()) && (await elenco(page).isVisible()))
+		return;
+	await nomeProgetto(page).click();
+	await page
+		.getByRole('dialog', { name: 'Il progetto' })
+		.getByRole('button', { name: /^Tutte le chat/ })
+		.click();
+	await expect(elenco(page).getByRole('searchbox')).toBeVisible();
+}
+
+/** La riga di una chat in «Progetti e chat» (il titolo, poi il «quando» o lo stato). */
+export const rigaChat = (page: Page, titolo: string) =>
+	elenco(page).getByRole('link', {
+		name: new RegExp(`^${titolo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)
+	});
+
+/** Un'azione dal menu «…» di una chat in «Progetti e chat» (Rinomina, Elimina). */
+export async function azioneChat(page: Page, titolo: string, cosa: 'Rinomina' | 'Elimina') {
+	await elenco(page)
+		.getByRole('button', { name: `Azioni su «${titolo}»` })
+		.click();
+	await page
+		.getByRole('dialog', { name: 'Azioni sulla chat' })
+		.getByRole('button', { name: new RegExp(`^${cosa}`) })
+		.click();
+}
+
+/** «Nuova chat» in «Progetti e chat» («Ctrl N» accanto). */
+export const nuovaChat = (page: Page) => elenco(page).getByRole('link', { name: /^Nuova chat/ });
+
+/** Le Impostazioni, dalla barra della finestra, sulla sezione chiesta. */
+export async function impostazioni(page: Page, sezione?: string): Promise<void> {
+	await page.getByRole('banner').getByRole('button', { name: 'Impostazioni' }).click();
+	const finestra = page.getByRole('dialog', { name: 'Impostazioni' });
+	await expect(finestra).toBeVisible();
+	if (sezione)
+		await finestra
+			.getByRole('navigation', { name: 'Sezioni' })
+			.getByRole('button', { name: sezione })
+			.click();
+}
+
+export async function chiudiImpostazioni(page: Page): Promise<void> {
+	await page.getByRole('button', { name: 'Chiudi le impostazioni' }).click();
+	await expect(page.getByRole('dialog', { name: 'Impostazioni' })).toBeHidden();
+}
+
+/** Il turno di una risposta (l'ultimo, di serie): la domanda, la risposta, l'esito e i comandi. */
+export const turno = (page: Page, quale: 'last' | 'first' | number = 'last') => {
+	const t = page.locator('#turni > li.turno');
+	return quale === 'last' ? t.last() : quale === 'first' ? t.first() : t.nth(quale);
+};
+
+/** Il benvenuto del primo avvio già visto: nell'app vera (Tauri finto) si entra senza fermarsi. */
+export const benvenutoVisto = () => localStorage.setItem('reasonance.benvenuto', 'si');

@@ -1,0 +1,71 @@
+RELEASE NOTICE: SANSEVIERIA FAIR LICENSE 1.0
+
+Project name: Reasonance
+Release/version: 2.0.0 and later
+Official repository: https://github.com/RSNNC/reasonance
+Release date: 2026-12-04
+
+Creator (ideatore): Davide Briani
+Steward (section 1): Davide Briani
+Unambiguous identifier: GitHub account brianidavide
+(https://github.com/brianidavide)
+Licensing and legal notices contact:
+116493713+brianidavide@users.noreply.github.com
+
+Applicable software licence: SANSEVIERIA Fair License 1.0
+Full licence text supplied as: LICENSE
+Later versions (section 15): ENABLED
+
+The SANSEVIERIA Fair License is published under the name SANSEVIERIA.
+Publishing the licence text does not, by itself, make its publisher a
+Licensor, Steward or party under this License.
+
+Acceptance: the full licence text is available before acceptance in a form you
+can keep. After receiving this notice, you accept the SANSEVIERIA Fair License
+1.0 under its section 9 if you rely on it to modify, distribute or otherwise
+make available the covered software, enable External Network Use of it, or use
+it in a Commercial Offering. Viewing the code or merely receiving a
+copy is not acceptance.
+
+Covered files/components: all files in this repository, except the third-party
+components listed below under "Third-party components and separate licences".
+Source location for this release: https://github.com/RSNNC/reasonance, at
+the tag of the release (for example v2.0.0) or the commit it was built from
+Build and installation instructions: README.md (sections "Download" and
+"Development"); packaging scripts in apps/desktop/packaging/
+
+Copyright notices:
+Copyright © 2026 Davide Briani
+
+Third-party components and separate licences:
+- JavaScript/TypeScript dependencies: declared in package.json,
+  apps/desktop/package.json and packages/*/package.json, with exact versions
+  in pnpm-lock.yaml; each package keeps its own licence, stated in its package
+  metadata and licence file.
+- Rust dependencies: declared in apps/desktop/src-tauri/Cargo.toml and
+  apps/desktop/src-tauri/crates/static-server/Cargo.toml, with exact versions
+  in apps/desktop/src-tauri/Cargo.lock; each crate keeps its own licence,
+  stated in its crate metadata and licence file.
+- DM Sans fonts (apps/desktop/src/lib/aspetto/caratteri/DMSans-VF.ttf,
+  DMSans-Italic-VF.ttf): SIL Open Font License 1.1 (OFL-1.1), licence text in
+  apps/desktop/src/lib/aspetto/caratteri/OFL-DMSans.txt.
+- Azeret Mono font (apps/desktop/src/lib/aspetto/caratteri/AzeretMono-VF.ttf):
+  SIL Open Font License 1.1 (OFL-1.1), licence text in
+  apps/desktop/src/lib/aspetto/caratteri/OFL-AzeretMono.txt.
+- PDF.js and its data files (apps/desktop/static/pdfjs/): Apache License 2.0
+  and the licences of its parts, in the LICENSE_* files of that folder and in
+  cmaps/LICENSE, iccs/LICENSE, standard_fonts/LICENSE_FOXIT and
+  standard_fonts/LICENSE_LIBERATION.
+
+Contribution terms: this NOTICE. Every Contribution must be submitted with the
+model assent below, recorded in the pull request or in the commit message that
+submits it.
+
+Model assent for contributions (section 6), to be recorded with each submission:
+  I intentionally submit the identified Contribution under the SANSEVIERIA
+  Fair License 1.0, whose complete text has been provided to me. I have the
+  authority to make its copyright and patent grants. I expressly agree to the
+  limited authority of the Steward named in this notice under section 7
+  and, as later versions are enabled for this Project, under section 15.
+  I understand that these authorities are personal to that Steward and end
+  or are suspended as provided in section 7.

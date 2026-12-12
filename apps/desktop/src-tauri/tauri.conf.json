@@ -1,0 +1,51 @@
+{
+	"$schema": "https://schema.tauri.app/config/2",
+	"productName": "Reasonance",
+	"version": "2.1.0",
+	"identifier": "com.reasonance.app",
+	"build": {
+		"frontendDist": "../build",
+		"devUrl": "http://127.0.0.1:1420",
+		"beforeDevCommand": "pnpm dev",
+		"beforeBuildCommand": "pnpm build"
+	},
+	"app": {
+		"withGlobalTauri": false,
+		"windows": [
+			{
+				"title": "Reasonance",
+				"width": 1280,
+				"height": 800,
+				"minWidth": 800,
+				"minHeight": 600,
+				"decorations": false
+			}
+		],
+		"security": {
+			"csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost; frame-src http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self'"
+		}
+	},
+	"bundle": {
+		"active": true,
+		"targets": ["nsis", "app", "dmg"],
+		"createUpdaterArtifacts": true,
+		"icon": [
+			"icons/32x32.png",
+			"icons/128x128.png",
+			"icons/128x128@2x.png",
+			"icons/icon.icns",
+			"icons/icon.ico"
+		]
+	},
+	"plugins": {
+		"updater": {
+			"pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIyMDI4OThBNjhDMDg4QkQKUldTOWlNQm9pb2tDSXFzcXh0T2pnRk5vRFBxOUxjYVltZmZaWEJmNTNvdjcyaTdpencxcjFHbkMK",
+			"endpoints": [
+				"https://github.com/RSNNC/reasonance-build/releases/latest/download/latest-tauri.json"
+			],
+			"windows": {
+				"installMode": "passive"
+			}
+		}
+	}
+}

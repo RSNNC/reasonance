@@ -1,0 +1,221 @@
+/* Turno — .turno (con .ora, .turno__domanda, .turno__risposta, .turno__esito, .passo)
+   Regola: un turno è una domanda della persona e ciò che l'AI ne ha fatto. La domanda sta in alto, più grande e
+   piena; la risposta sotto, in frasi che capisce chiunque, un passo più grigia; l'esito in una riga sola: «Fatto» e il
+   tempo in parole. Azioni, file, strumenti veri e indirizzi non stanno nella vista di partenza: sono nel dettaglio
+   (avviso del proprietario del 26/11 sulla platea). L'ora è quella del dispositivo (D2), in cifre di larghezza fissa.
+   Niente bolle: la conversazione è un testo che si legge, non una chat a fumetti (scelta: purezza, visione).
+   Mentre l'AI lavora, al posto dell'esito c'è il passo in corso (.passo): che cosa fa, in parole, e da quanto; e Ferma.
+   Il dettaglio per chi vuole saperne di più (strumento vero, dati) è a un clic, chiuso all'inizio (P11; S3 non confermata).
+   Il turno guardato nel passato prende un filetto nel colore del ritorno a sinistra. L'ora sta in una colonna sua,
+   a sinistra, allineata alla prima riga della domanda: la conversazione si legge come la linea, in verticale (I1). */
+
+.turno {
+  position: relative; display: grid; align-content: start; gap: var(--s-2) var(--s-3);
+  grid-template-columns: var(--colonna-ora) minmax(0, 1fr); padding-inline-start: var(--s-4);
+}
+.turno > * { grid-column: 2; min-width: 0; }
+.turno > .ora { grid-column: 1; grid-row: 1; padding-top: var(--s-1); }
+.turno::before {
+  content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--filetto-forte);
+  background: transparent; border-radius: var(--r-chip);
+  transition: background-color var(--t-medio) var(--curva-standard);
+}
+.turno[data-guardato]::before { background: var(--c-ritorno-forte); }
+.turno[data-vivo]::before { background: var(--c-accento); }
+.turno[data-evidenza]:not([data-vivo]):not([data-guardato])::before { background: var(--c-linea-forte); }
+.ora {
+  font-size: var(--testo-minimo);
+  font-variant-numeric: tabular-nums;
+  color: var(--c-testo-3);
+  letter-spacing: var(--spaziatura-piccola);
+}
+.turno[data-vivo] .ora { color: var(--c-accento); }
+.ora [data-adesso-testo] { display: block; }
+.turno__domanda {
+  font-size: var(--testo-medio);
+  font-weight: var(--peso-medio);
+  line-height: var(--interlinea);
+  letter-spacing: var(--spaziatura-testo);
+  color: var(--c-testo);
+  text-wrap: pretty;
+}
+.turno__risposta { color: var(--c-testo-2); text-wrap: pretty; }
+.turno__esito {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3);
+  font-size: var(--testo-piccolo); color: var(--c-testo-3);
+}
+.turno__esito .fatto { color: var(--c-esito); font-weight: var(--peso-medio); }
+/* Revisione estetica, b9: il comando discreto (solo testo, con il suo riempimento di --s-2 più il filetto trasparente) che a una larghezza stretta
+   va a capo e apre la riga partiva 9 px più a destra del testo («Fatto» a 80, «Che cosa ha fatto» a 89). Ora il suo margine d'inizio è pari al riempimento
+   (negativo) e chi lo precede rende lo stesso spazio alla fine: nella riga lo spazio fra il testo e il comando è quello di prima (21 px), a capo il testo
+   del comando parte dove parte la colonna. Vale per ogni riga di comandi con un discreto dopo altro (anche «Pausa», sotto). */
+.turno__esito .comando--discreto { margin-inline-start: calc(-1 * var(--discreto-riempimento)); }
+.turno__esito > :has(+ .comando--discreto) { margin-inline-end: var(--discreto-riempimento); }
+.turno__file { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.turno__file a {
+  color: var(--c-testo-2); text-decoration: none; border-bottom: var(--filetto) solid var(--c-linea-forte);
+  transition: color var(--t-rapido) var(--curva-standard), border-color var(--t-rapido) var(--curva-standard);
+}
+.turno__file a:hover { color: var(--c-testo); border-color: var(--c-testo); }
+
+/* la parte indicata dalla persona, dentro la sua domanda (D4, D18) */
+/* P7 (difetto 4, D20): era un riquadro blu con il filetto, uguale alla parte nel campo che si toglie con la ×: nella domanda
+   mandata sembrava un comando da premere, e non lo è (che cosa fa la parte nella domanda è una funzione, del proprietario).
+   Ora è una nota della domanda: il segno di «Indica una parte» nell'accento (lo stesso blu della cornice nella pagina) e il
+   nome nel grigio delle risposte, staccato dalla domanda da un punto. Niente riquadro, niente fondo, niente sottolineatura:
+   non è un comando né un collegamento. Provate e scartate: il nome blu con il segno (si legge come un collegamento) e il
+   fondo velato (come «Torna qui» e «da fare»), in lavoro/P7/vparte-390-grande.jpg. */
+.parte {
+  display: inline; margin-inline-end: var(--s-1);
+  color: var(--c-testo-2); font-size: var(--testo-piccolo); font-weight: var(--peso-medio);
+}
+.parte > .icona { width: var(--s-4); height: var(--s-4); margin-inline-end: var(--s-1); vertical-align: text-bottom; color: var(--c-accento); }
+.parte::after { content: "·"; margin-inline-start: var(--s-1); color: var(--c-testo-3); }
+/* i comandi della risposta (C6, C17, C18, D13): in vista al passaggio o col fuoco, sempre al tocco.
+   P4, I2: col puntatore stanno in colonna nel margine del turno, sotto l'ora, dove non c'è testo: non coprono più «Che
+   cosa ha fatto» (prima stavano sopra la fine della riga dell'esito, e il clic su «Che cosa ha fatto» faceva «Torna a
+   prima») né, con il dettaglio aperto, le sue righe; e non spostano nulla del primo schermo scelto (provato prima con
+   un posto in fondo alla riga: ogni turno si allungava di una riga e la prima domanda usciva dal primo schermo). Il
+   margine è la colonna delle ore, come la linea: si legge in verticale. Al tocco stanno nella riga, sempre in vista.
+   P13 (porting, passo 6, difetto 2; D20): dove il margine delle ore non c'è (il turno a una colonna: forma stretta col testo
+   grande o la finestra bassa, primo.css; sotto i 19,9 rem) stanno anche col puntatore in fondo alla riga dell'esito, come al
+   tocco: prima restavano in colonna sopra la domanda e la risposta. Al tocco vanno a capo, a destra, se la riga non basta.
+   P14 (giudizio di P13, G8): col puntatore il posto tenuto nella riga andava a capo e lasciava a riposo una fascia vuota di 54-72 px;
+   ora non tengono posto: compaiono sotto il turno, a destra, nello spazio fra un turno e l'altro, sopra il resto (z-index), con la
+   stessa dissolvenza; in fondo alla conversazione lo spazio è alto quanto un comando (primo.css).
+   P14b (giudizio di P14, H1-H3): su una piccola carta (fondo alto, raggio e ombra della carta) attaccata al bordo del turno, così si
+   legge come sua e non come del turno dopo; un ponte invisibile largo quanto la conversazione (::before, 100cqi) unisce il bordo del
+   turno alla carta, e chi scende in diagonale dal testo non esce dal turno; sopra il campo attaccato in basso (z-index 3), così
+   non spariscono sotto di lui quando il turno finisce appena sopra. */
+.turno__azioni {
+  position: absolute; inset-inline-start: var(--s-4); top: var(--s-8); display: inline-flex; flex-direction: column; gap: 0;
+  opacity: 0; pointer-events: none;
+  /* P14c (K1): finché svaniscono si possono ancora prendere: chi, andando verso di loro, passa per un attimo su ciò che sta sopra
+     la fine del turno (il bordo del campo attaccato in basso) li ritrova invece di perderli. Senza transition-behavior vale il
+     comportamento di prima (spariscono subito al tatto). */
+  transition: opacity var(--t-rapido) var(--curva-standard), pointer-events 0s linear var(--t-rapido); transition-behavior: allow-discrete;
+}
+.turno:hover .turno__azioni, .turno:focus-within .turno__azioni { opacity: 1; pointer-events: auto; transition-delay: 0s; }
+@media (hover: none) { .turno__azioni { position: static; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; opacity: 1; pointer-events: auto; } }
+/* P13: al tocco col testo grande quattro comandi da --comando-tocco (88 px al 200%) non stanno in 390 px e l'ultimo andava a capo
+   da solo: nella riga si stringono fino a --bersaglio-tocco (44 px) prima di andare a capo; l'altezza resta. */
+@media (hover: none) { .turno__azioni .comando--icona { flex: 1 1 var(--bersaglio-tocco); max-inline-size: var(--comando-tocco); } }
+.turno__azioni .comando { --comando-testo: var(--c-testo-3); }
+/* P2: nell'esito il comando discreto si ritira di un passo per allinearsi al testo; i comandi della risposta no (si toccavano per 8 px l'uno sull'altro: TASTI SOPRA) */
+.turno__esito .turno__azioni .comando--discreto { margin-inline-start: 0; }
+
+/* il dettaglio a richiesta */
+.dettaglio { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--t-medio) var(--curva-standard), visibility 0s linear var(--t-medio); }
+.dettaglio[data-aperto] { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows var(--t-medio) var(--curva-standard), visibility 0s linear 0s; }
+.dettaglio > ol { overflow: hidden; display: grid; gap: var(--s-1); font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+.dettaglio li { display: grid; grid-template-columns: var(--s-10) 1fr; gap: var(--s-2); }
+.dettaglio li:first-child { margin-top: var(--s-2); }
+.dettaglio code { color: var(--c-testo-2); }
+
+/* Il passo in corso */
+.passo { display: grid; gap: var(--s-3); }
+/* Revisione estetica, b11: la frase e il tempo scorrono insieme, in linea: il tempo sta dopo l'ultima parola (e dopo il punto), sulla stessa riga della frase,
+   e va a capo con lei. Prima la frase era una scatola in una riga flex e il tempo, che non trovava posto accanto, andava solo su una riga sua («46 s»
+   sotto «…il testo ti aspetta»). Il testo che cambia (cambiaTesto, app.js) si sposta con `top` invece di `transform`, che un elemento in linea non ha. */
+.passo__frase { color: var(--c-testo); }
+.passo__frase .file { color: var(--c-testo-3); }
+.passo__tempo { font-variant-numeric: tabular-nums; color: var(--c-testo-3); white-space: nowrap; }
+.passo__comandi { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.passo__comandi > :has(+ .comando--discreto:not([aria-pressed="true"])) { margin-inline-end: var(--discreto-riempimento); } /* b9: vedi .turno__esito */
+.passo__comandi > .comando--discreto:not([aria-pressed="true"]) { margin-inline-start: calc(-1 * var(--discreto-riempimento)); }
+.passo[data-in-pausa] .passo__frase { color: var(--c-testo-2); }
+.passo__frase [data-testo], .passo__frase [data-t] { position: relative; }
+
+/* Al telefono il passo in corso porta la pagina in piccolo, con il segnale che segue ciò che cambia (I4) */
+.passo__pagina {
+  position: relative; height: var(--pagina-piccola-altezza); border-radius: var(--r-carta); overflow: hidden;
+  background: var(--sito-fondo); box-shadow: var(--ombra-carta);
+  isolation: isolate; /* P7: la cornice dentro (z-index 5) non passa sopra il campo attaccato in basso quando la finestra scorre (forma bassa, testo grande) */
+}
+.passo__copia { position: absolute; inset: 0; }
+.passo__copia > .sito {
+  inset: auto; top: 0; left: 0; overflow: hidden; width: var(--larghezza-pagina, 100%);
+  height: calc(var(--pagina-piccola-altezza) / var(--scala-piccola, 1));
+  transform: scale(var(--scala-piccola, 1)); transform-origin: 0 0;
+}
+/* P7 (difetto 4): nella copia piccola della pagina al telefono la linguetta blu della cornice («Il titolo») stava sulla foto come un
+   pulsante pieno (22 segnalazioni di pulsanti-finti-qa, tutte qui) e copriva la parte che indicava. La parte la dicono già la nota
+   della domanda e la frase del passo: qui resta la cornice sola. Nell'anteprima grande la linguetta resta (R13). */
+.segnale--mini .segnale__nome { display: none; }
+
+/* giro 3 — il ragionamento nel dettaglio (C22: «spesso è solo un riassunto»), la domanda dell'agente (#356, da fare),
+   l'attesa senza notizie (C15) */
+.dettaglio__ragionamento { display: grid; gap: var(--s-1); margin-top: var(--s-2); }
+.dettaglio__ragionamento button { justify-self: start; padding: 0; border: 0; background: transparent; color: var(--c-testo-2); font-size: var(--testo-piccolo); text-decoration: underline dotted var(--c-linea-forte); text-underline-offset: var(--s-1); }
+.dettaglio__ragionamento p { padding-inline-start: var(--s-3); box-shadow: inset var(--filetto-forte) 0 0 var(--c-linea-forte); color: var(--c-testo-3); font-size: var(--testo-piccolo); font-style: italic; }
+.turno__chiede { display: grid; gap: var(--s-1); padding: var(--s-3) var(--s-4); border-radius: var(--r-carta); background: var(--c-superficie-alta); box-shadow: var(--ombra-carta); }
+.turno__chiede p { color: var(--c-testo); }
+.turno__chiede small { font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+.passo[data-silenzio] .passo__frase { color: var(--c-testo-2); }
+.dettaglio .dettaglio__riga-ragionamento { display: block; }
+/* P4-costruzione: il ragionamento sta al bordo del dettaglio che si chiude (overflow nascosto): l'anello sta dentro; e col fuoco un comando scorre in vista con lo spazio per il suo anello */
+.dettaglio__ragionamento button:focus-visible { outline-offset: calc(-1 * var(--anello)); }
+.conversazione__turni { scroll-padding-block: calc(var(--anello) + var(--anello-scarto)); }
+
+/* ── P8 (aggiunte per il porting) ───────────────────────────────────────────────
+   Le immagini sotto la risposta (progetto.md §1.3): una fila di miniature, al massimo quattro e poi «e altre N», sotto la riga dei
+   file; ognuna si apre come il suo nome. Si toccano come le figurine della linea: salgono di un passo e l'ombra si allarga. */
+.turno__immagini { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.miniatura {
+  display: block; height: var(--miniatura-risposta); aspect-ratio: var(--miniatura-proporzione); padding: 0; border: 0;
+  border-radius: var(--r-comando); overflow: hidden; background: var(--c-superficie-alta); box-shadow: var(--ombra-fotogramma);
+  transition: transform var(--t-rapido) var(--curva-standard), box-shadow var(--t-rapido) var(--curva-standard);
+}
+.miniatura img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.miniatura:hover { transform: translateY(calc(-1 * var(--s-1))); box-shadow: var(--ombra-fotogramma-su); }
+.miniatura:active { transform: scale(0.98); }
+.turno__immagini-altre { font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+
+/* In fondo a «Che cosa ha fatto», il passaggio alla storia: si tocca come le scelte della testata (filetto puntinato, pieno al
+   passaggio), perché porta altrove nella stessa finestra */
+.dettaglio__storia { margin-top: var(--s-1); }
+.dettaglio__vai {
+  justify-self: start; padding: 0; border: 0; background: transparent; color: var(--c-testo-2); font: inherit; text-align: start;
+  text-decoration: underline dotted var(--c-linea-forte); text-underline-offset: var(--s-1); text-decoration-thickness: var(--filetto);
+  transition: color var(--t-rapido) var(--curva-standard), text-decoration-color var(--t-rapido) var(--curva-standard);
+}
+.dettaglio__vai:hover { color: var(--c-testo); text-decoration-style: solid; text-decoration-color: currentColor; }
+.storia__turno:focus { outline: 0; }
+.storia__turno:focus-visible { outline: var(--anello) solid var(--c-accento); outline-offset: var(--anello-scarto); border-radius: var(--r-carta); }
+
+/* Un avviso dentro la conversazione (la chat quasi piena, l'AI ritirata): sta dopo l'ultimo turno, allineato ai turni con l'ora a
+   sinistra; una carta neutra con il filetto, la stessa forma della scheda d'errore ma senza il rosso, perché non è un errore. */
+.avviso-chat { display: grid; grid-template-columns: var(--colonna-ora) minmax(0, 1fr); gap: var(--s-2) var(--s-3); padding-inline-start: var(--s-4); }
+.avviso-chat > .ora { padding-top: var(--s-3); }
+.avviso-chat__carta { display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-carta); box-shadow: inset 0 0 0 var(--filetto) var(--c-linea-forte); }
+.avviso-chat__titolo { font-weight: var(--peso-medio); color: var(--c-testo); text-wrap: pretty; }
+.avviso-chat__testo { color: var(--c-testo-2); text-wrap: pretty; }
+.avviso-chat__comandi { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.avviso-chat__numeri { font-size: var(--testo-piccolo); color: var(--c-testo-3); font-variant-numeric: tabular-nums; }
+@container turni (max-width: 20rem) {
+  /* nella lista stretta (800×600) le miniature prendono anche la colonna dell'ora, due per riga alla stessa larghezza, invece di una
+     per riga in una colonna di 170 px */
+  .turno > .turno__immagini { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, calc(var(--miniatura-risposta) * 2))); }
+  .turno > .turno__immagini .miniatura { width: 100%; height: auto; }
+  .turno__immagini-altre { grid-column: 1 / -1; }
+  .avviso-chat { grid-template-columns: minmax(0, 1fr); }
+  .avviso-chat > .ora { padding-top: 0; }
+}
+
+/* ── P9 (aggiunte per il porting) ───────────────────────────────────────────────
+   I collegamenti nel testo della risposta: testo nell'accento del tema con un filetto sotto, lo stesso blu della selezione; da
+   visitati uguali; al passaggio come gli altri comandi discreti (il testo pieno e il fondo alto), al fuoco l'anello di sempre.
+   Un indirizzo localhost resta testo dell'AI: è un collegamento, mai un comando pieno. */
+.collegamento {
+  color: var(--c-accento); border-radius: var(--r-chip); overflow-wrap: anywhere;
+  text-decoration: underline; text-decoration-thickness: var(--filetto); text-underline-offset: var(--s-1); text-decoration-color: currentColor;
+  transition: color var(--t-rapido) var(--curva-standard), background-color var(--t-rapido) var(--curva-standard);
+}
+.collegamento:visited { color: var(--c-accento); }
+.collegamento:hover { color: var(--c-testo); background: var(--c-superficie-alta); }
+/* Un nome di file nel testo ha l'aspetto dei nomi della riga sotto la risposta (monospazio, filetto a puntini, nel titolo dove si
+   apre), alla misura del testo che lo circonda */
+.file-nome--testo { display: inline; vertical-align: baseline; font: inherit; }
+.file-nome--testo b { font-size: var(--testo-piccolo); }
+/* Il turno fermato prima che l'AI scriva: al posto della risposta una frase di Reasonance sui file (.turno__nota), poi l'esito */
+.turno__nota--fermo { color: var(--c-testo-2); }

@@ -1,0 +1,46 @@
+# worktree git locali (copie di altri branch): non sono l'albero da formattare
+.worktrees/
+# build outputs / generated
+**/build/
+**/dist/
+**/.svelte-kit/
+# Paraglide i18n: codice generato dal compilatore inlang (non versionato)
+**/src/lib/paraglide/
+# inlang: solo settings.json è versionato; il resto è generato/cache (git lo ignora già)
+**/project.inlang/.meta.json
+**/project.inlang/README.md
+**/project.inlang/cache/
+# Paraglide ≥2.27 (SDK 4) crea anche `.lix/` (repository Lix interno): generato, git lo ignora già
+**/project.inlang/.lix/
+**/node_modules/
+**/target/
+**/coverage/
+**/playwright-report/
+**/test-results/
+pnpm-lock.yaml
+# self-hosted binary assets
+**/static/fonts/
+# libreria di terze parti vendorizzata (SnapDOM IIFE prebuilt, MIT) — iniettata nell'anteprima
+**/src/lib/preview/vendor/
+# archivio della memoria di lavoro: copia FEDELE di ~/.claude/.../memory/, deve poter
+# essere ripristinata byte-per-byte (vedi HANDOFF.md). Riformattarla romperebbe il round-trip.
+docs/handoff/memory/
+# design system da capo: misure e visite grezze (prodotte dagli strumenti della skill) e la direzione montata
+docs/design-system/riferimenti/misure/
+docs/design-system/riferimenti/visite/**/*.json
+docs/design-system/riferimenti/siti*.json
+docs/design-system/direzioni/risonanza/index.html
+docs/design-system/direzioni/risonanza/app.js
+docs/design-system/direzioni/risonanza/icone.svg
+# il catalogo vivo costruito (la sorgente è packages/design-system/catalogo) e i risultati grezzi delle prove
+docs/design-system/catalogo/
+docs/design-system/prove/
+# la copia di sola lettura del design system (porting, PIANO §2.1): si aggiorna solo con tools/porta-design.mjs,
+# e aspetto-origine.test.ts ne controlla le impronte: prettier non deve riformattarla
+apps/desktop/src/lib/aspetto/token.css
+apps/desktop/src/lib/aspetto/componenti/
+apps/desktop/src/lib/aspetto/caratteri/
+apps/desktop/src/lib/aspetto/ORIGINE.json
+apps/desktop/src/lib/aspetto/icone.svg
+# i dati di pdf.js serviti dal bundle (#388): copia di sola lettura, si aggiorna con tools/porta-pdfjs.mjs
+apps/desktop/static/pdfjs/

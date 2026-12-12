@@ -1,0 +1,406 @@
+/* Reasonance · direzione F5 «La linea del lavoro» · token
+   Un solo file dei valori, con nomi per ruolo. Ogni colore, carattere e tempo viene dalla base (base.json, misurato
+   nei riferimenti), dalla visione del proprietario (visione.json) oppure è una scelta dichiarata sulla sua riga.
+   Niente è congelato: è la direzione, non il sistema approvato. */
+
+@font-face {
+  font-family: "DM Sans";
+  src: url("caratteri/DMSans-VF.ttf") format("truetype");
+  font-weight: 100 1000;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("caratteri/DMSans-Italic-VF.ttf") format("truetype");
+  font-weight: 100 1000;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Azeret Mono";
+  src: url("caratteri/AzeretMono-VF.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* ── Caratteri ─────────────────────────────────────────────────────────── */
+  --font: "DM Sans", sans-serif; /* fonte: base, DM Sans misurato in R04 (Frame.io, superficie di lavoro: 1.00 del testo); OFL, scaricato in caratteri/ */
+  --font-file: "Azeret Mono", monospace; /* fonte: base, Azeret Mono misurato in R13 (Framer); scelta: solo per nomi di file e indirizzi, minuscolo, mai etichette — chi lavora deve leggere il nome vero del file (persona esperta, P6) */
+
+  /* scala del testo in rem: cresce con il testo dell'app (fino al 200%, D2) */
+  --testo-minimo: 0.75rem;   /* 12 px: ore e note sotto i segni */
+  --testo-piccolo: 0.8125rem; /* 13 px: etichette dei comandi, didascalie */
+  --testo-base: 0.9375rem;   /* 15 px: frasi della conversazione */
+  --testo-medio: 1.0625rem;  /* 17 px: la domanda della persona */
+  --testo-grande: 1.375rem;  /* 22 px: titolo del progetto */
+  --testo-titolo: 2rem;      /* 32 px: ora del passo in corso al telefono */
+  --peso-normale: 400;
+  --peso-medio: 500;
+  --peso-forte: 600;
+  --interlinea-stretta: 1.2;
+  --interlinea: 1.5;
+  --spaziatura-titolo: -0.02em;
+  --spaziatura-testo: -0.005em;
+  --spaziatura-piccola: 0.01em;
+
+  /* ── Colori: giorno (tema chiaro; la notte segue il sistema o la scelta) ──
+     Un piano solo, caldo e neutro, su cui stanno la conversazione e la linea; sopra, due oggetti di carta bianca: la
+     pagina della persona e il campo della domanda. Profondità con ombre a due strati invece di riquadri (correzione I1). */
+  --c-fondo: #f5f3f1;           /* fonte: base #f5f3f1 (R15, R41, R36, R16, R20): il piano; scelta: neutro appena caldo, perché la carta bianca e la foto si stacchino (provato prima #ebf0f4, R10/R38/R19: freddo, «nessun colore dà piacere» per il giudice) */
+  --c-superficie: #f5f3f1;      /* fonte: base #f5f3f1: la conversazione sta sul piano, senza riquadro */
+  --c-superficie-alta: #ffffff; /* fonte: base #ffffff: il campo della domanda, la carta */
+  --c-superficie-sopra: #ffffff;/* fonte: base #ffffff: ciò che sale sopra (la scheda del punto) */
+  --c-linea: #e3e3e3;           /* fonte: base #e3e3e3 (23 riferimenti): filetti */
+  --c-linea-forte: #d0cdcd;     /* fonte: base #d0cdcd (R23, R13, R25, R02, R11) */
+  --c-testo: #121212;           /* fonte: base #121212 (R41, R14, R23, R13, R39, R02) */
+  --c-testo-2: #444444;         /* fonte: base #444444 (R09, R27, R39, R37, R01): le risposte */
+  --c-testo-3: #696969;         /* fonte: base #696969 (R36, R28, R23, R04): ore, note; scelta: un passo più scuro di #767676 (R01, R06, R08) perché sul piano caldo misurava 4,1:1 (contrasto-qa) */
+  --c-accento: #005eb8;         /* fonte: base #005eb8 (R08, R09); il blu della selezione e del comando principale nelle superfici di lavoro (R13 «Publish» e cornice scelta, R20), scuro per leggere sul chiaro — un solo accento: adesso, scelto, da premere */
+  --c-accento-testo: #ffffff;   /* fonte: base #ffffff */
+  --c-accento-velo: #005eb824;  /* fonte: base #005eb8 con trasparenza — scelta: l'alone del punto «adesso» e del campo col fuoco */
+  --c-accento-su-foglio: var(--c-accento); /* P8 dopo il giudizio: il blu dei testi che fanno da comando sui fogli (avvisi, elenco); di giorno è l'accento */
+  --segmento-scelto-filetto: transparent; /* scelta (revisione estetica, d11): il filetto della voce scelta di un gruppo a segmenti. Di giorno basta la carta bianca sul grigio; di notte la carta (#1b191c) sul fondo del gruppo (#121212) misurava 1,07:1, e il filetto è il testo terzo (3:1 col fondo del gruppo, la soglia per lo stato di un comando; con «Più contrasto» il testo terzo diventa il secondo) */
+  --interruttore-spento: var(--c-testo-3); /* scelta (v1.8.21, nota 2 del giudizio della coautore; «sì» del proprietario, 10/12/2026): il contorno e il pallino dell'interruttore spento. Il binario spento (#d0cdcd, --c-linea-forte) misurava 1,58:1 sul fondo di giorno e 1,47:1 di notte, anche con «Più contrasto»; --c-testo-3 misura 5,5:1 sul bianco e 5,0:1 sul piano caldo (#f5f3f1) di giorno, 5,0-6,6:1 di notte (#2a2a2a, #1b191c, #121212) e 14-19:1 con «Più contrasto» (che porta --c-testo-3 al colore del testo); nessun colore nuovo, e il pallino (3,4:1 sul binario) resta leggibile */
+  --interruttore-spento-sopra: var(--c-testo); /* scelta (v1.8.21): passandoci sopra, il contorno e il pallino dello spento scuriscono (giorno) o schiariscono (notte) fino al colore del testo */
+  --c-ritorno: #121212;         /* fonte: base #121212 — scelta: sul chiaro il testo del passato resta nero e il giallo sta nel fondo, come un evidenziatore (provato: il giallo scurito #746100 della base, R05, rendeva i comandi color oliva) */
+  --c-ritorno-forte: #ffc400;   /* fonte: base #ffc400 (R09, R41, R01): l'anello dell'anteprima che mostra il passato */
+  --c-ritorno-velo: #ffc40047;  /* fonte: base #ffc400 (R09, R41, R01) con trasparenza; scelta: il colore del passato richiamato — i chip dell'ora gialli del viewer di R04 (foto R04-036): fondo del chip «Com'era alle…» e dei comandi del ritorno */
+  --c-esito: #107655;           /* fonte: base #107655 (R03, R25): «Fatto»; scelta: più scuro di #008c5a (R02, R18, R37), che sul piano caldo misurava 3,9:1 (contrasto-qa) */
+  --c-errore: #c21515;          /* fonte: base #c21515 (R31): errori detti in parole */
+  --c-ombra: #0000001f;         /* fonte: base #000000 con trasparenza: ombra lontana */
+  --c-ombra-vicina: #00000012;  /* fonte: base #000000 con trasparenza: ombra vicina, il bordo morbido della carta */
+  --c-velo-fondo: #f5f3f1e6;    /* fonte: base #f5f3f1 con trasparenza */
+
+  /* ── Il sito della persona nell'anteprima: contenuto d'esempio, non del sistema ── */
+  --sito-fondo: #ffffff;        /* fonte: base #ffffff — scelta: il sito della persona è una pagina bianca con il suo rosso e la sua foto, carta sopra il piano dell'app */
+  --sito-testo: #121212;        /* fonte: base #121212 */
+  --sito-testo-2: #5c5c5c;      /* fonte: base #5c5c5c (R25, R20, R01) */
+  --sito-accento: #c21515;      /* fonte: base #c21515 (R31) — scelta: il rosso della Ciclofficina Rossi, contenuto d'esempio */
+  --sito-linea: #e3e3e3;        /* fonte: base #e3e3e3 (23 riferimenti) */
+  --sito-carta: #f5f3f1;        /* fonte: base #f5f3f1: i campi del modulo del sito */
+  --sito-su-foto: #ffffff;      /* fonte: base #ffffff: il titolo sopra la foto */
+  --sito-velo: #121212d9;       /* fonte: base #121212 con trasparenza: il velo che fa leggere il titolo sulla foto */
+  --sito-foto-altezza: 19rem;   /* la foto dell'officina in alto */
+  --sito-titolo-grande: 2.75rem; /* il titolo «più grande» che la persona ha chiesto: contenuto d'esempio */
+
+  /* ── Spazi (passo di 4) ─────────────────────────────────────────────────── */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.25rem;
+  --s-6: 1.5rem;
+  --s-8: 2rem;
+  --s-10: 2.5rem;
+  --s-12: 3rem;
+  --s-16: 4rem;
+
+  /* ── Misure della composizione ──────────────────────────────────────────── */
+  --barra-titolo: 2.5rem;        /* la barra disegnata dall'app (Wayland non la dà) */
+  --colonna-conversazione: clamp(17rem, 30vw, 27rem); /* si stringe fra 1440 e 800 px, perché il risultato resti grande */
+  --linea-altezza: 6.5rem;       /* la linea del lavoro sotto l'anteprima */
+  --fotogramma-l: 5rem;           /* il fotogramma di un punto della linea */
+  --fotogramma-a: 3.125rem;
+  --fotogramma-scala: 0.08;       /* la pagina in piccolo dentro il fotogramma: 80 px per 1000 */
+  --asse-y: 3.75rem;              /* dove corre l'asse, sotto i fotogrammi */
+  --pista-altezza: 6.75rem;
+  --colonna-ora: 2.75rem;
+  --pagina-piccola-altezza: 11rem; /* al telefono, la pagina in piccolo dentro il passo in corso */         /* la colonna delle ore nella conversazione, come sulla linea */
+  --comando-altezza: 2rem;
+  --comando-tocco: 2.75rem;      /* 44 px al tocco */
+  --bersaglio-minimo: 24px;      /* scelta (P13, D15, D20): la misura sotto cui nessun comando scende col puntatore (WCAG 2.2, 2.5.8), in px perché è il dito o il mouse a misurarla, non il testo; era dell'app (src/lib/base, poi aspetto.css al passo 6), ora del disegno (base.css) */
+  --bersaglio-tocco: 44px;       /* scelta (P13): la stessa sotto il dito, 44 px come --comando-tocco al testo normale */
+  --segno: 0.75rem;              /* il segno di un turno sulla linea */
+  --segno-adesso: 1rem;
+  --filetto: 1px;
+  --filetto-forte: 2px;
+  --anello: 2px;                 /* il contorno del fuoco da tastiera */
+  --anello-scarto: 3px;
+  --discreto-riempimento: calc(var(--s-2) + var(--filetto)); /* scelta (revisione estetica, b9): il riempimento di un comando discreto, padding --s-2 e filetto trasparente (9 px): il margine che lo fa partire dal bordo della colonna quando va a capo */
+  --icona: 1rem;
+  --icona-grande: 1.25rem;
+  --scheda-larghezza: 19.5rem;   /* anche la larghezza dei menu: ciò che sale sopra ha una misura sola */
+  --menu-telefono-altezza: 70dvh; /* al telefono il menu sale dal basso e lascia in vista la chat sopra */
+  --menu-telefono-altezza-bassa: 88dvh; /* scelta (P7): nella forma bassa (326×326, telefono girato) 70% lasciava a Collega e ai menu 230 px; resta in vista una striscia della chat, 40-47 px, per sapere dove si è */
+  --conferma-larghezza: 26rem;    /* scelta: la conferma del nome della cartella, una frase e un campo per riga */
+  --impostazioni-larghezza: 46rem; /* scelta: le impostazioni sopra il lavoro, il lavoro resta visibile ai lati a 1440 */
+  --impostazioni-sezioni: 11rem;  /* la colonna delle cinque sezioni */
+  --tessera-min: 11rem;           /* la tessera di un progetto nella casa */
+  --tessera-proporzione: 16 / 10; /* scelta: la proporzione della finestra del risultato a 1440, così la figurina è la pagina vera in piccolo */
+  --tessera-scala: 0.17;          /* la pagina in piccolo dentro la tessera */
+  --tessera-scala-documento: 0.34; /* un documento sulla tessera: più grande, se ne legge l'inizio (debole del giro 2) */
+  --albero-larghezza: minmax(11rem, 15rem); /* l'albero della cartella accanto al file */
+  --albero-telefono-altezza: 35%;  /* al telefono l'albero sta sopra il file e ne lascia la parte grande */
+  --anteprima-documento-altezza: 18rem; /* l'anteprima da guardare di un documento Word o PDF (D13, da fare) */
+  --provino-min: 8rem;            /* una foto nel provino della figurina */
+  --provino-proporzione: 3 / 2;   /* scelta: la proporzione delle foto del telefono */
+  --allegato-nome-max: 12rem;   /* il nome di un allegato prima dei puntini */
+  --elenco-larghezza: 22rem;     /* «Progetti e chat» sopra la colonna della conversazione */
+  /* giro 5: primo avvio, Collega, Impostazioni intere */
+  --primo-larghezza: 34rem;       /* scelta: la colonna del benvenuto, una AI per riga con il suo comando a destra (R11, opzioni d'ingresso in colonna stretta) */
+  --collega-alto: 18vh;           /* scelta: Collega sta in alto a una distanza fissa e cresce verso il basso, così cambiando passo non si sposta (provato centrata: saliva e scendeva a ogni passo) */
+  --collega-larghezza: 25rem;     /* scelta: la finestra di Collega, stretta come quella di R10 (Plaid Link): un passo alla volta */
+  --impostazioni-altezza: 40rem;  /* scelta: altezza fissa delle impostazioni, così cambiando sezione la finestra non salta */
+  --registro-ora: 2.75rem;        /* scelta (P11): la colonna dell'ora nel registro, cinque cifre di uguale larghezza */
+  --registro-tipo: 6.5rem;        /* scelta (P11): la colonna del tipo («Aggiornamento» è il più lungo), così le frasi cominciano tutte allo stesso punto */
+  --registro-dettaglio-alto: 16rem; /* scelta (P11): il dettaglio tecnico di una riga del registro scorre oltre una ventina di righe, così la riga dopo resta vicina */
+  --esito-lato: minmax(13rem, 18rem); /* P4, I1: la colonna dell'ultima richiesta accanto al lavoro com'è adesso */
+  --esito-proporzione: 4 / 3;     /* scelta: la carta del lavoro, più alta della finestra del sito perché un documento è una pagina */
+  --esito-altezza-minima: 16rem;  /* sotto questa altezza la carta del lavoro non scende */
+  --esito-scala: 0.62;            /* scelta: la carta in grande si legge (titoli e righe), ma resta una figurina, non il file aperto (D14) */
+  --esito-scala-piccola: 0.24;    /* la figurina di un file dell'ultima richiesta */
+  --staccata-larghezza: 46rem;    /* scelta: la finestra staccata della pagina, abbastanza grande da indicare le parti, e il lavoro resta in vista a 1440 */
+  --staccata-altezza: 34rem;
+  --senza-script-pagina-altezza: 70svh; /* scelta (P2, senza JavaScript al telefono): la pagina sta nel flusso, sotto la conversazione, alta quanto basta a leggerla */
+  --fornitore-min: 8.5rem;        /* un fornitore nella scacchiera dei dieci (B6) */
+  --avanzamento-larghezza: 10rem; /* la barra dello scaricamento del pacchetto voce (H2) */
+  --avanzamento-minima: 7.5rem;  /* scelta (v1.8.15): la barra dello scaricamento si accorcia fino a qui, invece di andare a capo, quando la riga è stretta: così il punto di capo della riga (testo, barra, «Annulla») non dipende dal testo, e a 390 px la barra sta accanto al testo come nel disegno */
+  --nota-minima: 20rem;            /* scelta (v1.8.19): una riga con un interruttore e una nota che va su più righe («Reasonance fra gli autori dei commit») tiene l'interruttore a destra finché il testo ha almeno questa larghezza (320 px, circa 45 caratteri per riga a 13 px: si legge senza andare a capo ogni tre parole); sotto, l'interruttore va a capo come in ogni riga e sta sotto la nota, a sinistra: a 390 px, dove la colonna è di 350 px, è così */
+  --pacchetto-larghezza: 28rem;   /* scelta (revisione estetica, d2): il blocco del pacchetto voce (la riga di stato e, sotto «Scarica», la riga del computer al limite) ha una larghezza sola in ogni stato, quanto la riga di scaricamento più larga (testo, barra da 10 rem, «Annulla») con il margine per il testo che cresce; sempre a sinistra, sotto il nome. Dalla v1.8.13 non ci sono più le due schede delle qualità: il valore non cambia */
+  --parti-max: 6;                 /* quante parti si possono indicare insieme: come le immagini allegate (6, cosa-fa) */
+  --miniatura-altezza: 6.5rem;    /* la pagina com'era, in piccolo, dentro la scheda del punto */
+  --miniatura-scala: 0.3;
+  --anteprima-max: 72rem;
+  --altezza-finestra: 100vh;      /* l'app occupa tutta la finestra */
+  --larghezza-finestra: 100vw;    /* per ciò che sale sopra e non deve uscire dalla finestra */
+  --altezza-finestra-dinamica: 100dvh; /* al telefono, senza le barre del browser */
+  --misura-titolo: 22ch;          /* righe del titolo del sito d'esempio */
+  --misura-frase: 44ch;           /* righe delle frasi lunghe */
+  --misura-testo: 72ch;           /* righe del testo del catalogo */
+  --spostamento-entrata: 0.5rem;  /* quanto sale ciò che entra */
+  --spostamento-uscita: 0.25rem;
+  --spostamento-ritorno: 1.5rem;
+
+  /* ── Forme ──────────────────────────────────────────────────────────────── */
+  --r-chip: 4px;       /* fonte: base, raggi 4 (R02, R08, R11, R33): il chip del tempo */
+  --r-comando: 6px;    /* fonte: base, raggi 6 (R01, R02, R04, R11, R37, R39): comandi rettangolari delle superfici di lavoro */
+  --r-carta: 10px;     /* fonte: base, raggi 10 (R20, R25, R26) */
+  --r-finestra: 12px;  /* fonte: base, raggi 12 (R19, R20, R35, R37) */
+  --r-tondo: 50%;
+
+  /* ── Ombre ──────────────────────────────────────────────────────────────── */
+  --ombra-sopra: 0 0 0 var(--filetto) var(--c-ombra-vicina), 0 2px 6px var(--c-ombra-vicina), 0 16px 40px var(--c-ombra);
+  --ombra-finestra: 0 0 0 var(--filetto) var(--c-ombra-vicina), 0 1px 3px var(--c-ombra-vicina), 0 20px 48px var(--c-ombra);
+  --ombra-carta: 0 0 0 var(--filetto) var(--c-ombra-vicina), 0 1px 2px var(--c-ombra-vicina), 0 6px 18px var(--c-ombra-vicina);
+  --ombra-fotogramma: 0 1px 2px var(--c-ombra-vicina), 0 3px 8px var(--c-ombra-vicina);
+  --ombra-fotogramma-su: 0 2px 4px var(--c-ombra-vicina), 0 10px 22px var(--c-ombra);
+
+  /* ── Tempi e curve ──────────────────────────────────────────────────────── */
+  --t-rapido: 150ms;   /* fonte: base, 150 ms cubic-bezier(0.4, 0, 0.2, 1) in 16 riferimenti (R13, R04, R37…): colore e fondo al passaggio */
+  --t-breve: 200ms;    /* fonte: base, 200 ms in 21 riferimenti */
+  --t-uscita: 300ms;   /* fonte: base, 300 ms ease-in-out in 9 riferimenti (R03, R05, R33…): ciò che esce sfuma e si vede uscire */
+  --t-medio: 300ms;    /* fonte: base, 300 ms ease in 22 riferimenti */
+  --t-entrata: 500ms;  /* fonte: base, 500 ms cubic-bezier(0.22, 1, 0.36, 1) in R20, R21, R23 */
+  --t-lungo: 760ms;    /* fonte: base, 760 ms cubic-bezier(0.25, 1, 0.5, 1) in R19 (312 animazioni): l'arrivo della composizione */
+  --t-scatto: 60ms;    /* scelta: lo sfalsamento fra pezzi che arrivano insieme (R32 sfalsa di 200-400 ms fra schede; qui i pezzi sono piccoli e vicini) */
+  --t-respiro: 2000ms; /* fonte: base, 2000 ms cubic-bezier(0.4, 0, 0.6, 1) continua in R23, R39: il segno «adesso» che respira mentre l'AI lavora */
+  --curva-standard: cubic-bezier(0.4, 0, 0.2, 1);   /* fonte: base (16 riferimenti) */
+  --curva-entrata: cubic-bezier(0.22, 1, 0.36, 1);  /* fonte: base (R20, R21, R23) */
+  --curva-arrivo: cubic-bezier(0.25, 1, 0.5, 1);    /* fonte: base (R19, R21) */
+  --curva-uscita: ease-in-out;                       /* fonte: base, 300 ms ease-in-out (9 riferimenti) */
+  --curva-respiro: cubic-bezier(0.4, 0, 0.6, 1);    /* fonte: base (R23, R39) */
+  --t-dissolvenza: 400ms;                           /* fonte: base, 400 ms ease (R01, R04, R05, R08, R20): l'opacità di ciò che entra, più lenta del suo spostamento perché ogni punto sfumi e non salti (misurato: con la curva d'entrata la scheda «saltava» all'82%) */
+  --curva-dissolvenza: ease;                        /* fonte: base, ease (22 riferimenti) */
+  --curva-sfuma-via: linear;                        /* fonte: base, 300 ms linear (R06, R33): l'uscita sfuma con passo costante e si vede uscire (misurato: con ease-in-out la scheda usciva in 167 ms visibili, R01 esce in 266) */
+}
+
+/* Il tema notte: la stessa direzione sullo scuro. Segue il sistema, se la persona non ha scelto (R37 e R39 seguono
+   lo schema del sistema; la funzione «tema» c'è, il nome dei temi è della direzione). */
+:root[data-tema="notte"] {
+  color-scheme: dark; /* scelta (revisione estetica, d9): barre di scorrimento e controlli del sistema scuri, come l'app (preferenze.ts); prima la guida della barra delle Impostazioni, che non ne ha una sua, restava bianca nella finestra scura */
+  --c-fondo: #121212;           /* fonte: base #121212 (R41, R14, R23, R13, R39, R02): il fondo delle superfici di lavoro scure */
+  --c-superficie: #121212;      /* fonte: base #121212: la conversazione sta sul piano, senza riquadro */
+  --c-superficie-alta: #1b191c; /* fonte: base #1b191c (R01, R20): il campo della domanda */
+  --c-superficie-sopra: #2a2a2a;/* fonte: base #2a2a2a (R20, R37, R01, R09, R11) */
+  --c-linea: #333333;           /* fonte: base #333333 (R20, R06, R22) */
+  --c-linea-forte: #444444;     /* fonte: base #444444 (R09, R27, R39, R37, R01) */
+  --c-testo: #ffffff;           /* fonte: base #ffffff */
+  --c-testo-2: #bdc0c2;         /* fonte: base #bdc0c2 (R08, R35, R33, R39) */
+  --c-testo-3: #999999;         /* fonte: base #999999 (R13, R39, R23, R27, R02, R37: testo); scelta (P7, D20): era #8d8c8d (R01, R20, R34, R17), 4,28:1 sui fogli e sui menu (#2a2a2a: 54 testi in contrasto-qa); #999999 vi misura 5,04:1 e resta un passo sotto #bdc0c2 (lavoro/P7/vterzo.jpg) */
+  --c-accento: #0091ff;         /* fonte: base #0091ff (R20, R22, R35): lo stesso blu, chiaro per leggere sullo scuro */
+  --c-accento-testo: #121212;   /* fonte: base #121212; scelta (P7, D20): di notte il testo sul blu è il fondo scuro, non il bianco: bianco su #0091ff misurava 3,23:1, scuro 5,79:1. Il blu resta lo stesso dell'«adesso» e della scelta (un solo accento); di notte il comando principale è chiaro con il testo scuro, come in R04 (Frame.io, «Start Free Trial» sul fondo scuro; i concorrenti non sono fonte, D1). Provati e scartati: #2274ca e #005eb8 con il bianco (4,75 e 6,38:1), spenti sullo scuro e un secondo blu (lavoro/P7/vp-primo-grande.jpg). Vale anche per «Elimina» */
+  --c-accento-velo: #0091ff29;  /* fonte: base #0091ff con trasparenza */
+  --c-accento-su-foglio: #0a96ff; /* scelta (P8 dopo il giudizio, D20): di notte l'accento #0091ff sui fogli (#2a2a2a) misurava 4,44:1 nei comandi discreti degli avvisi («Copia il percorso», «Alla chiusura») e in «Claude sta lavorando» dell'elenco; un passo più chiaro con la stessa tinta (oklch 0,663 0,186 250 contro 0,651 0,192 251) misura 4,66:1. Restano #0091ff il riempimento del comando principale, l'«adesso» sulla linea, la cornice. Provato e scartato #4d9fff della base (R04, R19, R24: 5,28:1), più chiaro e meno saturo: si stacca dal blu del comando principale accanto (lavoro/P8/vblu.jpg) */
+  --segmento-scelto-filetto: var(--c-testo-3); /* scelta (d11): vedi sopra; di notte il filetto chiaro stacca la voce scelta dal fondo del gruppo */
+  --c-ritorno: #ffc400;         /* fonte: base #ffc400 (R09, R41, R01): il giallo dei chip dell'ora di R04, sul nero come lì */
+  --c-ritorno-forte: #ffc400;   /* fonte: base #ffc400 */
+  --c-ritorno-velo: #ffc4001f;  /* fonte: base #ffc400 con trasparenza */
+  --c-esito: #00b873;           /* fonte: base #00b873 (R02) */
+  --c-errore: #ff5c5c;          /* fonte: base #ff4d4d (R02); scelta (P7 dopo il giudizio, D20): un passo più chiaro con la stessa tinta, perché #ff4d4d sui fogli (#2a2a2a) misurava 4,38:1 nei messaggi d'errore («Il browser non si è aperto…», «C'è già una cartella…»); #ff5c5c vi misura 4,74:1, 5,8:1 sul campo, 6,2:1 sul fondo, e il testo scuro di «Elimina» sopra 6,2:1. Provato e scartato #ff6652 (R18, 4,97:1): scivola verso il corallo (lavoro/P7/vr2.jpg) */
+  --c-ombra: #000000a6;         /* fonte: base #000000 con trasparenza */
+  --c-ombra-vicina: #00000080;  /* fonte: base #000000 con trasparenza */
+  --c-velo-fondo: #121212d9;    /* fonte: base #121212 con trasparenza */
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="giorno"]) {
+    color-scheme: dark; /* scelta (d9): vedi sopra */
+    --c-fondo: #121212;           /* fonte: base #121212 (R41, R14, R23, R13, R39, R02): il fondo delle superfici di lavoro scure */
+    --c-superficie: #121212;      /* fonte: base #121212: la conversazione sta sul piano, senza riquadro */
+    --c-superficie-alta: #1b191c; /* fonte: base #1b191c (R01, R20): il campo della domanda */
+    --c-superficie-sopra: #2a2a2a;/* fonte: base #2a2a2a (R20, R37, R01, R09, R11) */
+    --c-linea: #333333;           /* fonte: base #333333 (R20, R06, R22) */
+    --c-linea-forte: #444444;     /* fonte: base #444444 (R09, R27, R39, R37, R01) */
+    --c-testo: #ffffff;           /* fonte: base #ffffff */
+    --c-testo-2: #bdc0c2;         /* fonte: base #bdc0c2 (R08, R35, R33, R39) */
+    --c-testo-3: #999999;         /* fonte: base #999999 (R13, R39, R23, R27, R02, R37: testo); scelta (P7, D20): era #8d8c8d (R01, R20, R34, R17), 4,28:1 sui fogli e sui menu (#2a2a2a: 54 testi in contrasto-qa); #999999 vi misura 5,04:1 e resta un passo sotto #bdc0c2 (lavoro/P7/vterzo.jpg) */
+    --c-accento: #0091ff;         /* fonte: base #0091ff (R20, R22, R35): lo stesso blu, chiaro per leggere sullo scuro */
+    --c-accento-testo: #121212;   /* fonte: base #121212; scelta (P7, D20): di notte il testo sul blu è il fondo scuro, non il bianco: bianco su #0091ff misurava 3,23:1, scuro 5,79:1. Il blu resta lo stesso dell'«adesso» e della scelta (un solo accento); di notte il comando principale è chiaro con il testo scuro, come in R04 (Frame.io, «Start Free Trial» sul fondo scuro; i concorrenti non sono fonte, D1). Provati e scartati: #2274ca e #005eb8 con il bianco (4,75 e 6,38:1), spenti sullo scuro e un secondo blu (lavoro/P7/vp-primo-grande.jpg). Vale anche per «Elimina» */
+    --c-accento-velo: #0091ff29;  /* fonte: base #0091ff con trasparenza */
+    --c-accento-su-foglio: #0a96ff; /* scelta (P8 dopo il giudizio, D20): di notte l'accento #0091ff sui fogli (#2a2a2a) misurava 4,44:1 nei comandi discreti degli avvisi («Copia il percorso», «Alla chiusura») e in «Claude sta lavorando» dell'elenco; un passo più chiaro con la stessa tinta (oklch 0,663 0,186 250 contro 0,651 0,192 251) misura 4,66:1. Restano #0091ff il riempimento del comando principale, l'«adesso» sulla linea, la cornice. Provato e scartato #4d9fff della base (R04, R19, R24: 5,28:1), più chiaro e meno saturo: si stacca dal blu del comando principale accanto (lavoro/P8/vblu.jpg) */
+    --segmento-scelto-filetto: var(--c-testo-3); /* scelta (d11): vedi sopra */
+    --c-ritorno: #ffc400;         /* fonte: base #ffc400 (R09, R41, R01): il giallo dei chip dell'ora di R04, sul nero come lì */
+    --c-ritorno-forte: #ffc400;   /* fonte: base #ffc400 */
+    --c-ritorno-velo: #ffc4001f;  /* fonte: base #ffc400 con trasparenza */
+    --c-esito: #00b873;           /* fonte: base #00b873 (R02) */
+    --c-errore: #ff5c5c;          /* fonte: base #ff4d4d (R02); scelta (P7 dopo il giudizio, D20): un passo più chiaro con la stessa tinta, perché #ff4d4d sui fogli (#2a2a2a) misurava 4,38:1 nei messaggi d'errore («Il browser non si è aperto…», «C'è già una cartella…»); #ff5c5c vi misura 4,74:1, 5,8:1 sul campo, 6,2:1 sul fondo, e il testo scuro di «Elimina» sopra 6,2:1. Provato e scartato #ff6652 (R18, 4,97:1): scivola verso il corallo (lavoro/P7/vr2.jpg) */
+    --c-ombra: #000000a6;         /* fonte: base #000000 con trasparenza */
+    --c-ombra-vicina: #00000080;  /* fonte: base #000000 con trasparenza */
+  --c-ombra-vicina: #00000080;  /* fonte: base #000000 con trasparenza */
+    --c-velo-fondo: #121212d9;    /* fonte: base #121212 con trasparenza */
+  }
+}
+
+/* Contrasto alto (funzione del programma, D2): testo pieno, filetti forti. «Come il sistema, o alto» (F7): segue anche
+   la preferenza del computer (giro 6), finché la persona non lo spegne nelle Impostazioni. */
+:root[data-contrasto="alto"] {
+  --c-testo-2: var(--c-testo);
+  --c-testo-3: var(--c-testo-2);
+  --c-linea: var(--c-linea-forte);
+}
+@media (prefers-contrast: more) {
+  :root:not([data-contrasto="normale"]) {
+    --c-testo-2: var(--c-testo);
+    --c-testo-3: var(--c-testo-2);
+    --c-linea: var(--c-linea-forte);
+  }
+}
+
+/* Movimento ridotto: un ripiego, non un'esclusione. Le entrate diventano dissolvenze brevi senza spostamento; il
+   respiro si ferma e lo stato «in corso» resta detto a parole e con il segno pieno. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --spostamento-entrata: 0rem;
+    --spostamento-uscita: 0rem;
+    --spostamento-ritorno: 0rem;
+    --t-entrata: 200ms; /* fonte: base, 200 ms (21 riferimenti) */
+    --t-lungo: 300ms;   /* fonte: base, 300 ms (22 riferimenti) */
+    --t-scatto: 0ms;
+    --t-respiro: 0ms;
+  }
+}
+:root[data-movimento="ridotto"] {
+  --spostamento-entrata: 0rem;
+  --spostamento-uscita: 0rem;
+  --spostamento-ritorno: 0rem;
+  --t-entrata: 200ms; /* fonte: base, 200 ms (21 riferimenti) */
+  --t-lungo: 300ms;   /* fonte: base, 300 ms (22 riferimenti) */
+  --t-scatto: 0ms;
+  --t-respiro: 0ms;
+}
+
+/* Colori forzati (giro 6): dove la direzione disegna con le ombre (i punti, i bordi delle finestre) il sistema le
+   toglie; questi due colori di sistema rimettono i bordi e i punti pieni. */
+@media (forced-colors: active) {
+  :root {
+    --fc-bordo: CanvasText;  /* scelta: il colore del testo del sistema, per i bordi che le ombre non danno più */
+    --fc-evidenza: Highlight; /* scelta: il colore di evidenza del sistema, per i punti pieni (pronta, fatto, adesso) */
+    --fc-fondo: Canvas;       /* scelta (P14): il fondo del sistema, per lo stacco intorno agli eventi della linea */
+    --fc-testo-evidenza: HighlightText; /* scelta (revisione estetica, d10): il testo sul colore d'evidenza, per le voci scelte, la sezione aperta e l'interruttore acceso */
+    --fc-spento: GrayText;    /* scelta (d10): il colore di sistema di ciò che non si può usare, per l'interruttore fermo */
+    --interruttore-spento: CanvasText;       /* scelta (v1.8.21): coi colori forzati lo spento ha il contorno e il pallino nel colore del testo del sistema, come dalla v1.8.11 */
+    --interruttore-spento-sopra: CanvasText;
+  }
+}
+
+/* La misura del testo (F6, D2): sette passi da 87,5% a 200%, come uno zoom di tutta l'interfaccia (tutto è in rem). I
+   passi sono quelli del prodotto (preferences.svelte.ts); si scelgono nelle Impostazioni o con Ctrl + − 0. */
+:root[data-misura="87"] { font-size: 87.5%; }
+:root[data-misura="112"] { font-size: 112.5%; }
+:root[data-misura="125"] { font-size: 125%; }
+:root[data-misura="150"] { font-size: 150%; }
+:root[data-misura="175"] { font-size: 175%; }
+:root[data-misura="200"] { font-size: 200%; }
+
+/* La modalità tranquilla (F9, ipotesi S1): la stessa composizione, più leggera. Il movimento come «meno movimento», e
+   le ombre ridotte al filetto: meno effetti da disegnare. */
+:root[data-tranquilla] {
+  --spostamento-entrata: 0rem;
+  --spostamento-uscita: 0rem;
+  --spostamento-ritorno: 0rem;
+  --t-entrata: 200ms; /* fonte: base, 200 ms (21 riferimenti) */
+  --t-lungo: 300ms;   /* fonte: base, 300 ms (22 riferimenti) */
+  --t-scatto: 0ms;
+  --t-respiro: 0ms;
+  --ombra-sopra: 0 0 0 var(--filetto) var(--c-linea-forte);
+  --ombra-finestra: 0 0 0 var(--filetto) var(--c-linea-forte);
+  --ombra-carta: 0 0 0 var(--filetto) var(--c-linea);
+  --ombra-fotogramma: 0 0 0 var(--filetto) var(--c-linea);
+  --ombra-fotogramma-su: 0 0 0 var(--filetto) var(--c-linea-forte);
+}
+
+/* La grafica leggera (P7, richiesta del porting): nell'app di Linux si può spegnere l'accelerazione grafica, e senza scheda grafica
+   le ombre a tre strati con la sfocatura pesano a ogni fotogramma. Con data-grafica="leggera" sulla radice le ombre diventano il
+   filetto, come nella modalità tranquilla; il resto (colori, movimento, composizione) non cambia. Si aggiunge, non si riscrive
+   (D15): le ombre di sempre restano quelle; qui ci sono i loro gemelli al filetto e la regola che li accende. */
+:root {
+  --ombra-sopra-filetto: 0 0 0 var(--filetto) var(--c-linea-forte);       /* fonte: la modalità tranquilla (F9, giro 5): l'ombra ridotta al filetto */
+  --ombra-finestra-filetto: 0 0 0 var(--filetto) var(--c-linea-forte);    /* fonte: la modalità tranquilla (F9, giro 5) */
+  --ombra-carta-filetto: 0 0 0 var(--filetto) var(--c-linea);             /* fonte: la modalità tranquilla (F9, giro 5) */
+  --ombra-fotogramma-filetto: 0 0 0 var(--filetto) var(--c-linea);        /* fonte: la modalità tranquilla (F9, giro 5) */
+  --ombra-fotogramma-su-filetto: 0 0 0 var(--filetto) var(--c-linea-forte); /* fonte: la modalità tranquilla (F9, giro 5) */
+}
+:root[data-grafica="leggera"] {
+  --ombra-sopra: var(--ombra-sopra-filetto);
+  --ombra-finestra: var(--ombra-finestra-filetto);
+  --ombra-carta: var(--ombra-carta-filetto);
+  --ombra-fotogramma: var(--ombra-fotogramma-filetto);
+  --ombra-fotogramma-su: var(--ombra-fotogramma-su-filetto);
+}
+
+/* P8 (aggiunte per il porting) */
+:root {
+  --miniatura-risposta: 4.5rem; /* scelta (P8): l'altezza delle miniature sotto la risposta: 72 px, poco più alta delle figurine della linea (--fotogramma-a), così una foto si riconosce senza che la riga diventi un provino; larghezza dalla proporzione della foto (3:2) */
+  --miniatura-proporzione: 3 / 2; /* fonte: le foto del progetto d'esempio, 960×640 */
+}
+
+/* P10 (aggiunte per il porting) */
+:root {
+  --esito-testo-larghezza: 44rem; /* scelta (P10): senza figurine il risultato è la colonna dell'ultima richiesta: una riga di lettura comoda (circa 80 caratteri) invece di tutta la larghezza del lettore */
+  --carta-testo-min: 14rem;       /* scelta (P10): la carta di testo di un file senza figurina: abbastanza larga per un nome lungo su due righe e «con il programma del computer» */
+}
+
+/* v1.8.17 (RSNNC/reasonance#392: le misure che l'app teneva a mano e che il disegno non nominava; la guardia dei valori le elencava) */
+:root {
+  /* Le zone con cui si ridimensiona la finestra senza la cornice del sistema (nell'app Tauri): strisce invisibili sui quattro lati e quadrati sugli angoli. Sono
+     misure del puntatore, non del testo: restano in pixel e non crescono con la misura del testo. */
+  --finestra-presa: 5px;           /* scelta (#392): lo spessore delle strisce sui lati, la misura che l'app teneva a mano: si prende col puntatore senza coprire i comandi vicino al bordo */
+  --finestra-presa-angolo: 10px;   /* scelta (#392): il lato dei quadrati sugli angoli, il doppio dello spessore (la misura che l'app teneva a mano) */
+  --finestra-presa-scarto: 8px;    /* scelta (#392): le strisce dei lati cominciano dopo questo scarto, così gli angoli restano degli angoli (la misura che l'app teneva a mano) */
+  /* La foto che la persona ha allegato, dentro il suo turno (nel campo prima dell'invio è il segno piccolo di `.allegato`): un quadrato in cui si riconosce */
+  --immagine-allegata: 9rem;       /* scelta (#392): 144 px di lato, la misura che l'app teneva a mano dal passo 3: un quadrato in cui la foto si riconosce */
+  /* Un'immagine dentro il testo di una risposta non è mai più alta di una parte dello schermo, così la risposta non diventa una pagina di sola foto */
+  --immagine-testo-alta: 60vh;     /* scelta (#392): al più il 60% dell'altezza dello schermo, la misura che l'app teneva a mano */
+}
+
+/* Al telefono e nella finestra stretta */
+@custom-media --stretta (max-width: 48rem);
+@custom-media --bassa (max-height: 42rem);
+@custom-media --sito-stretto (max-width: 40rem);
+@custom-media --molto-stretta (max-width: 24rem); /* scelta (P2): sotto i 384 px quattro fotogrammi della linea non ci stanno senza toccarsi: la linea prende la forma compatta (punti e ore) già decisa per il testo grande */
+@custom-media --media (max-width: 64rem);
+@custom-media --minima (max-width: 19.9rem); /* scelta (M2): sotto i 318 px (lo zoom del browser al 150-200% di una finestra di 360 px porta a 240 e a 180) le colonne di testo e le righe a due colonne non reggono: l'ora sta sopra il testo, i margini si stringono (primo.css). Non è un apparecchio: è ciò che costa poco per chi ingrandisce la pagina. */
+
+/* P7: la forma bassa (app.js mette data-bassa con poca altezza nella forma del telefono): i fogli che salgono dal basso
+   prendono quasi tutta l'altezza */
+:root[data-bassa] { --menu-telefono-altezza: var(--menu-telefono-altezza-bassa); }
+@custom-media --bassa-tocco (max-height: 28rem) and (pointer: coarse); /* scelta (P7): lo schermo basso al tocco (il telefono girato, 844×390; 412×915 girato: 412) prende la forma del telefono, come fa già il prodotto (progetto.md, «La finestra stretta»: «sotto i 700 px o con lo schermo basso e il tocco»). 28 rem = 448 px: sotto c'è ogni telefono girato, sopra ogni tablet girato (820×1180 → 820) */
+@custom-media --bassa-telefono (max-width: 48rem) and (max-height: 30rem); /* scelta (P7): nella forma del telefono sotto i 480 px d'altezza (326×326, lo zoom al 200% di 360×760 = 180×380) la finestra scorre tutta insieme come con il testo grande: app.js mette data-bassa */
+@custom-media --turni-stretti (max-width: 20rem); /* scelta (P7, usata come @container turni): la lista della conversazione sotto i 320 px (800×600: 272 px) dà alla scheda d'errore anche la colonna dell'ora */
+
+/* P12: la forma della finestra con la misura vera del testo (forma.js mette data-stretta e gli altri attributi della radice) */
+:root {
+  --colonna-stretta: 44rem; /* scelta (P12): nella forma stretta dentro una finestra larga (stretta per l'altezza, o per il testo grande) la colonna sola è larga al più una riga di lettura comoda, come --esito-testo-larghezza */
+}

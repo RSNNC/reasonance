@@ -1,0 +1,11 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"include": [
+		"src/**/*.ts",
+		"tests/**/*.ts",
+		"tests/**/*.svelte",
+		"*.config.ts",
+		"*.d.ts",
+		"svelte.config.js"
+	]
+}

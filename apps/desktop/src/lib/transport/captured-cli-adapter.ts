@@ -1,0 +1,223 @@
+import type {
+	Adapter,
+	AgentEvent,
+	AgentEventListener,
+	SendOptions,
+	Unsubscribe
+} from '@reasonance/transport-contract';
+import { tauriBridge, type AgentLine, type TauriBridge } from './tauri-adapter';
+import { dice, eventiAccessoPerso, segniDi, testoDaControllare } from './accesso-perso';
+import { conAzione } from './azioni';
+import { m } from '../paraglide/messages.js';
+
+/** Il contratto minimo del parser per le CLI a id-catturato (antigravity, codex, opencode). */
+export interface CapturedIdParser {
+	push(line: string): AgentEvent[];
+	/** l'id di sessione ASSEGNATO dalla CLI, appena noto dagli eventi. */
+	threadId(): string | null;
+	plainOutput(): string | undefined;
+	isTurnDone(): boolean;
+}
+
+export interface CapturedCliOptions {
+	readonly cli: 'antigravity' | 'codex' | 'opencode';
+	readonly displayName: string;
+	/** suggerimento nel messaggio d'errore quando la CLI muore senza risultato. */
+	readonly loginHint: string;
+	readonly makeParser: (provisionalId: string, turnPrefix: string) => CapturedIdParser;
+	/** true (opencode): exit 0 senza `done` = turno comunque riuscito (bug noto della CLI
+	 *  che può uscire prima dell'ultimo evento) → done ok, non un errore spaventoso. */
+	readonly exitZeroIsOk?: boolean;
+	readonly bridge?: TauriBridge;
+	readonly newSessionId?: () => string;
+}
+
+interface TurnState {
+	readonly parser: CapturedIdParser;
+	inFlight: boolean;
+	interrupted: boolean;
+	settle: (sessionId: string) => void;
+	settled: boolean;
+	/** La CLI ha detto di aver perso l'accesso (#200). */
+	accessoPerso: boolean;
+}
+
+/**
+ * Adapter per-turno delle CLI che ASSEGNANO loro il session id (#209: codex `thread_id`,
+ * opencode `ses_…`; #359: antigravity `conversation_id`): il processo parte con una chiave provvisoria, `send()` si risolve
+ * con l'id vero appena gli eventi lo rivelano (è quello persistito e passato al resume),
+ * e una mappa alias id-vero→chiave-processo fa arrivare interrupt/stop al processo giusto.
+ */
+export class CapturedIdCliAdapter implements Adapter {
+	private readonly listeners = new Set<AgentEventListener>();
+	private readonly turns = new Map<string, TurnState>();
+	private readonly alias = new Map<string, string>();
+	private readonly turnCount = new Map<string, number>();
+	private readonly bridge: TauriBridge;
+	private readonly newSessionId: () => string;
+	/** Come questa CLI dice di aver perso l'accesso (la sua ricetta). */
+	private readonly segni: RegExp[];
+	/** Chiavi di turni finiti prima che la CLI assegnasse un id: per lei la conversazione non esiste, quindi il turno
+	 *  dopo ne apre una nuova invece di riprenderla (#200). */
+	private readonly nonAvviate = new Set<string>();
+
+	constructor(private readonly opts: CapturedCliOptions) {
+		this.bridge = opts.bridge ?? tauriBridge;
+		this.newSessionId = opts.newSessionId ?? (() => crypto.randomUUID());
+		this.segni = segniDi(opts.cli);
+	}
+
+	onEvent(listener: AgentEventListener): Unsubscribe {
+		this.listeners.add(listener);
+		return () => {
+			this.listeners.delete(listener);
+		};
+	}
+
+	async send(options: SendOptions): Promise<string> {
+		// Ripresa: la chiave di processo È l'id catturato (va al resume della CLI).
+		// Nuova: chiave provvisoria; l'id vero arriverà dagli eventi.
+		const nonAvviata = options.sessionId != null && this.nonAvviate.delete(options.sessionId);
+		const resume = options.sessionId != null && !nonAvviata;
+		const key = resume && options.sessionId ? options.sessionId : this.newSessionId();
+		const turn = (this.turnCount.get(key) ?? 0) + 1;
+		this.turnCount.set(key, turn);
+
+		let settle!: (sessionId: string) => void;
+		const settledId = new Promise<string>((r) => (settle = r));
+		const state: TurnState = {
+			parser: this.opts.makeParser(key, `t${turn}`),
+			inFlight: true,
+			interrupted: false,
+			settle,
+			settled: false,
+			accessoPerso: false
+		};
+		this.turns.set(key, state);
+
+		await this.bridge.start(
+			{
+				cli: this.opts.cli,
+				sessionId: key,
+				prompt: options.prompt,
+				resume,
+				...(options.profile ? { profile: options.profile } : {}),
+				...(options.model !== undefined ? { model: options.model } : {}),
+				...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
+				// le immagini: il lato Rust le scrive nella cartella del progetto e le passa come la CLI le vuole (`-i`
+				// per Codex, `@percorso` nel testo per Antigravity). Prima qui mancavano, e non arrivavano mai (#304; prova
+				// vera di Antigravity, 05/11/2026)
+				...(options.images?.length ? { images: options.images } : {})
+			},
+			(line) => this.onLine(key, line)
+		);
+		// «Ferma» arrivato mentre il processo partiva: l'arresto di allora può aver trovato il lato Rust ancora senza
+		// il processo (corsa vista dalla suite personas, 05/11/2026). Partito il processo, lo si ferma davvero.
+		if (state.interrupted && this.turns.get(key) === state)
+			await this.bridge.stop(key).catch(() => {});
+		return settledId;
+	}
+
+	async interrupt(sessionId: string): Promise<void> {
+		const key = this.alias.get(sessionId) ?? sessionId;
+		const state = this.turns.get(key);
+		if (state) state.interrupted = true;
+		await this.bridge.stop(key);
+	}
+
+	async stop(sessionId: string): Promise<void> {
+		const key = this.alias.get(sessionId) ?? sessionId;
+		await this.bridge.stop(key);
+		this.turns.delete(key);
+		this.alias.delete(sessionId);
+	}
+
+	private onLine(key: string, line: AgentLine): void {
+		const state = this.turns.get(key);
+		if (!state) return;
+		if (line.kind === 'stdout') {
+			if (state.accessoPerso) return;
+			for (const event of state.parser.push(line.line)) {
+				const testo = testoDaControllare(event);
+				if (testo !== null && this.accessoPerso(key, state, testo)) break;
+				if (event.type === 'done') state.inFlight = false;
+				this.dispatch(event);
+			}
+			const captured = state.parser.threadId();
+			if (captured && !state.settled) {
+				state.settled = true;
+				if (captured !== key) this.alias.set(captured, key);
+				state.settle(captured);
+			}
+		} else if (line.kind === 'stderr') {
+			if (!state.accessoPerso) this.accessoPerso(key, state, line.line);
+		} else if (line.kind === 'exit') {
+			const sessionId = state.parser.threadId() ?? key;
+			// la CLI non ha mai assegnato un id: la conversazione per lei non esiste
+			if (!state.parser.threadId()) this.nonAvviate.add(key);
+			if (state.inFlight) {
+				if (state.interrupted) {
+					this.dispatch({
+						type: 'done',
+						id: `${sessionId}-xexit-cancel`,
+						sessionId,
+						status: 'cancelled'
+					});
+				} else if (this.opts.exitZeroIsOk && line.code === 0) {
+					// Uscita pulita senza l'ultimo evento (quirk noto della CLI): il turno è
+					// andato a buon fine, non spaventare l'utente.
+					this.dispatch({ type: 'done', id: `${sessionId}-xexit-ok`, sessionId, status: 'ok' });
+				} else if (this.accessoPerso(key, state, state.parser.plainOutput() ?? '')) {
+					// ha detto in chiaro, uscendo, che manca l'accesso: già detto con «Collega»
+				} else {
+					const plain = state.parser.plainOutput();
+					this.dispatch({
+						type: 'error',
+						id: `${sessionId}-xexit`,
+						sessionId,
+						message:
+							plain ??
+							(line.code == null
+								? m.transport_cli_chiusa_inaspettatamente({ nome: this.opts.displayName })
+								: m.transport_cli_terminata_senza_risultato({
+										nome: this.opts.displayName,
+										codice: line.code,
+										suggerimento: this.opts.loginHint
+									}))
+					});
+					this.dispatch({
+						type: 'done',
+						id: `${sessionId}-xexit-done`,
+						sessionId,
+						status: 'error'
+					});
+				}
+			}
+			if (!state.settled) {
+				state.settled = true;
+				state.settle(key); // ripiego: mai lasciare send() appeso
+			}
+			const captured = state.parser.threadId();
+			if (captured) this.alias.delete(captured);
+			this.turns.delete(key);
+		}
+	}
+
+	/** La CLI ha detto di aver perso l'accesso (#200)? Il turno si chiude con l'errore riconoscibile e il processo
+	 *  si ferma: Codex altrimenti riprova da solo per minuti («Reconnecting… 2/5»). */
+	private accessoPerso(key: string, state: TurnState, testo: string): boolean {
+		if (state.accessoPerso || !dice(this.segni, testo)) return false;
+		state.accessoPerso = true;
+		state.inFlight = false;
+		const sessionId = state.parser.threadId() ?? key;
+		for (const e of eventiAccessoPerso(sessionId, testo)) this.dispatch(e);
+		void this.bridge.stop(key).catch(() => {});
+		return true;
+	}
+
+	private dispatch(event: AgentEvent): void {
+		// l'azione nel linguaggio comune, dalla tabella della ricetta (#374)
+		const conIlNome = conAzione(this.opts.cli, event);
+		for (const listener of this.listeners) listener(conIlNome);
+	}
+}

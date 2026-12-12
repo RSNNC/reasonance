@@ -1,0 +1,610 @@
+/**
+ * La finestra del lavoro, senza il disegno (porting del design system, passo 0: uscito da `App.svelte`). Le chat e il
+ * loro archivio, l'anteprima e i suoi server (quello avviato dall'agente, quello del progetto), la cartella del Codice,
+ * le cartelle dei progetti (crea, lega, rinomina, elimina), e dove si va: una chat nuova, un'altra chat, un progetto.
+ *
+ * Non sa come si disegna (`tests/logica-senza-interfaccia.test.ts`): le colonne, il cassetto del telefono, lo
+ * scorrimento e il fuoco restano nella schermata. Di ciò che si vede legge solo `ui.stretta` (al telefono l'anteprima
+ * pronta non si apre da sola sopra la risposta).
+ *
+ * Si crea mentre la schermata nasce, poi `collega()` durante l'inizializzazione (gli effetti: le bozze alla chiusura,
+ * il server del progetto cercato ogni 4 secondi, il traghetto degli strumenti dell'anteprima, la finestra staccata).
+ */
+import { untrack } from 'svelte';
+import { avvisa } from '../avvisi.svelte';
+import { ChatStore } from '../chat/chatStore.svelte';
+import type { ArchivioChat, CaricoArchivio } from '../chat/archivio';
+import { parseSelection } from '../chat/modelSelection';
+import { passi } from '../chat/lavoro';
+import {
+	createPreviewStore,
+	createTauriPreviewServer,
+	PREVIEW_PART_EVENT,
+	PREVIEW_PARTS_SYNC_EVENT
+} from '../preview';
+import type { PreviewPartPayload, PreviewPartsSyncPayload, PreviewSource } from '../preview';
+import type { DevServer, SuggestedCommand } from '../preview/preview-server';
+import { anteprimaPrestata, wirePilotDriver } from '../preview/pilot-driver';
+import { inTauri, browserDevProbe, TUTTE_LE_CLI } from '../transport/cli';
+import { startupState } from '../transport/startupState.svelte';
+import { providerClient } from '../transport/provider-client';
+import { identita, puoUsareLAnteprima } from '../transport/ai';
+import { preferences, API_PROVIDERS, type PanelTab } from '../preferences.svelte';
+import { aggiornamenti } from '../shell/aggiornamenti.svelte';
+import { nomeCartella, raggruppa } from '../shell/progetti';
+import { ui } from './stato.svelte';
+import { ricordaPagina, ultimaPagina } from './contesto';
+import { cartellaDellAvvio, type ArrivoDaFuori } from './daFuori';
+import { m } from '../paraglide/messages.js';
+
+/** Ogni quanto si cerca il server del progetto (ms): finché non c'è, e dopo che c'è (per vedere se riparte, #286). Le prove lo accorciano. */
+export const cadenzaServer = { cerca: 4000, trovato: 10_000 };
+
+export interface OpzioniFinestra {
+	/** L'archivio delle chat (F-AA) e ciò che se ne è caricato all'avvio; senza, le chat vivono solo in memoria. */
+	archivio?: ArchivioChat | undefined;
+	carico?: CaricoArchivio | undefined;
+}
+
+export class Finestra {
+	// ---------- Le chat ----------
+	readonly store: ChatStore;
+	/** L'archivio (F-AA): il salvataggio fallito resta finché uno riesce; l'avviso d'avvio si chiude a mano. */
+	avvisoArchivio = $state<CaricoArchivio['avviso']>(undefined);
+
+	progetti = $derived.by(() => raggruppa(this.store.chats));
+	cartellaAperta = $derived.by(() => this.store.current?.projectDir);
+	vuota = $derived.by(() => (this.store.current?.messages.length ?? 0) === 0);
+	ai = $derived.by(
+		() => ui.ai ?? identita(this.store.current?.modelSel ?? parseSelection('sub:default'))
+	);
+
+	// ---------- L'anteprima e il suo server ----------
+	readonly previewStore = createPreviewStore();
+	readonly previewServer = inTauri() ? createTauriPreviewServer() : undefined;
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna
+	#urlAgganciati = new Set<string>();
+	/** La cartella che il risultato mostrava all'ultima chiusura (#287): si rimostra una volta sola, all'avvio. */
+	#paginaDiPrima = ultimaPagina();
+	/**
+	 * La ricerca del server all'avvio è finita, e con lei il ripristino della pagina di prima: da qui in avanti si ricorda
+	 * ciò che il risultato mostra. Prima no, o il «niente» dell'avvio cancellerebbe ciò che si doveva ritrovare.
+	 */
+	#avviata = $state(false);
+	/** Il server del progetto, riconosciuto dalla cartella (anche se l'hai avviato tu da un terminale). */
+	devServer = $state<DevServer | null>(null);
+	devSuggestion = $state<SuggestedCommand | null>(null);
+	devBusy = $state(false);
+	devError = $state('');
+	/** Il server degli strumenti dell'anteprima è acceso? Finché non lo si sa, non si allarma nessuno (#262). */
+	serverStrumenti = $state(true);
+	/** L'AI della chat non può usare l'anteprima: il pannello lo dice col suo nome (#262). */
+	senzaStrumenti = $derived.by(() =>
+		puoUsareLAnteprima(this.store.current?.modelSel, this.serverStrumenti)
+			? undefined
+			: this.ai.nome
+	);
+	/**
+	 * Il palco non si apre più da solo sull'Attività alla prima azione (era #207): si prendeva oltre metà della finestra
+	 * per ripetere i passi che la risposta mostra già. Il proprietario, 05/11/2026: «l'apertura della scheda "attività"
+	 * è assolutamente inutile e occupa all'utilizzatore quasi tutto lo schermo» (scelta A). Il conto resta sul palco.
+	 */
+	contoAzioni = $derived(
+		ui.messaggi.reduce((n, m) => n + (m.role === 'assistant' ? passi(m.blocks).length : 0), 0)
+	);
+
+	// ---------- Il codice ----------
+	cartellaCodice = $state<string | undefined>(undefined);
+	baseCodice = $derived.by(
+		() =>
+			this.cartellaCodice ??
+			(this.previewStore.source?.kind === 'folder' ? this.previewStore.source.path : undefined) ??
+			this.store.current?.projectDir
+	);
+
+	// ---------- Le cartelle dei progetti ----------
+	/** La cartella nuova al primo invio (solo nell'app vera). */
+	readonly nuovoProgetto = inTauri()
+		? (nome: string) => this.creaCartella(this.store.currentId ?? '', nome)
+		: undefined;
+
+	constructor({ archivio, carico }: OpzioniFinestra = {}) {
+		preferences.init();
+		// Le sonde delle CLI le fa il cancello d'avvio (#296). Qui la chiave vera nel portachiavi per i fornitori con
+		// modelli accesi: un fornitore senza chiave non compare nel menu («Groq fantasma»).
+		if (inTauri()) {
+			for (const p of API_PROVIDERS) {
+				if ((preferences.enabledModels[p]?.length ?? 0) === 0) continue;
+				void providerClient
+					.keyStatus(p)
+					.then((has) => startupState.setApiKeyed(p, has))
+					.catch(() => startupState.setApiKeyed(p, false));
+			}
+		} else {
+			// nel browser delle prove le CLI si fingono presenti, come il MockAdapter
+			for (const cli of TUTTE_LE_CLI) startupState.setCliProbe(browserDevProbe(cli));
+			for (const p of API_PROVIDERS)
+				startupState.setApiKeyed(p, (preferences.enabledModels[p]?.length ?? 0) > 0);
+		}
+
+		this.store =
+			archivio && carico ? new ChatStore({ archivio, chats: carico.chats }) : new ChatStore();
+		this.store.ensureCurrent();
+		this.avvisoArchivio = carico?.avviso;
+		// Le bozze si salvano anche chiudendo la finestra, e prima di riavviare per un aggiornamento (#331).
+		// Se non si salvano, non si riavvia: ciò che la persona stava scrivendo andrebbe perso (#391).
+		aggiornamenti(() => preferences.aggiornamentiAutomatici).primaDiRiavviare = async () => {
+			await this.store.salvaBozzeOra();
+			return this.store.erroreBozze === null;
+		};
+	}
+
+	/** Da chiamare mentre la schermata nasce: gli effetti che vivono quanto la finestra. */
+	collega(): void {
+		// i nuovi tentativi di salvataggio (#390) vivono quanto la finestra
+		$effect(() => () => this.store.smetti());
+		$effect(() => {
+			const salva = () => void this.store.salvaBozzeOra();
+			window.addEventListener('pagehide', salva);
+			return () => window.removeEventListener('pagehide', salva);
+		});
+		// Il server del progetto: cercato all'apertura della chat e ogni 4 secondi finché non c'è.
+		$effect(() => {
+			const dir = this.store.current?.projectDir;
+			this.devServer = null;
+			this.devSuggestion = null;
+			this.devError = '';
+			this.#dalProgetto = null;
+			if (!dir || !this.previewServer) {
+				this.#avviata = true;
+				return;
+			}
+			let vivo = true;
+			let t: ReturnType<typeof setTimeout> | undefined;
+			const giro = async (): Promise<void> => {
+				await this.#cercaServer(dir);
+				this.#avviata = true;
+				if (vivo)
+					t = setTimeout(giro, this.devServer ? cadenzaServer.trovato : cadenzaServer.cerca);
+			};
+			// fuori dall'effetto: ciò che `giro` legge prima del suo primo `await` (devServer) non deve rimetterlo in moto
+			void untrack(giro);
+			return () => {
+				vivo = false;
+				clearTimeout(t);
+			};
+		});
+		$effect(() => {
+			if (!inTauri()) return;
+			void import('@tauri-apps/api/core')
+				.then(({ invoke }) => invoke<boolean>('strumenti_anteprima_attivi'))
+				.then((v) => (this.serverStrumenti = v !== false))
+				.catch(() => {});
+		});
+		// Il traghetto degli strumenti dell'anteprima (#249), acceso finché l'app è aperta: a pannello chiuso risponde
+		// subito «nessuna anteprima aperta» invece di lasciare il modello ad aspettare 20 secondi (#262).
+		$effect(() => {
+			if (!inTauri()) return;
+			let stacca: (() => void) | undefined;
+			let vivo = true;
+			void wirePilotDriver(anteprimaPrestata).then((u) => {
+				if (vivo) stacca = u;
+				else u();
+			});
+			return () => {
+				vivo = false;
+				stacca?.();
+			};
+		});
+		// Ciò che il risultato mostra si ricorda per il prossimo avvio (#287): una cartella servita dai file. Il sito di un
+		// server acceso lo ritrova la ricerca qui sopra.
+		$effect(() => {
+			const s = this.previewStore.source;
+			const chat = this.store.currentId;
+			if (!this.#avviata) return;
+			ricordaPagina(
+				s?.kind === 'folder' && s.path && chat ? { chat, path: s.path, label: s.label } : null
+			);
+		});
+		// La finestra staccata (luogo 18): le parti indicate lì arrivano nel campo della domanda, come quelle del risultato
+		$effect(() => {
+			if (!inTauri()) return;
+			let stop: (() => void) | undefined;
+			let vivo = true;
+			void (async () => {
+				const { listen } = await import('@tauri-apps/api/event');
+				const un = await listen<PreviewPartPayload>(PREVIEW_PART_EVENT, (e) => {
+					this.previewStore.applySelection(e.payload.element, e.payload.selected);
+				});
+				if (vivo) stop = un;
+				else un();
+			})();
+			return () => {
+				vivo = false;
+				stop?.();
+			};
+		});
+		// … e la finestra staccata segue il campo: le parti tolte, la cornice su quelle mandate finché l'AI lavora
+		$effect(() => {
+			if (!inTauri() || !this.staccata) return;
+			const carico: PreviewPartsSyncPayload = {
+				selettori: this.previewStore.selected.map((s) => s.selector),
+				segnati: [...this.previewStore.segnati]
+			};
+			void import('@tauri-apps/api/event')
+				.then(({ emitTo }) => emitTo('preview-detached', PREVIEW_PARTS_SYNC_EVENT, carico))
+				.catch(() => {
+					/* la finestra staccata non c'è più */
+				});
+		});
+	}
+
+	// ---------- Il palco ----------
+	/** Apre il palco su un modo: l'Anteprima, il Codice o l'Attività. */
+	modo = (t: PanelTab): void => {
+		preferences.setPanelTab(t);
+		preferences.setPanelOpen(true);
+	};
+	mostraAnteprima = (): void => {
+		preferences.setPanelTab('preview');
+		preferences.setPanelOpen(true);
+	};
+	/**
+	 * L'anteprima pronta da sola (il server dell'agente, quello del progetto): al computer il palco si apre accanto alla
+	 * conversazione; al telefono no, coprirebbe la risposta. Lì la risposta offre «Guarda l'anteprima», e «Lavoro» la
+	 * apre già sull'Anteprima (trovato dalla suite personas, 05/11).
+	 */
+	#anteprimaPronta(): void {
+		preferences.setPanelTab('preview');
+		if (!ui.stretta) preferences.setPanelOpen(true);
+	}
+
+	/**
+	 * Che cosa hanno aperto l'agente (un suo annuncio) e il server del progetto, per sapere se la pagina in vista è ancora la
+	 * loro o se la persona ne ha scelta un'altra (#286): l'indirizzo nostro che ne è uscito, e quello annunciato.
+	 */
+	#agganciata: { annusato: string; valore: string } | null = null;
+	#dalProgetto: { valore: string } | null = null;
+
+	/** Mette `src` in anteprima: se la pagina in vista era già quella di questo stesso sito (ripartito), la riaggancia. */
+	#mostra(src: PreviewSource, riaggancia: boolean): void {
+		if (riaggancia) this.previewStore.riaggancia(src);
+		else this.previewStore.setSource(src);
+	}
+
+	/**
+	 * L'agente ha avviato un server (lo dice il flusso che già riceviamo: zero token). Il suo server muore a fine turno:
+	 * prima si prova a fargli da proxy, se è morto si serve noi la cartella.
+	 *
+	 * Lo stesso annuncio può tornare (#286): il server morto a fine turno, l'agente lo riavvia al turno dopo e lo riannuncia.
+	 * Se la pagina in vista è quella che questo annuncio aveva aperto, la si riaggancia al server nuovo e la si ricarica; se la
+	 * persona ne ha aperta un'altra, o ha spento il sito, non si tocca.
+	 */
+	serverLocale = async (annusato: string): Promise<void> => {
+		const server = this.previewServer;
+		if (!server) return;
+		const sorgente = this.previewStore.source;
+		const nostra = this.#agganciata;
+		const riannuncio =
+			!!sorgente && !!nostra && nostra.annusato === annusato && sorgente.value === nostra.valore;
+		if (sorgente && !riannuncio) return; // la pagina della persona
+		if (!sorgente && this.#urlAgganciati.has(annusato)) return; // il sito spento dalla persona
+		this.#urlAgganciati.add(annusato);
+		try {
+			const url = await server.serveUpstream(annusato);
+			this.#mostra({ kind: 'url', value: url, label: annusato }, riannuncio);
+			this.#agganciata = { annusato, valore: url };
+			if (!riannuncio) this.#anteprimaPronta();
+			return;
+		} catch {
+			/* il server dell'agente è già morto: si servono i file */
+		}
+		const dir = this.store.current?.projectDir;
+		if (!dir) return;
+		try {
+			const url = await server.serveFolder(dir);
+			this.#mostra({ kind: 'folder', value: url, label: nomeCartella(dir), path: dir }, riannuncio);
+			this.#agganciata = { annusato, valore: url };
+			if (!riannuncio) this.#anteprimaPronta();
+		} catch {
+			/* né un server vivo né un sito statico */
+		}
+	};
+	/**
+	 * Il server del progetto, riconosciuto dalla cartella: all'apertura della chat lo si cerca ogni 4 secondi, e anche dopo che
+	 * c'è non si smette (ogni 10): se riparte — un altro processo, o un'altra porta — la pagina che gli era agganciata si
+	 * riaggancia al nuovo (#286). Se sparisce, la pagina resta com'è: spegnere il sito resta alla persona.
+	 */
+	async #cercaServer(dir: string): Promise<void> {
+		const server = this.previewServer;
+		if (!server) return;
+		const prima = this.devServer;
+		const trovato = await server.findDevServer(dir).catch(() => null);
+		if (trovato) {
+			this.devServer = trovato;
+			const sorgente = this.previewStore.source;
+			if (!sorgente) {
+				// la prima volta che lo si trova la pagina si apre da sola; se poi la persona l'ha chiusa (un'altra chat dello
+				// stesso progetto) non torna ogni 10 secondi
+				if (prima) return;
+				try {
+					const url = await server.serveUpstream(trovato.url);
+					this.previewStore.setSource({ kind: 'url', value: url, label: trovato.url });
+					this.#dalProgetto = { valore: url };
+					this.#anteprimaPronta();
+				} catch {
+					/* sparito nel frattempo */
+				}
+			} else if (
+				prima &&
+				(prima.pid !== trovato.pid || prima.port !== trovato.port) &&
+				this.#dalProgetto?.valore === sorgente.value
+			) {
+				// riparte: la pagina in vista era di quello di prima, e la persona non l'ha cambiata
+				try {
+					const url = await server.serveUpstream(trovato.url);
+					this.previewStore.riaggancia({ kind: 'url', value: url, label: trovato.url });
+					this.#dalProgetto = { valore: url };
+				} catch {
+					/* sparito nel frattempo: al prossimo giro */
+				}
+			}
+			return;
+		}
+		if (prima) return; // era acceso: la pagina resta com'è
+		await this.#rimostraLaPaginaDiPrima(dir);
+		this.devServer = null;
+		this.devSuggestion = await server.suggestDevCommand(dir).catch(() => null);
+	}
+	/**
+	 * La cartella che il risultato mostrava prima dell'ultima chiusura, di questa chat, si serve di nuovo (la porta del
+	 * server è un'altra: l'indirizzo vecchio non serve). Se la cartella non c'è più, o non ha più una pagina, il server
+	 * rifiuta e si resta com'è, senza avvisi: la persona non ha chiesto niente (#287). Solo dopo che la ricerca del server
+	 * del progetto non ha trovato niente: un sito vivo non si scalza, il server dell'anteprima è uno solo.
+	 */
+	async #rimostraLaPaginaDiPrima(dir: string): Promise<void> {
+		const prima = this.#paginaDiPrima;
+		this.#paginaDiPrima = null;
+		const server = this.previewServer;
+		if (!prima || !server || prima.chat !== this.store.currentId || this.previewStore.source)
+			return;
+		try {
+			const url = await server.serveFolder(prima.path);
+			// nel frattempo la persona ha cambiato chat o ha già una pagina: non si tocca
+			if (this.previewStore.source || this.store.current?.projectDir !== dir) return;
+			this.previewStore.setSource({
+				kind: 'folder',
+				value: url,
+				label: prima.label,
+				path: prima.path
+			});
+		} catch {
+			/* la cartella non c'è più, o non ha più una pagina: si torna puliti */
+		}
+	}
+	avviaServer = async (comando: string): Promise<void> => {
+		const server = this.previewServer;
+		const dir = this.store.current?.projectDir;
+		if (!server || !dir || this.devBusy) return;
+		this.devBusy = true;
+		this.devError = '';
+		try {
+			const info = await server.startDevServer(dir, comando);
+			this.devServer = info;
+			const url = await server.serveUpstream(info.url);
+			this.previewStore.setSource({ kind: 'url', value: url, label: info.url });
+			this.mostraAnteprima();
+		} catch (e) {
+			// l'errore VERO del processo: il comando può essere sbagliato su un altro sistema
+			this.devError = e instanceof Error ? e.message : String(e);
+		} finally {
+			this.devBusy = false;
+		}
+	};
+	fermaServer = async (): Promise<void> => {
+		const server = this.previewServer;
+		if (!server) return;
+		await server.stopDevServer().catch(() => {});
+		await server.stop().catch(() => {});
+		this.devServer = null;
+		this.previewStore.setSource(null);
+		const dir = this.store.current?.projectDir;
+		if (dir) this.devSuggestion = await server.suggestDevCommand(dir).catch(() => null);
+	};
+	apriIndirizzo = async (target: string): Promise<void> => {
+		const server = this.previewServer;
+		if (!server) return;
+		try {
+			const url = await server.serveUpstream(target);
+			this.previewStore.setSource({ kind: 'url', value: url, label: target });
+		} catch (e) {
+			this.previewStore.setSource(null);
+			avvisa(m.lavoro_non_apro_indirizzo(), String(e));
+		}
+	};
+	/** La pagina è in una finestra sua (luogo 18): al posto del risultato «Riportala qui». */
+	staccata = $state(false);
+	stacca = async (): Promise<void> => {
+		const server = this.previewServer;
+		if (!server || !this.previewStore.source) return;
+		const dir = this.store.current?.projectDir;
+		const nome =
+			(dir && (this.progetti.find((p) => p.cartella === dir)?.nome || nomeCartella(dir))) ||
+			this.store.current?.title ||
+			'';
+		await server.detach(this.previewStore.source.value, nome);
+		this.staccata = true;
+		// quando la persona chiude la finestra dal sistema, la pagina torna al suo posto da sola
+		try {
+			const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
+			const w = await WebviewWindow.getByLabel('preview-detached');
+			if (!w) {
+				this.staccata = false;
+				return;
+			}
+			const via = await w.once('tauri://destroyed', () => {
+				this.staccata = false;
+			});
+			this.#smettiDiAscoltare?.();
+			this.#smettiDiAscoltare = via;
+		} catch {
+			/* senza Tauri (le prove nel browser) la finestra non c'è: resta «Riportala qui» */
+		}
+	};
+	#smettiDiAscoltare: (() => void) | undefined;
+	/** «Riportala qui»: chiude la finestra staccata e la pagina torna nel risultato. */
+	riporta = async (): Promise<void> => {
+		this.staccata = false;
+		this.#smettiDiAscoltare?.();
+		this.#smettiDiAscoltare = undefined;
+		try {
+			await this.previewServer?.closeDetached();
+		} catch {
+			/* già chiusa */
+		}
+	};
+	cartellaInAnteprima = async (percorso?: string): Promise<void> => {
+		const server = this.previewServer;
+		if (!server) return;
+		try {
+			const path = percorso ?? (await server.pickFolder());
+			if (!path) return;
+			const url = await server.serveFolder(path);
+			this.previewStore.setSource({ kind: 'folder', value: url, label: nomeCartella(path), path });
+		} catch (e) {
+			avvisa(m.lavoro_non_mostro_cartella(), String(e));
+		}
+	};
+
+	// ---------- Il codice ----------
+	/**
+	 * Il dialogo del sistema per scegliere una cartella (solo nell'app vera). Annullare non è un errore e non dice niente;
+	 * se il selettore non si apre la persona lo legge (#349): un clic che sembra non fare niente è peggio di un avviso.
+	 */
+	scegliCartella = async (): Promise<string | undefined> => {
+		try {
+			const { invoke } = await import('@tauri-apps/api/core');
+			return (await invoke<string | null>('pick_project_folder')) ?? undefined;
+		} catch (e) {
+			avvisa(m.lavoro_non_apro_scelta_cartella(), String(e instanceof Error ? e.message : e));
+			return undefined;
+		}
+	};
+	/** Un'altra cartella nel Codice. */
+	cartellaNelCodice = async (): Promise<void> => {
+		const p = await this.scegliCartella();
+		if (p) this.cartellaCodice = p;
+	};
+	apriFile = (percorso: string, riga?: number): void => {
+		ui.fileScelto = { percorso, riga };
+		this.modo('code');
+	};
+	/** L'Attività; con la risposta, al suo turno nella storia (#381). */
+	apriAttivita = (id?: string): void => {
+		ui.attivitaVerso = id ?? null;
+		this.modo('activity');
+	};
+
+	// ---------- Le cartelle dei progetti ----------
+	creaCartella = async (id: string, nome: string): Promise<string | undefined> => {
+		const c = this.store.chats.find((x) => x.id === id)?.projectDir;
+		if (c) return c;
+		try {
+			const { invoke } = await import('@tauri-apps/api/core');
+			const path = await invoke<string>('project_create', { desiredName: nome });
+			this.store.setProjectDir(id, path);
+			this.store.setProgetto(id, nome);
+			return path;
+		} catch (e) {
+			avvisa(m.lavoro_non_creo_cartella(), m.lavoro_continuo_senza({ motivo: String(e) }));
+			return undefined;
+		}
+	};
+	legaCartella = async (id: string): Promise<string | undefined> => {
+		const path = await this.scegliCartella();
+		if (path) this.store.setProjectDir(id, path);
+		return path;
+	};
+	rinomina = async (id: string, titolo: string): Promise<void> => {
+		const store = this.store;
+		const chat = store.chats.find((c) => c.id === id);
+		const prima = chat?.title;
+		store.renameChat(id, titolo);
+		const dopo = store.chats.find((c) => c.id === id)?.title;
+		if (!chat?.projectDir || dopo === prima) return;
+		// la cartella segue il titolo solo se ce l'ha una chat sola: rinominare un progetto condiviso non si fa da qui
+		if (store.chats.filter((c) => c.projectDir === chat.projectDir).length > 1) return;
+		try {
+			const { invoke } = await import('@tauri-apps/api/core');
+			const nuovo = await invoke<string>('project_rename', {
+				currentPath: chat.projectDir,
+				newName: dopo
+			});
+			for (const c of store.chats)
+				if (c.projectDir === chat.projectDir) store.setProjectDir(c.id, nuovo);
+		} catch {
+			/* la cartella è in uso: il titolo resta, la cartella no */
+		}
+	};
+	elimina = async (id: string, ancheIFile: boolean): Promise<void> => {
+		const chat = this.store.chats.find((c) => c.id === id);
+		if (ancheIFile && chat?.projectDir) {
+			try {
+				const { invoke } = await import('@tauri-apps/api/core');
+				await invoke('project_delete', { path: chat.projectDir });
+			} catch (e) {
+				avvisa(m.lavoro_cartella_rimasta(), m.lavoro_non_eliminata({ motivo: String(e) }));
+			}
+		}
+		this.store.deleteChat(id);
+		if (!this.store.current) this.store.ensureCurrent();
+	};
+
+	// ---------- Navigare ----------
+	/** Una chat nuova, nel progetto da cui vieni («una chat nuova qui»); riusa la chat vuota se ce n'è una. */
+	nuova = (): void => {
+		const store = this.store;
+		const dove = store.current?.messages.length ? store.current.projectDir : undefined;
+		const vuotaGia = store.chats.find((c) => c.messages.length === 0);
+		const chat = vuotaGia ?? store.newChat();
+		store.select(chat.id);
+		store.setProjectDir(chat.id, dove ?? chat.projectDir);
+		this.previewStore.setSource(null);
+	};
+	/**
+	 * Una cartella arrivata da fuori (#404, `reasonance <cartella>`): una chat nuova in quella cartella, come «una chat nuova
+	 * qui» (riusa la chat vuota se ce n'è una). Se non si apre, la persona legge quale percorso e perché.
+	 */
+	apriDaFuori = (arrivo: ArrivoDaFuori): void => {
+		if (!arrivo.cartella) {
+			avvisa(
+				m.lavoro_non_apro_cartella_da_fuori({ percorso: arrivo.chiesto }),
+				arrivo.problema ?? undefined
+			);
+			return;
+		}
+		const store = this.store;
+		const chat = store.chats.find((c) => c.messages.length === 0) ?? store.newChat();
+		store.select(chat.id);
+		store.setProjectDir(chat.id, arrivo.cartella);
+		this.previewStore.setSource(null);
+	};
+	/** La cartella chiesta all'avvio (#404), se c'era. Se il lato Rust non risponde la persona lo legge, non resta il silenzio. */
+	apriLaCartellaDellAvvio = async (): Promise<void> => {
+		try {
+			const arrivo = await cartellaDellAvvio();
+			if (arrivo) this.apriDaFuori(arrivo);
+		} catch (e) {
+			avvisa(m.lavoro_non_leggo_cartella_avvio(), String(e instanceof Error ? e.message : e));
+		}
+	};
+	scegli = (id: string): void => {
+		if (id !== this.store.currentId) this.previewStore.setSource(null);
+		this.store.select(id);
+	};
+	/** L'ultima chat con messaggi di un progetto (la tessera della home lo riapre lì). */
+	ultimaChatDi = (cartella: string): string | undefined =>
+		this.store.chats
+			.filter((c) => c.projectDir === cartella && c.messages.length > 0)
+			.sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id;
+}

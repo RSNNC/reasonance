@@ -1,0 +1,37 @@
+# Pubblica le prove di accessibilità (packages/a11y) su GitHub Packages a ogni tag a11y-vX.Y.Z.
+# Servono al design system, che dal 03/11/2026 ha la sua repo (RSNNC/reasonance-design-system, #328).
+# GitHub Packages vuole il nome dell'organizzazione davanti: nel codice il pacchetto resta
+# @reasonance/a11y, qui si pubblica come @rsnnc/a11y; chi lo usa lo collega con un alias
+# ("@reasonance/a11y": "npm:@rsnnc/a11y@^X.Y.Z"). pnpm publish sostituisce le versioni «catalog:».
+name: pubblica-a11y
+on:
+  push:
+    tags: ['a11y-v*.*.*']
+permissions:
+  contents: read
+  packages: write
+jobs:
+  pubblica:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://npm.pkg.github.com
+          scope: '@rsnnc'
+      - name: Nome, versione e visibilità del pacchetto pubblicato
+        working-directory: packages/a11y
+        run: |
+          v="${GITHUB_REF_NAME#a11y-v}"
+          npm pkg set name=@rsnnc/a11y version="$v" repository.type=git \
+            repository.url=https://github.com/RSNNC/reasonance.git \
+            repository.directory=packages/a11y publishConfig.registry=https://npm.pkg.github.com
+          npm pkg delete private
+          printf '@rsnnc:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n' > .npmrc
+      - name: Pubblica
+        working-directory: packages/a11y
+        run: pnpm publish --no-git-checks
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

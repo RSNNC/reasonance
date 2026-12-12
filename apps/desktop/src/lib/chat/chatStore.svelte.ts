@@ -1,0 +1,412 @@
+/**
+ * Store delle chat (FR1.4 — sessioni persistenti).
+ *
+ * Tiene la lista delle chat con metadati + messaggi + `sessionId` della CLI. Il `sessionId`
+ * permette di RIPRENDERE la conversazione dopo un riavvio (la CLI ricarica il contesto con
+ * `--resume`); i messaggi salvati permettono di rivedere la trascrizione.
+ *
+ * Dove salva (#308 P-03):
+ * - nell'app vera, nell'**archivio su disco** (`archivio.ts`): una chat alla volta, solo quella
+ *   cambiata, in coda per chat; le bozze a parte, 400 ms dopo l'ultima battuta;
+ * - senza archivio (browser-dev, Playwright, vitest), nella voce unica di `localStorage`, in modo
+ *   sincrono, come prima. Era il solo posto anche nell'app vera: ~5 MB di quota, e oltre ogni
+ *   salvataggio falliva in silenzio.
+ */
+import { accorcia } from './nomi';
+import type { UiMessage } from './types';
+import { serializeSelection, type ModelSelection } from './modelSelection';
+import { CHIAVE_LOCALSTORAGE, type ArchivioChat } from './archivio';
+import { ricordaChat, ultimaChat } from '../lavoro/contesto';
+import { m } from '../paraglide/messages.js';
+import { locales } from '../paraglide/runtime.js';
+
+/**
+ * Il titolo di una chat appena nata. È un dato che si salva con la chat: chi cambia lingua ritrova chat nate con il titolo
+ * dell'altra, perciò «ha ancora il titolo di serie» si guarda in tutte le lingue.
+ */
+function haIlTitoloDiSerie(titolo: string): boolean {
+	return locales.some((locale) => m.chat_store_nuova_chat({}, { locale }) === titolo);
+}
+
+export interface Chat {
+	id: string;
+	/** id di sessione della CLI claude (per `--resume`); assente finché non parte il 1° turno */
+	sessionId?: string;
+	/** cartella di progetto della chat (cwd della CLI + base dei tool API); creata al 1° turno */
+	projectDir?: string;
+	/** modello scelto per la chat, FISSO dal 1° turno (canale+provider+modello) */
+	modelSel?: ModelSelection;
+	/** bozza non inviata del composer, per-chat: sopravvive al cambio chat e al riavvio (#196) */
+	draft?: string;
+	title: string;
+	/** Il nome del progetto come la persona l'ha confermato al primo invio («Pagina per il ristorante»), con gli spazi:
+	 *  la cartella ha il suo nome tecnico. Le chat di prima non l'hanno, e mostrano il nome della cartella, come sempre. */
+	progetto?: string;
+	createdAt: number;
+	updatedAt: number;
+	messages: UiMessage[];
+}
+
+const STORAGE_KEY = CHIAVE_LOCALSTORAGE;
+
+/** Le bozze si salvano quando chi scrive si ferma: prima era un salvataggio a ogni tasto. */
+export const RITARDO_BOZZE_MS = 400;
+
+/** Quanto aspettare prima di riprovare un salvataggio fallito (#390): 2 secondi, poi il doppio, fino a un minuto. */
+export interface AttesaTentativi {
+	prima: number;
+	max: number;
+}
+const ATTESA_DI_SERIE: AttesaTentativi = { prima: 2000, max: 60_000 };
+
+/** L'attesa dopo il tentativo `n` (0 = il primo che è fallito): raddoppia e si ferma al massimo. */
+export function attesaDelTentativo(n: number, { prima, max }: AttesaTentativi): number {
+	return Math.min(max, prima * 2 ** Math.min(n, 30));
+}
+
+function loadChats(): Chat[] {
+	if (typeof localStorage === 'undefined') return [];
+	try {
+		const raw = localStorage.getItem(STORAGE_KEY);
+		const parsed: unknown = raw ? JSON.parse(raw) : [];
+		return Array.isArray(parsed) ? (parsed as Chat[]) : [];
+	} catch {
+		return [];
+	}
+}
+
+function newId(): string {
+	if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+	return `chat-${Math.floor(performance.now())}-${Math.floor(performance.timeOrigin)}`;
+}
+
+function nowMs(): number {
+	return Date.now();
+}
+
+export class ChatStore {
+	chats = $state<Chat[]>([]);
+	currentId = $state<string | null>(null);
+	/**
+	 * Chi non si salva, per chat (#390): ogni chat toglie solo il proprio errore, quando il suo salvataggio riesce. Prima
+	 * era un errore solo per tutto: un salvataggio riuscito (delle bozze, di un'altra chat) toglieva l'avviso delle chat
+	 * ancora non salvate, che tornava al salvataggio dopo.
+	 */
+	erroriChat = $state<Record<string, string>>({});
+	/** Le bozze hanno il loro stato: si salvano in un file a parte e un loro successo non dice niente delle chat. */
+	erroreBozze = $state<string | null>(null);
+	/** Il motivo detto alla persona: l'avviso c'è finché una chat o le bozze non sono davvero sul disco. */
+	get erroreSalvataggio(): string | null {
+		return Object.values(this.erroriChat)[0] ?? this.erroreBozze;
+	}
+
+	private readonly archivio: ArchivioChat | undefined;
+	// Contabilità interna delle code: la UI non la legge, e renderla reattiva costerebbe e basta.
+	/** Per chat: l'ultimo lavoro sul disco, a cui si accoda il prossimo (mai due insieme). */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- non letta dalla UI
+	private readonly code = new Map<string, Promise<void>>();
+	/** Chat con un salvataggio in coda non ancora partito: non serve accodarne un altro. */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- non letta dalla UI
+	private readonly inAttesa = new Set<string>();
+	/**
+	 * L'ultima copia semplice dei messaggi di ogni chat, quella che la conversazione ha già fatto (`setMessages`). Il
+	 * salvataggio la riusa invece di copiare di nuovo tutta la chat: con 240 messaggi ogni copia costava decine di
+	 * millisecondi, e all'invio i salvataggi sono quattro o cinque (messaggi, titolo, cartella, modello, sessione),
+	 * proprio mentre la domanda viaggia. Il negozio i messaggi non li cambia mai: li sostituisce.
+	 */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- non letta dalla UI
+	private readonly copie = new Map<string, UiMessage[]>();
+	private timerBozze: ReturnType<typeof setTimeout> | undefined;
+	private codaBozze: Promise<void> = Promise.resolve();
+	private readonly attesa: AttesaTentativi;
+	/** I nuovi tentativi in attesa, per chiave (`chat:<id>`, `bozze`): quanti ne sono falliti e il timer del prossimo. */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna
+	private readonly tentativi = new Map<
+		string,
+		{ falliti: number; timer?: ReturnType<typeof setTimeout> }
+	>();
+	private spento = false;
+
+	/** Senza argomenti: `localStorage`. Con l'archivio: le chat già caricate da lì. */
+	constructor(opzioni?: { archivio: ArchivioChat; chats: Chat[]; attesaMs?: AttesaTentativi }) {
+		this.archivio = opzioni?.archivio;
+		this.chats = opzioni ? opzioni.chats : loadChats();
+		// la chat in cui eri (#287); se non c'è più (eliminata, o è il primo avvio) la più recente
+		const ricordata = ultimaChat();
+		this.currentId = this.chats.find((c) => c.id === ricordata)?.id ?? this.chats[0]?.id ?? null;
+		this.attesa = opzioni?.attesaMs ?? ATTESA_DI_SERIE;
+	}
+
+	/** Ferma i nuovi tentativi (la finestra si chiude): niente timer che salvano dopo che nessuno guarda. */
+	smetti(): void {
+		this.spento = true;
+		for (const t of this.tentativi.values()) clearTimeout(t.timer);
+		this.tentativi.clear();
+	}
+
+	/** Un salvataggio è riuscito: la sua chiave non ha più errori né tentativi da fare. */
+	private riuscito(chiave: string): void {
+		const t = this.tentativi.get(chiave);
+		clearTimeout(t?.timer);
+		this.tentativi.delete(chiave);
+	}
+
+	/** Un salvataggio è fallito: si riprova, aspettando ogni volta di più (#390). */
+	private fallito(chiave: string, riprova: () => void): void {
+		if (this.spento) return;
+		const t = this.tentativi.get(chiave) ?? { falliti: 0 };
+		clearTimeout(t.timer);
+		t.timer = setTimeout(
+			() => {
+				const ancora = this.tentativi.get(chiave);
+				if (ancora) ancora.timer = undefined;
+				if (!this.spento) riprova();
+			},
+			attesaDelTentativo(t.falliti, this.attesa)
+		);
+		t.falliti++;
+		this.tentativi.set(chiave, t);
+	}
+
+	/** Persiste la chat `id` (chiamato esplicitamente dai mutatori → deterministico). */
+	private save(id: string): void {
+		if (!this.archivio) {
+			this.saveLocale();
+			return;
+		}
+		if (this.inAttesa.has(id)) return; // partirà comunque con lo stato più recente
+		this.inAttesa.add(id);
+		this.accoda(
+			id,
+			async () => {
+				this.inAttesa.delete(id);
+				// Si fotografa la chat quando il lavoro PARTE: entra tutto ciò che è cambiato nel frattempo.
+				const c = this.chats.find((x) => x.id === id);
+				if (c) await this.archivio?.salvaChat(this.daSalvare(c));
+			},
+			() => this.save(id)
+		);
+	}
+
+	/** La chat da scrivere: i messaggi dalla copia già fatta, se c'è; si copia solo il resto, che è piccolo. */
+	private daSalvare(c: Chat): Chat {
+		const copia = this.copie.get(c.id);
+		if (!copia) return $state.snapshot(c);
+		// eslint-disable-next-line @typescript-eslint/no-unused-vars -- si toglie per non copiarlo
+		const { messages, ...resto } = c;
+		return { ...$state.snapshot(resto), messages: copia };
+	}
+
+	/** Mette un lavoro sul disco in coda per la chat `id`; se fallisce, l'errore è di quella chat e si riprova con `riprova`. */
+	private accoda(id: string, lavoro: () => Promise<void>, riprova: () => void): void {
+		const chiave = `chat:${id}`;
+		const dopo = (this.code.get(id) ?? Promise.resolve()).then(lavoro).then(
+			() => {
+				delete this.erroriChat[id];
+				this.riuscito(chiave);
+			},
+			(e: unknown) => {
+				this.erroriChat[id] = e instanceof Error ? e.message : String(e);
+				this.fallito(chiave, riprova);
+			}
+		);
+		this.code.set(id, dopo);
+		void dopo.then(() => {
+			if (this.code.get(id) === dopo) this.code.delete(id);
+		});
+	}
+
+	private saveLocale(): void {
+		if (typeof localStorage === 'undefined') return;
+		try {
+			localStorage.setItem(STORAGE_KEY, JSON.stringify($state.snapshot(this.chats)));
+		} catch {
+			/* quota/privacy: ignora, lo stato resta in memoria */
+		}
+	}
+
+	private programmaBozze(): void {
+		if (!this.archivio) {
+			this.saveLocale();
+			return;
+		}
+		clearTimeout(this.timerBozze);
+		this.timerBozze = setTimeout(() => this.salvaBozzeOra(), RITARDO_BOZZE_MS);
+	}
+
+	/** Salva subito le bozze in sospeso (anche per i test, e alla chiusura della finestra). */
+	salvaBozzeOra(): Promise<void> {
+		clearTimeout(this.timerBozze);
+		this.timerBozze = undefined;
+		const archivio = this.archivio;
+		if (!archivio) return Promise.resolve();
+		const bozze: Record<string, string> = {};
+		for (const c of this.chats) if (c.draft) bozze[c.id] = c.draft;
+		this.codaBozze = this.codaBozze
+			.then(() => archivio.salvaBozze(bozze))
+			.then(
+				() => {
+					this.erroreBozze = null;
+					this.riuscito('bozze');
+				},
+				(e: unknown) => {
+					this.erroreBozze = e instanceof Error ? e.message : String(e);
+					this.fallito('bozze', () => void this.salvaBozzeOra());
+				}
+			);
+		return this.codaBozze;
+	}
+
+	/** Si risolve quando tutto ciò che è in coda è sul disco (per i test e per la chiusura). */
+	async inPari(): Promise<void> {
+		if (this.timerBozze !== undefined) await this.salvaBozzeOra();
+		await Promise.all([...this.code.values(), this.codaBozze]);
+	}
+
+	get current(): Chat | undefined {
+		return this.chats.find((c) => c.id === this.currentId);
+	}
+
+	/** Crea una nuova chat vuota e la rende corrente. */
+	newChat(): Chat {
+		const t = nowMs();
+		const chat: Chat = {
+			id: newId(),
+			title: m.chat_store_nuova_chat(),
+			createdAt: t,
+			updatedAt: t,
+			messages: []
+		};
+		this.chats.unshift(chat);
+		this.currentId = chat.id;
+		ricordaChat(chat.id);
+		this.save(chat.id);
+		return chat;
+	}
+
+	/** Assicura che esista una chat corrente (usato all'avvio). */
+	ensureCurrent(): Chat {
+		return this.current ?? this.newChat();
+	}
+
+	select(id: string): void {
+		if (!this.chats.some((c) => c.id === id)) return;
+		this.currentId = id;
+		ricordaChat(id);
+	}
+
+	/** Elimina la chat dalla lista. Se era corrente, seleziona la vicina (o nessuna). */
+	deleteChat(id: string): void {
+		const idx = this.chats.findIndex((c) => c.id === id);
+		if (idx === -1) return;
+		const [tolta] = this.chats.splice(idx, 1);
+		this.copie.delete(id);
+		if (this.currentId === id) {
+			// La chat che ora occupa lo stesso indice (quella dopo), o la precedente se
+			// era l'ultima; se non ne restano, nessuna corrente.
+			this.currentId = this.chats[idx]?.id ?? this.chats[idx - 1]?.id ?? null;
+			ricordaChat(this.currentId);
+		}
+		if (!this.archivio) {
+			this.saveLocale();
+			return;
+		}
+		// Dopo l'eventuale salvataggio in corso: altrimenti finirebbe per ricreare la cartella.
+		this.inAttesa.delete(id);
+		const archivio = this.archivio;
+		const togli = (): void => this.accoda(id, () => archivio.eliminaChat(id), togli);
+		togli();
+		if (tolta?.draft) this.programmaBozze();
+	}
+
+	private touch(id: string): void {
+		const c = this.chats.find((x) => x.id === id);
+		if (c) {
+			c.updatedAt = nowMs();
+			this.save(id);
+		}
+	}
+
+	/** Salva la trascrizione della chat (chiamato ai confini di turno da ChatView). */
+	setMessages(id: string, messages: UiMessage[]): void {
+		const c = this.chats.find((x) => x.id === id);
+		if (c) {
+			c.messages = messages;
+			this.copie.set(id, messages);
+			this.touch(id);
+		}
+	}
+
+	/** Il nome del progetto confermato al primo invio (porting, passo 2, fedeltà A1). */
+	setProgetto(id: string, nome: string): void {
+		const c = this.chats.find((x) => x.id === id);
+		const n = nome.trim().replace(/\s+/g, ' ');
+		if (!c || !n || c.progetto === n) return;
+		c.progetto = n;
+		this.touch(id);
+	}
+
+	/** Registra la cartella di progetto della chat (creata al primo turno). */
+	/** Lega la chat a una cartella; vuoto = nessuna (si crea al primo messaggio). */
+	setProjectDir(id: string, projectDir: string | undefined): void {
+		const c = this.chats.find((x) => x.id === id);
+		const nuova = projectDir || undefined;
+		if (c && c.projectDir !== nuova) {
+			if (nuova) c.projectDir = nuova;
+			else delete c.projectDir;
+			this.touch(id);
+		}
+	}
+
+	/**
+	 * Il modello della chat: fissato al primo turno, poi cambia quando la persona ne sceglie un altro della stessa AI
+	 * (#350), e la chat riaperta riprende con l'ultimo scelto. Che resti la stessa AI lo garantisce il menu.
+	 */
+	setModelSel(id: string, sel: ModelSelection): void {
+		const c = this.chats.find((x) => x.id === id);
+		if (!c || (c.modelSel && serializeSelection(c.modelSel) === serializeSelection(sel))) return;
+		c.modelSel = sel;
+		this.touch(id);
+	}
+
+	/** Salva la bozza non inviata del composer per la chat (#196). Persiste ma NON tocca
+	 *  `updatedAt` (digitare non deve riordinare la sidebar). */
+	setDraft(id: string, draft: string): void {
+		const c = this.chats.find((x) => x.id === id);
+		if (!c) return;
+		const next = draft || undefined; // vuoto = nessuna bozza (non sporcare lo storage)
+		if (c.draft === next) return;
+		c.draft = next;
+		this.programmaBozze();
+	}
+
+	/** Registra il sessionId della CLI per la chat (per il `--resume`). */
+	setSessionId(id: string, sessionId: string): void {
+		const c = this.chats.find((x) => x.id === id);
+		if (c && c.sessionId !== sessionId) {
+			c.sessionId = sessionId;
+			this.touch(id);
+		}
+	}
+
+	/** Rinomina la chat (titolo esplicito dell'utente). Vuoto → resta il titolo attuale. */
+	renameChat(id: string, title: string): void {
+		const c = this.chats.find((x) => x.id === id);
+		if (!c) return;
+		const trimmed = title.trim().replace(/\s+/g, ' ');
+		if (!trimmed || trimmed === c.title) return;
+		c.title = accorcia(trimmed, 48);
+		this.touch(id);
+	}
+
+	/** Imposta il titolo dal primo messaggio (se ancora sul default). */
+	setTitleFromFirstMessage(id: string, text: string): void {
+		const c = this.chats.find((x) => x.id === id);
+		if (!c) return;
+		if (haIlTitoloDiSerie(c.title)) {
+			const trimmed = text.trim().replace(/\s+/g, ' ');
+			c.title = accorcia(trimmed, 48) || m.chat_store_nuova_chat();
+			this.touch(id);
+		}
+	}
+}

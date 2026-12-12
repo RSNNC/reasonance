@@ -1,0 +1,86 @@
+<!--
+	La scheda d'errore del turno (design system, componenti/elenco.css, .errore-scheda): al posto dell'esito, la frase in
+	parole («Claude si è fermato: …», «Claude ha perso l'accesso.»), il recupero («Collega», «Riprova la stessa domanda»)
+	e «Vedi i dettagli» (D23, `percorso-v1.5.1`, #errore-dettagli): l'errore vero non sta più qui, ma nel registro, e il
+	comando apre la sua riga.
+-->
+<script lang="ts">
+	import { arriva } from '../../aspetto/arrivo';
+	import { ui } from '../../lavoro/stato.svelte';
+	import { registraErrore, voce } from '../../registro.svelte';
+	import { m } from '../../paraglide/messages.js';
+
+	let {
+		titolo,
+		frase,
+		vero,
+		registro,
+		primo,
+		riprova,
+		riprovaDiscreto = false,
+		arrivo = false
+	}: {
+		titolo: string;
+		frase: string;
+		/** L'errore vero, così come l'ha dato l'AI: va nel registro. */
+		vero: string;
+		/** La sua riga del registro, se è di questa sessione. */
+		registro?: number | undefined;
+		/** Il recupero principale, se c'è («Collega Claude», «Riprova» dopo un nuovo accesso). */
+		primo?: { nome: string; fa: () => void } | undefined;
+		/** «Riprova la stessa domanda», solo sull'ultima richiesta. */
+		riprova?: (() => void) | undefined;
+		/** Dove c'è già un recupero più importante («Apri una chat nuova» al limite d'uso) «Riprova» è discreto (percorso, I2). */
+		riprovaDiscreto?: boolean;
+		/** La scheda nasce adesso, mentre si guardava: sale e sfuma (giudizio b1), e il fuoco va al recupero (b7). */
+		arrivo?: boolean;
+	} = $props();
+
+	/**
+	 * Come nel percorso (`eraNelPasso`, `app.js`): se il fuoco era dove si aspettava la risposta (il campo vuoto, «Ferma», il
+	 * corpo della pagina) va al primo comando del recupero, invece di cadere nel vuoto quando «Ferma» sparisce. Chi sta
+	 * scrivendo la domanda dopo, o è altrove, non perde il suo posto.
+	 */
+	function scheda(nodo: HTMLElement): void {
+		arriva(nodo, { quando: arrivo });
+		if (!arrivo) return;
+		const a = document.activeElement;
+		const campo = a instanceof HTMLTextAreaElement && a.closest('#campo') ? a : null;
+		const aspettava =
+			!a || a === document.body || !!a.closest('.passo') || (campo && !campo.value.trim());
+		if (aspettava)
+			nodo
+				.querySelector<HTMLElement>('.errore-scheda__comandi .comando')
+				?.focus({ preventScroll: true });
+	}
+
+	/** Una chat di un'altra volta: la riga non c'è più (il registro vive in memoria), la si scrive adesso. */
+	let scritta: number | null = null;
+	function dettagli(): void {
+		const id = voce(registro)
+			? registro!
+			: (scritta ??= registraErrore('Reasonance', titolo, vero));
+		ui.apriRegistro(id);
+	}
+</script>
+
+<div class="errore-scheda" role="alert" use:scheda>
+	<p><b>{titolo}</b> {frase}</p>
+	<div class="errore-scheda__comandi">
+		{#if primo}
+			<button type="button" class="comando comando--primario" onclick={primo.fa}
+				>{primo.nome}</button
+			>
+		{/if}
+		{#if riprova}
+			<button
+				type="button"
+				class={['comando', riprovaDiscreto && 'comando--discreto']}
+				onclick={riprova}>{m.conversazione_errore_riprova()}</button
+			>
+		{/if}
+		<button type="button" class="comando comando--discreto" onclick={dettagli}
+			>{m.conversazione_errore_dettagli()}</button
+		>
+	</div>
+</div>

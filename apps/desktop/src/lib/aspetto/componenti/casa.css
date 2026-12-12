@@ -1,0 +1,114 @@
+/* Casa — una chat nuova, ancora vuota (luogo 3; C1, C3, C7, C8, C10, E3, E7)
+   Regola: la stessa finestra del lavoro, con gli stessi posti. A sinistra la frase che è anche la configurazione
+   («Lavoriamo in una cartella nuova con Claude»: la cartella e l'AI si toccano), un saluto con l'ora del dispositivo, tre
+   esempi di lavori diversi (D12: non solo siti) che riempiono il campo senza mandarlo, e il campo. A destra, al posto
+   del risultato, i progetti della persona come tessere: quella con un sito ha la sua figurina (la foto dell'anteprima,
+   come oggi nella casa del prodotto); le altre si disegnano con il nome, mai un sito finto (miniature.svelte.ts). In
+   basso la linea è vuota e dice che cosa diventerà: la prima volta si spiega l'idea con una frase, poi non più.
+   Fonte: gli esempi sotto il campo sono il tratto comune delle case del genere (R39 v0, concorrente, come convenzione);
+   le tessere riprendono la figurina della linea (questa direzione), non una griglia di schede uguali: la prima è la più
+   grande perché è il lavoro di oggi. */
+
+.casa__inizio, .casa__progetti, .linea__vuota { display: none; }
+:root[data-scena="casa"] .conversazione__turni,
+:root[data-scena="casa"] .anteprima,
+:root[data-scena="casa"] .linea__testa,
+:root[data-scena="casa"] .linea__pista { display: none; }
+:root[data-scena="casa"] .casa__inizio { display: flex; grid-area: turni; }
+:root[data-scena="casa"] .casa__progetti { display: grid; grid-area: anteprima; }
+:root[data-scena="casa"] .linea__vuota { display: block; }
+:root[data-scena="casa"] .conversazione__progetto [data-apri-anteprima] { display: none; }
+
+.casa__inizio {
+  flex-direction: column; justify-content: flex-start; gap: var(--s-4); min-height: 0; overflow-y: auto;
+  padding: var(--s-6) var(--s-6) var(--s-4);
+}
+.casa__inizio > :first-child { margin-top: auto; } /* in basso, vicino al campo; se non c'è posto si scorre dall'inizio */
+.casa__saluto { font-size: var(--testo-grande); font-weight: var(--peso-forte); letter-spacing: var(--spaziatura-titolo); line-height: var(--interlinea-stretta); }
+.casa__domanda { color: var(--c-testo-2); max-width: var(--misura-frase); text-wrap: pretty; }
+.casa__esempi { display: grid; gap: var(--s-2); margin-top: var(--s-2); }
+.casa__etichetta { font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+.casa__esempi ul { display: grid; gap: var(--s-1); }
+.esempio {
+  width: 100%; min-height: var(--comando-tocco); padding: var(--s-2) var(--s-3); border: 0; border-radius: var(--r-comando);
+  background: transparent; color: var(--c-testo); text-align: start; font-size: var(--testo-base);
+  box-shadow: inset 0 0 0 var(--filetto) var(--c-linea);
+  transition: background-color var(--t-rapido) var(--curva-standard), box-shadow var(--t-rapido) var(--curva-standard);
+}
+.esempio:hover { background: var(--c-superficie-alta); box-shadow: inset 0 0 0 var(--filetto) var(--c-linea-forte); }
+
+.casa__progetti { align-content: start; gap: var(--s-3); min-height: 0; overflow-y: auto; padding: var(--s-4) var(--s-6); }
+.casa__progetti-testa { display: flex; align-items: baseline; gap: var(--s-3); min-height: var(--comando-altezza); font-size: var(--testo-piccolo); }
+.casa__nota { margin-inline-start: auto; color: var(--c-testo-3); }
+.tessere { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tessera-min), 1fr)); gap: var(--s-6) var(--s-4); }
+.tessere > li:first-child { grid-column: span 2; }
+.tessera {
+  display: grid; gap: var(--s-1); width: 100%; padding: 0; border: 0; background: transparent; color: var(--c-testo);
+  text-align: start; text-decoration: none; font-size: var(--testo-piccolo);
+}
+.tessera > b { font-size: var(--testo-base); font-weight: var(--peso-medio); margin-top: var(--s-2); }
+.tessera > span:last-child { color: var(--c-testo-3); }
+.tessera__figura {
+  position: relative; display: block; aspect-ratio: var(--tessera-proporzione); overflow: hidden;
+  border-radius: var(--r-carta); background: var(--sito-fondo); box-shadow: var(--ombra-carta);
+  transition: transform var(--t-breve) var(--curva-entrata), box-shadow var(--t-breve) var(--curva-standard);
+}
+.tessera__figura > .sito { inset: auto; top: 0; left: 0; overflow: hidden; width: calc(100% / var(--tessera-scala)); height: calc(100% / var(--tessera-scala)); transform: scale(var(--tessera-scala)); transform-origin: 0 0; }
+.tessere > li:first-child .tessera__figura > .sito { width: calc(100% / (var(--tessera-scala) * 2)); height: calc(100% / (var(--tessera-scala) * 2)); transform: scale(calc(var(--tessera-scala) * 2)); }
+.tessera__figura--disegnata { display: grid; align-content: end; gap: var(--s-1); padding: var(--s-3); background: var(--c-superficie-alta); color: var(--c-testo-2); font-size: var(--testo-minimo); line-height: var(--interlinea-stretta); }
+/* senza figurina la tessera mostra le richieste delle sue chat, una per riga, come i turni: mai un risultato finto */
+.tessera__figura--disegnata > span { padding-inline-start: var(--s-2); box-shadow: inset var(--filetto-forte) 0 0 var(--c-linea-forte); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tessera__figura--apri { display: grid; place-items: center; background: transparent; box-shadow: inset 0 0 0 var(--filetto) var(--c-linea-forte); color: var(--c-testo-3); }
+a.tessera:not([aria-disabled="true"]):hover .tessera__figura, button.tessera:hover .tessera__figura { transform: translateY(calc(-1 * var(--s-1))); box-shadow: var(--ombra-fotogramma-su); }
+.tessera[aria-disabled="true"] { cursor: default; }
+
+.linea__vuota { align-self: center; padding-top: var(--s-3); border-top: var(--filetto) solid var(--c-linea-forte); color: var(--c-testo-3); font-size: var(--testo-piccolo); text-wrap: pretty; }
+:root[data-scena="casa"] .linea { align-content: center; }
+
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  :root[data-scena="casa"] .app__corpo { grid-template-areas: "testa" "turni" "anteprima" "campo"; grid-template-rows: auto minmax(0, 1fr) auto auto; }
+  :root[data-scena="casa"] .linea { display: none; }
+  .casa__inizio { padding: var(--s-3) var(--s-5); }
+  .casa__progetti { padding: var(--s-2) var(--s-4); overflow: visible; }
+  .casa__nota { display: none; }
+  .tessere { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: var(--tessera-min); overflow-x: auto; padding-bottom: var(--s-2); scrollbar-width: none; }
+  .tessere > li:first-child { grid-column: auto; }
+  .tessere > li:first-child .tessera__figura > .sito { width: calc(100% / var(--tessera-scala)); height: calc(100% / var(--tessera-scala)); transform: scale(var(--tessera-scala)); }
+  .tessera > b { font-size: var(--testo-piccolo); }
+}
+:root:where([data-stretta])[data-scena="casa"] .app__corpo { grid-template-areas: "testa" "turni" "anteprima" "campo"; grid-template-rows: auto minmax(0, 1fr) auto auto; }
+:root:where([data-stretta])[data-scena="casa"] .linea { display: none; }
+:where(:root[data-stretta]) .casa__inizio { padding: var(--s-3) var(--s-5); }
+:where(:root[data-stretta]) .casa__progetti { padding: var(--s-2) var(--s-4); overflow: visible; }
+:where(:root[data-stretta]) .casa__nota { display: none; }
+:where(:root[data-stretta]) .tessere { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: var(--tessera-min); overflow-x: auto; padding-bottom: var(--s-2); scrollbar-width: none; }
+:where(:root[data-stretta]) .tessere > li:first-child { grid-column: auto; }
+:where(:root[data-stretta]) .tessere > li:first-child .tessera__figura > .sito { width: calc(100% / var(--tessera-scala)); height: calc(100% / var(--tessera-scala)); transform: scale(var(--tessera-scala)); }
+:where(:root[data-stretta]) .tessera > b { font-size: var(--testo-piccolo); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+@media (max-height: 42rem) and (not ((max-width: 48rem) or ((max-height: 28rem) and (pointer: coarse)))) {
+  :where(:root:not([data-stretta])) .casa__inizio { gap: var(--s-2); padding-block: var(--s-3); }
+  :where(:root:not([data-stretta])) .tessere { gap: var(--s-3); }
+}
+:where(:root[data-schermo-basso]:not([data-stretta])) .casa__inizio { gap: var(--s-2); padding-block: var(--s-3); }
+:where(:root[data-schermo-basso]:not([data-stretta])) .tessere { gap: var(--s-3); } /* P12: lo stesso con la misura vera ([data-schermo-basso]:not([data-stretta])) */
+/* le barre di scorrimento come nella conversazione (M7): sottili, e in vista solo passandoci sopra */
+.casa__inizio, .casa__progetti { scrollbar-width: thin; scrollbar-color: transparent transparent; transition: scrollbar-color var(--t-medio) var(--curva-standard); }
+.casa__inizio:hover, .casa__inizio:focus-within, .casa__progetti:hover, .casa__progetti:focus-within { scrollbar-color: var(--c-linea-forte) transparent; }
+
+/* un documento sulla tessera si legge: la sua prima parte più grande, invece della pagina intera minuscola */
+.tessere .tessera__figura > .figura--documento { width: calc(100% / var(--tessera-scala-documento)); height: calc(100% / var(--tessera-scala-documento)); transform: scale(var(--tessera-scala-documento)); }
+/* P4-costruzione: al telefono le tessere scorrono di lato e il riquadro taglia l'anello della prima: l'anello sta dentro */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) { .tessere .tessera:focus-visible { outline-offset: calc(-1 * var(--anello)); } }
+:where(:root[data-stretta]) .tessere .tessera:focus-visible { outline-offset: calc(-1 * var(--anello)); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+
+/* P8 (aggiunta per il porting): la casa la prima volta, con «I tuoi progetti» vuoto: il titolo, «Ancora nessuno» accanto e la sola
+   tessera «Apri una cartella» (app.js, stato casa-vuota) */
+.casa__nessuno { color: var(--c-testo-3); }
+
+/* Colori forzati (revisione estetica, a G2-4): il bordo dei suggerimenti, della figurina di un progetto e di «Apri una cartella» era un'ombra o un
+   filetto d'ombra, che il sistema toglie: restavano testi che galleggiavano, senza un'area da premere. Con un bordo vero (colore di sistema)
+   ogni pezzo da premere ha il suo contorno; la figurina è già dentro il suo riquadro, che tiene la misura. */
+@media (forced-colors: active) {
+  .esempio { border: var(--filetto) solid var(--fc-bordo); }
+  .tessera__figura { border: var(--filetto) solid var(--fc-bordo); }
+}

@@ -1,0 +1,158 @@
+{
+	"cliId": "opencode",
+	"displayName": "opencode",
+	"presentation": {
+		"productName": "opencode",
+		"menuLabel": "opencode",
+		"initial": "O",
+		"tint": "lilla",
+		"connectedVia": "sul computer",
+		"settingsLine": "col provider e modello di default configurati lì (75+ provider, anche OpenRouter).",
+		"installUrl": "https://opencode.ai",
+		"connect": [
+			{
+				"code": "opencode auth login"
+			},
+			" e scegli il fornitore."
+		]
+	},
+	"binary": "opencode",
+	"detect": {
+		"args": ["--version"]
+	},
+	"minVersion": "1.17.12",
+	"dialect": "opencode-cli",
+	"turnDelivery": "argv-once",
+	"interrupt": "kill",
+	"mcpInject": "env-opencode",
+	"systemInstructions": "env-opencode-instructions",
+	"media": {
+		"images": "none",
+		"documents": "none"
+	},
+	"models": [
+		{
+			"id": "default",
+			"label": "Automatico"
+		}
+	],
+	"modelList": {
+		"args": ["models"],
+		"reader": "lines"
+	},
+	"modelSwitch": "per-turn",
+	"sessionIdOwner": "cli",
+	"launch": {
+		"newSession": [
+			"run",
+			"--format",
+			"json",
+			"--thinking",
+			"--auto",
+			{
+				"when": "model",
+				"skipIf": ["", "default"],
+				"args": ["-m", "{model}"]
+			},
+			"{prompt}"
+		],
+		"resume": [
+			"run",
+			"--format",
+			"json",
+			"--thinking",
+			"--auto",
+			"-s",
+			"{sessionId}",
+			{
+				"when": "model",
+				"skipIf": ["", "default"],
+				"args": ["-m", "{model}"]
+			},
+			"{prompt}"
+		],
+		"placeholders": ["sessionId", "model", "prompt"]
+	},
+	"access": {
+		"args": ["models"],
+		"reader": "lists-lines"
+	},
+	"compaction": {
+		"auto": true,
+		"threshold": 0.85
+	},
+	"login": {
+		"methods": [
+			{
+				"id": "terminale",
+				"label": "Con il tuo account o una chiave, nel terminale",
+				"kind": "terminal",
+				"remote": false,
+				"args": ["auth", "login"],
+				"hint": ["Scegli il fornitore e segui i passi."]
+			}
+		]
+	},
+	"tools": {
+		"names": {
+			"write": {
+				"action": "write-file",
+				"fields": {
+					"path": "filePath"
+				}
+			},
+			"edit": {
+				"action": "edit-file",
+				"fields": {
+					"path": "filePath"
+				}
+			},
+			"read": {
+				"action": "read-file",
+				"fields": {
+					"path": "filePath"
+				}
+			},
+			"list": {
+				"action": "list-dir",
+				"fields": {
+					"path": "path"
+				}
+			},
+			"bash": {
+				"action": "run-command",
+				"fields": {
+					"command": "command"
+				}
+			},
+			"glob": {
+				"action": "find-files",
+				"fields": {
+					"pattern": "pattern"
+				}
+			},
+			"grep": {
+				"action": "search-text",
+				"fields": {
+					"pattern": "pattern"
+				}
+			},
+			"webfetch": {
+				"action": "web-fetch",
+				"fields": {
+					"url": "url"
+				}
+			},
+			"todowrite": {
+				"action": "plan"
+			},
+			"task": {
+				"action": "delegate",
+				"fields": {
+					"description": "description"
+				}
+			}
+		},
+		"prefixes": ["reasonance-browser_"]
+	}
+}

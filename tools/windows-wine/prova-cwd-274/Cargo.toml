@@ -1,0 +1,13 @@
+# Una prova di #274 che gira su un Windows (wine) e non dentro l'app: l'app non si compila per il target gnu (sherpa-onnx ha solo
+# le librerie MSVC), ma la domanda («la cwd che sysinfo legge è uguale alla cartella canonicalizzata?») dipende solo da `std`,
+# `sysinfo` e `dunce`, alle stesse versioni dell'app (`apps/desktop/src-tauri/Cargo.lock`). Si lancia con
+# `tools/windows-wine/prova-cwd-274.sh`.
+[package]
+name = "prova-cwd-274"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+sysinfo = { version = "=0.40.0", default-features = false, features = ["system"] }
+dunce = "=1.0.5"

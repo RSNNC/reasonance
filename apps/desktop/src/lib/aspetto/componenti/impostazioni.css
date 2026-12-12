@@ -1,0 +1,128 @@
+/* Impostazioni — .impostazioni, .imp-riga (luogo 15; in questo giro solo l'Aspetto: tema, contrasto, movimento)
+   Giro 5: le cinque sezioni intere (La tua AI con le chiavi, Progetti, Aspetto, Voce e lettura, Aggiornamenti): i
+   pezzi nuovi stanno in primo.css. Le sezioni si cambiano con un clic o con le frecce; il pannello nuovo entra sfumando.
+   Regola: una finestra sopra il lavoro (al telefono a tutto schermo), con le cinque sezioni del prodotto a sinistra e
+   le righe a destra: il nome della scelta, sotto in grigio che cosa fa, a destra il comando. Ogni scelta vale subito e
+   resta (P12). Si apre dalla barra della finestra e con Ctrl + , ; Esc chiude e il fuoco torna a chi l'ha aperta.
+   Il tema predefinito segue il computer (D12): «Come il computer», poi Giorno e Notte, finiti allo stesso modo.
+   Fonte: le righe con il nome a sinistra e l'interruttore a destra sono la forma comune delle impostazioni delle app
+   (confrontato nel giro 5: R19 Copilot Money, impostazioni dell'assistente, fonte indiretta; R01 LALAL.AI, «Settings»). */
+
+.impostazioni {
+  position: fixed; z-index: 47; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(var(--impostazioni-larghezza), calc(var(--larghezza-finestra) - var(--s-8))); height: min(var(--impostazioni-altezza), calc(var(--altezza-finestra) - var(--s-8)));
+  display: grid; grid-template-columns: var(--impostazioni-sezioni) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden; background: var(--c-superficie-sopra); border-radius: var(--r-finestra); box-shadow: var(--ombra-sopra);
+}
+.impostazioni__testa { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding: var(--s-4) var(--s-4) var(--s-2) var(--s-6); }
+.impostazioni__titolo { font-size: var(--testo-grande); font-weight: var(--peso-forte); letter-spacing: var(--spaziatura-titolo); }
+.impostazioni__sezioni { display: grid; align-content: start; gap: var(--filetto-forte); padding: var(--s-2) var(--s-3) var(--s-6); }
+.impostazioni__sezioni button {
+  min-height: var(--comando-tocco); padding: 0 var(--s-3); border: 0; border-radius: var(--r-comando);
+  background: transparent; color: var(--c-testo-3); text-align: start; font-size: var(--testo-piccolo); font-weight: var(--peso-medio);
+}
+.impostazioni__sezioni button[aria-current="true"] { background: var(--c-fondo); color: var(--c-testo); }
+.impostazioni__sezioni button:not([aria-current="true"]):hover { color: var(--c-testo); }
+.impostazioni__corpo { display: grid; align-content: start; gap: var(--s-1); padding: var(--s-2) var(--s-6) var(--s-6); overflow-y: auto; }
+.impostazioni__frase { color: var(--c-testo-2); margin-bottom: var(--s-3); }
+.imp-riga { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); padding: var(--s-3) 0; border-top: var(--filetto) solid var(--c-linea); }
+.imp-riga__nome { display: grid; font-weight: var(--peso-medio); }
+.imp-riga__nota { font-size: var(--testo-piccolo); font-weight: var(--peso-normale); color: var(--c-testo-3); }
+/* v1.8.19: la riga di un interruttore con una nota che va su più righe (Progetti, «Reasonance fra gli autori dei commit»). Il nome di una riga è largo quanto la sua nota su una riga sola, e con
+   una nota di due righe (più di 500 px) l'interruttore cadeva sotto, da solo, a sinistra. Qui il nome parte da `--nota-minima` e cresce: la nota va a capo dentro il suo posto e l'interruttore sta a
+   destra, a metà dell'altezza del testo; se nemmeno `--nota-minima` ci sta (390 px), l'interruttore va a capo come in ogni riga. Le altre righe non cambiano. */
+.imp-riga--nota-lunga > .imp-riga__nome { flex: 1 1 var(--nota-minima); }
+/* v1.8.19: un percorso (la cartella dei progetti) va a capo dove serve invece di allargare il pannello. A 200% e a 320-390 px il percorso, che non andava a capo, allargava a 406 px il pannello di
+   «Progetti» (la frase e le righe, compresa quella nuova, uscivano a destra e il pannello scorreva di lato). L'app lo faceva già da sé (`ImpProgetti.svelte`, `.percorso`). */
+.imp-riga__nota.file { overflow-wrap: anywhere; }
+
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  .impostazioni { inset: 0; left: 0; top: 0; transform: none; width: auto; height: auto; max-height: none; border-radius: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+  .impostazioni__sezioni { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; padding: 0 var(--s-4) var(--s-2); scrollbar-width: none; }
+  .impostazioni__corpo { padding: var(--s-2) var(--s-5) var(--s-6); }
+}
+:where(:root[data-stretta]) .impostazioni { inset: 0; left: 0; top: 0; transform: none; width: auto; height: auto; max-height: none; border-radius: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+:where(:root[data-stretta]) .impostazioni__sezioni { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; padding: 0 var(--s-4) var(--s-2); scrollbar-width: none; }
+:where(:root[data-stretta]) .impostazioni__corpo { padding: var(--s-2) var(--s-5) var(--s-6); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+/* P4-costruzione: al telefono le sezioni stanno in fila che scorre e toccano il bordo che taglia: l'anello sta dentro; col fuoco il corpo scorre con lo spazio per l'anello */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) { .impostazioni__sezioni button:focus-visible, .impostazioni__sezioni [data-sezione]:focus-visible { outline-offset: calc(-1 * var(--anello)); } }
+:where(:root[data-stretta]) .impostazioni__sezioni button:focus-visible, :where(:root[data-stretta]) .impostazioni__sezioni [data-sezione]:focus-visible { outline-offset: calc(-1 * var(--anello)); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+.impostazioni__corpo { scroll-padding-block: calc(var(--anello) + var(--anello-scarto)); }
+/* M2-correzioni (matrice, famiglie G e H): con il testo grande un controllo a segmenti più largo del corpo spingeva fuori il pannello
+   (Impostazioni, 360 px, testo 200%: il testo si leggeva tagliato a destra). Il pannello può stringersi e i segmenti vanno a capo. */
+.impostazioni__corpo { grid-template-columns: minmax(0, 1fr); }
+.imp-pannello { min-width: 0; }
+
+/* ── Il registro (P11; D23, RSNNC/reasonance-next#384) ───────────────────────────────────────────────────────────
+   Regola: una sezione delle Impostazioni, la sesta, e il posto dove porta ogni «Vedi i dettagli». In testa che cosa c'è e a che cosa
+   serve; poi la barra (Tutto · Solo gli errori con il loro numero, «Copia il registro», «Salva in un file…») e la garanzia, scritta,
+   che chiavi e token non ci sono. Le righe, divise per giorno, il più recente in alto: l'ora in cifre di uguale larghezza, il punto
+   (un anello rosso per gli errori, un filetto per il resto), il tipo in parole (mai solo il colore), la frase semplice, chi l'ha
+   scritta a destra. Una riga si apre con un clic, Invio o Spazio: sotto, il dettaglio tecnico nel carattere dei file, selezionabile,
+   su una carta del fondo, che va a capo e scorre oltre la sua altezza; e «Copia questa riga». La riga indicata da «Vedi i dettagli»
+   ha il filetto dell'accento a sinistra e arriva in cima. Al telefono e nella finestra stretta l'ora e il tipo stanno sopra la frase.
+   Movimento: la riga si apre e si chiude come «Che cosa ha fatto» (l'altezza da zero, --t-medio, curva standard; chiusa con l'uscita).
+   Fonte: le righe dei registri delle app con l'ora a sinistra e il dettaglio sotto a richiesta sono la forma comune; qui con i pezzi
+   del sistema (le righe delle Impostazioni, il punto delle AI, il carattere dei file della storia). */
+.registro { container-type: inline-size; }
+.registro__barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); }
+.registro__comandi { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.registro__comandi .comando[data-copiato] { color: var(--c-esito); }
+.registro__conta { margin-inline-start: var(--s-1); color: var(--c-testo-3); }
+.segmenti > button[aria-checked="true"] .registro__conta { color: var(--c-errore); }
+.registro__garanzia { display: flex; align-items: start; gap: var(--s-2); margin-top: var(--s-2); color: var(--c-testo-2); font-size: var(--testo-piccolo); text-wrap: pretty; }
+.registro__garanzia .icona { flex: none; margin-top: var(--filetto-forte); color: var(--c-esito); }
+.registro__garanzia .file { color: var(--c-testo); }
+.registro__righe { display: grid; gap: var(--s-4); margin-top: var(--s-3); }
+.registro__data { margin: 0 0 var(--s-1); color: var(--c-testo-3); font-size: var(--testo-piccolo); font-weight: var(--peso-medio); }
+.registro__elenco { display: grid; margin: 0; padding: 0; list-style: none; }
+.registro__riga { border-top: var(--filetto) solid var(--c-linea); scroll-margin-block-start: var(--s-2); }
+.registro__riga[data-indicata] { box-shadow: inset var(--filetto-forte) 0 0 var(--c-accento); }
+.registro__apri {
+  display: grid; grid-template-columns: var(--registro-ora) var(--s-4) var(--registro-tipo) minmax(0, 1fr) var(--s-4); align-items: start; gap: var(--s-1) var(--s-2);
+  width: 100%; min-height: var(--comando-tocco); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3); border: 0; border-radius: var(--r-comando);
+  background: transparent; color: var(--c-testo); text-align: start; font-size: var(--testo-piccolo);
+  transition: background-color var(--t-rapido) var(--curva-standard);
+}
+.registro__apri:hover { background: var(--c-fondo); }
+.registro__ora { color: var(--c-testo-2); }
+.registro__segno { margin-top: calc((var(--interlinea) * 1em - var(--segno)) / 2); justify-self: center; width: var(--segno); height: var(--segno); border-radius: var(--r-tondo); box-shadow: inset 0 0 0 var(--filetto) var(--c-linea-forte); }
+.registro__riga[data-tipo="errore"] .registro__segno { box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-errore); }
+.registro__testo { display: contents; }
+.registro__frase { min-width: 0; }
+.registro__tipo { display: grid; align-content: start; min-width: 0; color: var(--c-testo-3); font-weight: var(--peso-medio); overflow-wrap: anywhere; }
+/* dopo la nota del porting: la colonna dice l'origine (come l'area del registro dell'app); per gli errori sotto c'è il livello in parole */
+.registro__livello { color: var(--c-errore); font-weight: var(--peso-normale); }
+.registro__apri--fermo { cursor: default; }
+.registro__apri--fermo:hover { background: transparent; }
+.registro__riga[data-tipo="errore"] .registro__origine { color: var(--c-testo-2); }
+.registro__freccia { margin-top: calc((var(--interlinea) * 1em - var(--icona)) / 2); color: var(--c-testo-3); transition: transform var(--t-medio) var(--curva-standard); }
+.registro__riga[data-aperta] .registro__freccia { transform: rotate(180deg); }
+.registro__dettaglio { display: grid; gap: var(--s-2); padding: 0 var(--s-2) var(--s-3) var(--s-3); overflow: hidden; }
+.registro__vero {
+  margin: 0; padding: var(--s-2) var(--s-3); max-height: var(--registro-dettaglio-alto); overflow: auto; border-radius: var(--r-chip);
+  background: var(--c-fondo); color: var(--c-testo); font-family: var(--font-file); font-size: var(--testo-piccolo); line-height: var(--interlinea);
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; cursor: text;
+}
+.registro__riga-comandi { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.registro__vuoto { margin-top: var(--s-4); padding: var(--s-6) var(--s-4); border-radius: var(--r-carta); background: var(--c-fondo); color: var(--c-testo-2); text-align: center; text-wrap: pretty; }
+/* stretto (il telefono, la finestra stretta, il testo grande): l'ora, il punto e il tipo sopra; la frase e chi sotto, a tutta riga */
+@container (max-width: 30rem) {
+  .registro__apri { grid-template-columns: var(--registro-ora) var(--s-4) minmax(0, 1fr) var(--s-4); }
+  .registro__tipo { display: flex; flex-wrap: wrap; gap: 0 var(--s-2); }
+  .registro__frase { grid-column: 1 / -1; grid-row: 2; }
+  .registro__freccia { grid-column: 4; grid-row: 1; }
+  .registro__comandi { width: 100%; }
+}
+@media (forced-colors: active) { .registro__segno { border: var(--filetto) solid var(--fc-bordo); } .registro__riga[data-indicata] { border-inline-start: var(--filetto-forte) solid var(--fc-evidenza); } }
+/* Colori forzati (revisione estetica, d10): la sezione aperta nella colonna delle sezioni (aveva solo il fondo) si riempie del colore
+   d'evidenza, come la voce scelta di un gruppo (menu.css); il numero degli errori nel filtro scelto prende il testo della voce,
+   perché il rosso sul riempimento non si legge; nella fila stretta l'anello sta dentro il riempimento e prende il colore del testo */
+@media (forced-colors: active) {
+  .impostazioni__sezioni button[aria-current="true"] { forced-color-adjust: none; background: var(--fc-evidenza); color: var(--fc-testo-evidenza); }
+  .segmenti > button[aria-checked="true"] .registro__conta { color: inherit; }
+}
+@media (forced-colors: active) and ((max-width: 48rem) or ((max-height: 28rem) and (pointer: coarse))) { .impostazioni__sezioni button[aria-current="true"]:focus-visible { outline-color: var(--fc-testo-evidenza); } }
+@media (forced-colors: active) { :where(:root[data-stretta]) .impostazioni__sezioni button[aria-current="true"]:focus-visible { outline-color: var(--fc-testo-evidenza); } }
+/* P11: le Impostazioni aperte da «Vedi i dettagli» dentro Collega stanno sopra Collega (che resta sotto, col suo errore, per riprovare) */
+.impostazioni[data-sopra] { z-index: 49; }

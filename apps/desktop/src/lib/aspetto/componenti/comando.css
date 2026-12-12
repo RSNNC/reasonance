@@ -1,0 +1,70 @@
+/* Comando — .comando, .comando--primario, .comando--pericolo, .comando--discreto, .comando--icona
+   Regola: rettangolo con raggio 6 (base: raggi 6 nelle superfici di lavoro R01, R02, R04, R11, R37, R39), mai a pillola.
+   Primario: uno solo per zona, nell'accento (il blu del comando principale nelle superfici di lavoro, R13 «Publish»).
+   Pericolo: il comando che toglie qualcosa («Elimina la chat», «Rimuovi l'account»): il fondo dell'errore, lo stesso da fermo e da sopra (P19: prima passando sopra diventava bianco).
+   Secondario: fondo della superficie alta e filetto. Discreto: solo testo, per i comandi che non devono competere
+   («In una finestra», «Che cosa ha fatto»). Icona: quadrato con nome per il lettore (aria-label) e suggerimento.
+   Stati: riposo, sopra (fondo un passo più chiaro, 150 ms), premuto (si abbassa di un soffio), fuoco (anello),
+   indisponibile (testo-3, niente puntatore), in corso (aria-busy: il testo resta, un punto respira), acceso
+   (aria‑pressed: bordo e velo dell'accento, per i comandi che restano attivi come «Indica una parte»).
+   Al tocco l'area minima è 44 px (--comando-tocco). */
+
+.comando {
+  --comando-fondo: var(--c-superficie-alta);
+  --comando-testo: var(--c-testo);
+  --comando-bordo: var(--c-linea-forte);
+  min-height: var(--comando-altezza);
+  padding: 0 var(--s-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  border: var(--filetto) solid var(--comando-bordo);
+  border-radius: var(--r-comando);
+  background: var(--comando-fondo);
+  color: var(--comando-testo);
+  font-size: var(--testo-piccolo);
+  font-weight: var(--peso-medio);
+  letter-spacing: var(--spaziatura-piccola);
+  white-space: nowrap;
+  transition:
+    background-color var(--t-rapido) var(--curva-standard),
+    border-color var(--t-rapido) var(--curva-standard),
+    color var(--t-rapido) var(--curva-standard),
+    transform var(--t-rapido) var(--curva-standard);
+}
+.comando:hover { --comando-fondo: var(--c-superficie-sopra); --comando-bordo: var(--c-testo-3); }
+.comando:active { transform: scale(0.98); }
+a.comando { text-decoration: none; }
+.comando[aria-pressed="true"] { --comando-bordo: var(--c-accento); --comando-fondo: var(--c-accento-velo); --comando-testo: var(--c-testo); }
+.comando[disabled], .comando[aria-disabled="true"] {
+  --comando-testo: var(--c-testo-3); --comando-fondo: transparent; --comando-bordo: var(--c-linea);
+  cursor: default; transform: none;
+}
+.comando--primario { --comando-fondo: var(--c-accento); --comando-testo: var(--c-accento-testo); --comando-bordo: var(--c-accento); }
+.comando--primario:hover { --comando-fondo: var(--c-accento); --comando-bordo: var(--c-testo); }
+.comando--pericolo { --comando-fondo: var(--c-errore); --comando-bordo: var(--c-errore); --comando-testo: var(--c-accento-testo); }
+.comando--pericolo:hover { --comando-fondo: var(--c-errore); --comando-bordo: var(--c-testo); } /* P19 (giudizio #373): puntato, il fondo chiaro di .comando:hover vinceva su quello rosso e il testo restava bianco: un riquadro vuoto proprio nel clic più grave; come il primario, il fondo resta e il filetto passa al colore del testo */
+.comando--discreto { --comando-fondo: transparent; --comando-bordo: transparent; --comando-testo: var(--c-testo-3); padding: 0 var(--s-2); }
+.comando--discreto:hover { --comando-fondo: var(--c-superficie-alta); --comando-bordo: transparent; --comando-testo: var(--c-testo); }
+.comando--icona { width: var(--comando-altezza); padding: 0; }
+.comando--ritorno { --comando-fondo: var(--c-ritorno-velo); --comando-bordo: transparent; --comando-testo: var(--c-ritorno); }
+.comando--ritorno:hover { --comando-fondo: var(--c-ritorno-velo); --comando-bordo: var(--c-ritorno-forte); }
+.comando[aria-busy="true"]::before {
+  content: ""; width: var(--s-2); height: var(--s-2); border-radius: var(--r-tondo); background: currentColor;
+  animation: comando-respiro var(--t-respiro) var(--curva-respiro) infinite;
+}
+@keyframes comando-respiro { 50% { opacity: 0.3; } }
+@media (pointer: coarse) { .comando { min-height: var(--comando-tocco); } .comando--icona { width: var(--comando-tocco); } }
+
+/* Premuto, per ogni comando che non è un .comando (P2): si abbassa di un soffio, lo stesso valore del .comando. Righe
+   e tessere comprese; non i punti della linea (il loro «sopra» li alza), non ciò che è spento. */
+:is(.esempio, .tessera, button.menu__voce, a.menu__voce, .menu__piede, .menu__modello, .viste__vista, .segmenti > button,
+    .interruttore, .testata__progetto, .testata__scelta, .spento__scelta, .imp-aggiungi, .file-nome, .albero__voce,
+    .elenco__nuova, .fornitori > button, .barra-titolo__finestra button):active:not(:disabled):not([aria-disabled="true"]) { transform: scale(0.98); }
+
+/* Colori forzati (revisione estetica, stesso difetto di d10): il comando che resta acceso («Indica una parte») aveva solo il bordo e il velo
+   dell'accento; col sistema che rende i bordi tutti uguali non si vedeva più se era acceso. Acceso si riempie del colore d'evidenza. */
+@media (forced-colors: active) {
+  .comando[aria-pressed="true"] { forced-color-adjust: none; background: var(--fc-evidenza); border-color: var(--fc-evidenza); color: var(--fc-testo-evidenza); }
+}

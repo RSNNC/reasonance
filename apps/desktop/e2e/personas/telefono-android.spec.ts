@@ -1,0 +1,280 @@
+import { test, devices, expect } from '@playwright/test';
+import { computer } from './computer';
+import { curriculum } from '../fixtures/documenti';
+import {
+	aggiungiAccount,
+	codexAnnullatoDaUnAltroAccesso,
+	menuChiLavora,
+	domandaAlTelefono,
+	chiediIDocumenti,
+	erroriDellaPagina,
+	foto,
+	percorsoAlTelefono,
+	relazioneConImmagini,
+	tornaAPrima
+} from './percorsi';
+
+// Persona 4 — dal telefono (Android): la persona non aziendale che apre Reasonance sul telefono. Pixel 7 in Chromium,
+// il motore di Android. Simulazione, non un telefono vero.
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- il motore lo sceglie il progetto
+const { defaultBrowserType, ...pixel } = devices['Pixel 7'];
+test.use({ ...pixel, reducedMotion: 'reduce' });
+
+test('dal primo avvio alla pagina nell’anteprima, a tocchi (Pixel 7)', async ({ page }) => {
+	// il percorso intero, con «Guarda com'era» (#387) dentro il ritorno: più dei 30 s di serie
+	test.setTimeout(60_000);
+	const errori = erroriDellaPagina(page);
+	await computer(page, { cli: { claude: { installata: true, collegata: false } } });
+	await percorsoAlTelefono(page, 'telefono-android');
+	// «ha rovinato il sito» (#353): torna a prima della risposta, e nel Codice la pagina è com'era
+	await tornaAPrima(page, 'tocco', 'telefono-android');
+	// i file della risposta (#376): la miniatura apre l'immagine a tutto schermo, il Word si apre col suo programma
+	await relazioneConImmagini(page, 'tocco', 'telefono-android');
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #355: sul telefono (che non esegue le AI: lo fa il computer o il server) l'interruttore delle notifiche sta in Voce e
+// lettura, si tocca, e la riga sta nello schermo senza scorrere di lato. La notifica che parte è la stessa.
+test('le notifiche del sistema: l’interruttore si tocca e la riga sta nello schermo (Pixel 7)', async ({
+	page
+}) => {
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		notifiche: { dietro: true }
+	});
+	await page.goto('/dev/settings');
+	const imp = page.getByRole('dialog', { name: 'Impostazioni' });
+	await expect(imp).toBeVisible();
+	await imp
+		.getByRole('navigation', { name: 'Sezioni' })
+		.getByRole('button', { name: 'Voce e lettura' })
+		.tap();
+	const interruttore = imp.getByRole('switch', { name: 'Notifiche del sistema' });
+	await interruttore.scrollIntoViewIfNeeded();
+	await expect(interruttore).toBeInViewport({ ratio: 0.99 });
+	await expect(interruttore).toHaveAttribute('aria-checked', 'true');
+	// niente scorrimento di lato, e il comando si prende col dito (almeno 44 px, anche se il disegno è più piccolo)
+	const misure = await page.evaluate(() => {
+		const el = document.querySelector(
+			'[role=switch][aria-labelledby="notifiche-titolo"]'
+		) as HTMLElement;
+		const r = el.getBoundingClientRect();
+		const finestra = document.querySelector('dialog[open]') as HTMLElement;
+		return {
+			dentro: r.left >= 0 && r.right <= window.innerWidth,
+			scorreDiLato: finestra.scrollWidth > finestra.clientWidth + 1
+		};
+	});
+	expect(misure).toEqual({ dentro: true, scorreDiLato: false });
+	await foto(page, 'telefono-android', '12-notifiche-interruttore');
+	await interruttore.tap();
+	await expect(interruttore).toHaveAttribute('aria-checked', 'false');
+	await interruttore.tap();
+	await expect(interruttore).toHaveAttribute('aria-checked', 'true');
+});
+
+// #356: l'AI fa una domanda. Sul telefono la carta «Claude ti chiede: …» sta tutta nello schermo, sopra il campo; niente
+// pulsanti con risposte già pronte; si risponde toccando il campo e scrivendo, e la risposta è un messaggio come un altro.
+test('l’AI fa una domanda: la carta sta nello schermo e si risponde scrivendo (Pixel 7)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, { cli: { claude: { installata: true, collegata: true } } });
+	await domandaAlTelefono(page, 'telefono-android');
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #388: dal telefono (che non esegue le AI) un documento si guarda a tocchi: il Word in una cornice e il foglio in una tabella
+// che scorre da sola dentro la sua pagina, mai la pagina di lato.
+test('un documento da guardare: la pagina bianca sta nello schermo e la tabella scorre da sola (Pixel 7)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		documenti: {
+			'curriculum.docx': { byte: Buffer.from(await curriculum()).toString('base64') },
+			'larga.csv': {
+				tabelle: {
+					fogli: [
+						{
+							nome: '',
+							righe: [
+								Array.from({ length: 12 }, (_, i) => `colonna-lunga-${i + 1}`),
+								Array.from({ length: 12 }, (_, i) => `valore-${i + 1}`)
+							],
+							righeTotali: 2,
+							colonneTotali: 12
+						}
+					],
+					fogliTotali: 1,
+					formuleSenzaRisultato: 0
+				}
+			}
+		}
+	});
+	await page.goto('/');
+	await chiediIDocumenti(page, 'tocco');
+	const palco = page.locator('#palco');
+	await page.locator('.conversazione__testa').getByRole('button', { name: 'La pagina' }).tap();
+	await expect(palco).toBeVisible();
+	await palco.getByRole('tab', { name: 'La cartella' }).tap();
+	// l'albero si riapre col suo pulsante al telefono: il file si sceglie dall'albero
+	const voce = palco.getByRole('treeitem', { name: /curriculum\.docx/ });
+	if (!(await voce.isVisible()))
+		await palco
+			.getByRole('button', { name: /albero dei file/i })
+			.first()
+			.tap();
+	await voce.tap();
+	await expect(
+		palco.getByText('curriculum.docx si apre con il programma del computer')
+	).toBeVisible();
+	const cornice = page.frameLocator('iframe[title="Anteprima di curriculum.docx"]');
+	await expect(cornice.getByText('Maria Rossi')).toBeVisible();
+	const vista = page.viewportSize()!;
+	const pagina = (await palco.locator('figure.fuori__anteprima .fuori__pagina').boundingBox())!;
+	expect(pagina.x, 'la pagina bianca comincia dentro lo schermo').toBeGreaterThanOrEqual(0);
+	expect(pagina.x + pagina.width, 'e finisce dentro lo schermo').toBeLessThanOrEqual(
+		vista.width + 0.5
+	);
+	await foto(page, 'telefono-android', '11-documento-word');
+
+	// il foglio largo: la tabella scorre dentro la sua pagina, il documento no
+	await palco
+		.getByRole('button', { name: /albero dei file/i })
+		.first()
+		.tap();
+	await palco.getByRole('treeitem', { name: /larga\.csv/ }).tap();
+	const finestra = palco.getByRole('region', { name: 'Anteprima di larga.csv' });
+	await expect(finestra).toBeVisible();
+	const { scorreLei, scorrePagina } = await page.evaluate(() => {
+		const f = document.querySelector('figure.fuori__anteprima .fuori__pagina') as HTMLElement;
+		return {
+			scorreLei: f.scrollWidth > f.clientWidth + 1,
+			scorrePagina: document.documentElement.scrollWidth > innerWidth + 1
+		};
+	});
+	expect(scorreLei, 'la tabella larga scorre dentro la sua pagina').toBe(true);
+	expect(scorrePagina, 'la pagina dell’app non scorre di lato').toBe(false);
+	await foto(page, 'telefono-android', '12-foglio-largo');
+	expect(
+		errori.filter((e) => !/document is sandboxed/.test(e)),
+		'errori della pagina'
+	).toEqual([]);
+});
+
+// #386: il risultato a tutto schermo copre la chat. Sotto non c'è niente da toccare né da raggiungere: la chat è inerte
+// finché il risultato la copre, e torna viva con «Torna alla chat».
+test('il risultato a tutto schermo copre la chat: sotto niente si tocca e niente si raggiunge (Pixel 7)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, { cli: { claude: { installata: true, collegata: true } }, ritmo: 60 });
+	await page.goto('/');
+	await page.waitForSelector('#domanda');
+	await page
+		.getByRole('textbox', { name: 'La tua domanda' })
+		.fill('Fammi una pagina per il mio ristorante');
+	await page.getByRole('button', { name: 'Invia', exact: true }).tap();
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	if (
+		await cartella.waitFor({ state: 'visible', timeout: 2000 }).then(
+			() => true,
+			() => false
+		)
+	)
+		await cartella.getByRole('button', { name: 'Crea e comincia' }).tap();
+	await expect(page.getByRole('list', { name: 'La conversazione' })).toHaveAttribute(
+		'aria-busy',
+		'false',
+		{ timeout: 15_000 }
+	);
+
+	const coperti = '.conversazione__testa, .conversazione__turni, .conversazione__campo, .linea';
+	await page.locator('.conversazione__testa').getByRole('button', { name: 'La pagina' }).tap();
+	await expect(page.locator('#palco')).toBeVisible();
+	for (const c of await page.locator(coperti).all()) await expect(c).toHaveAttribute('inert', '');
+	// con la tastiera collegata al telefono (o il lettore di schermo che scorre): il fuoco resta nel risultato
+	for (let i = 0; i < 16; i++) {
+		await page.keyboard.press('Tab');
+		const dove = await page.evaluate(() => {
+			const f = document.activeElement;
+			return !f || f === document.body
+				? 'corpo'
+				: f.closest('#palco')
+					? 'risultato'
+					: `altrove:${f.tagName}.${f.className}:${(f.textContent ?? '').trim().slice(0, 30)}`;
+		});
+		expect(dove, `Tab n. ${i + 1}`).not.toMatch(/^altrove/);
+	}
+	await foto(page, 'telefono-android', '60-risultato-copre-la-chat');
+	await page.locator('#palco').getByRole('button', { name: 'Torna alla chat' }).tap();
+	await expect(page.locator('#palco')).toBeHidden();
+	for (const c of await page.locator(coperti).all()) await expect(c).not.toHaveAttribute('inert');
+	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeFocused();
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #373 (D27): più account della stessa AI, dal telefono. Tutto a tocchi: «Aggiungi un account», Collega sull'account nuovo (la
+// frase che dice di cambiare account nel browser), il menu «Chi lavora con te» con una riga per account, la frase della
+// testata col suo account. Niente scorre di lato e il campo resta raggiungibile.
+test('più account della stessa AI: si aggiunge e si sceglie a tocchi (Pixel 7)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		account: {
+			claude: {
+				base: { email: 'marta@casa.it', piano: 'pro' },
+				dopoCollegamento: { email: 'lavoro@studio.it', piano: 'max' }
+			}
+		}
+	});
+	await page.goto('/');
+	const f = await aggiungiAccount(page, 'tocco', 'telefono-android');
+	await expect(f).toContainText('lavoro@studio.it è collegato');
+	await foto(page, 'telefono-android', '30-account-collegato');
+	await f.getByRole('button', { name: 'Fatto' }).tap();
+	await expect(f).toBeHidden();
+	await page
+		.getByRole('dialog', { name: 'Impostazioni' })
+		.getByRole('button', { name: 'Chiudi' })
+		.tap();
+	await expect(page.locator('.conversazione__dove')).toContainText('Claude · marta@casa.it');
+	const menu = await menuChiLavora(page, 'tocco');
+	await foto(page, 'telefono-android', '31-chi-lavora');
+	await menu.getByRole('button', { name: /pronta · lavoro@studio\.it/ }).tap();
+	await expect(page.locator('.conversazione__dove')).toContainText('Claude · lavoro@studio.it');
+	const diLato = await page.evaluate(
+		() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+	);
+	expect(diLato, 'la pagina scorre di lato').toBe(false);
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #405 (09/12/2026): un altro accesso a Codex sullo stesso computer annulla quello che si sta collegando. Dal telefono, a tocchi: la
+// frase sul perché e quella su che cosa fare stanno nello schermo senza scorrere di lato, e «Riprova» si tocca e va in porto.
+test('Codex annullato da un altro accesso: si dice perché e «Riprova» si tocca (Pixel 7)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: {
+			claude: { installata: true, collegata: true },
+			codex: { installata: true, collegata: false }
+		},
+		loginCade: { codex: 'annullato' }
+	});
+	await page.goto('/');
+	await codexAnnullatoDaUnAltroAccesso(page, 'tocco', 'telefono-android');
+	expect(errori, 'errori della pagina').toEqual([]);
+});

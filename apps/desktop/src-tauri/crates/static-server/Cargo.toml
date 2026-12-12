@@ -1,0 +1,26 @@
+[package]
+name = "preview-server"
+version = "0.0.0"
+description = "Server dell'Anteprima: serve la cartella del progetto OPPURE fa da reverse-proxy a un dev-server/sito, iniettando il bridge nell'HTML. Loopback, anti-path-traversal, relay WebSocket per l'HMR."
+edition = "2024"
+rust-version = "1.95"
+license-file = "../../../../../LICENSE"
+
+[lib]
+name = "preview_server"
+path = "src/lib.rs"
+
+[dependencies]
+# Server HTTP async: serve per il 101 Switching Protocols (upgrade WebSocket dell'HMR di vite),
+# che tiny_http non sa gestire. Già nel lock via reqwest/tauri → nessun peso nuovo.
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+tokio = { version = "1", features = ["net", "rt", "io-util", "sync", "time"] }
+# Client verso l'upstream: gestisce chunked/gzip al posto nostro (e HTTPS, per proxare un sito in
+# cloud). Stesse feature dell'app → unificazione, nessuna TLS in più nel grafo.
+reqwest = { version = "0.13", features = ["json", "stream"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full"] }

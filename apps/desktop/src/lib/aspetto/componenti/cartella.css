@@ -1,0 +1,287 @@
+/* La cartella — .cartella, .albero, .lettore, .sorgente, .prosa, .fuori, .figura, .avviso (luogo 11; D7-D12, D17, D20)
+   Regola: la seconda vista del risultato. A sinistra l'albero della cartella, una cartella alla volta, cartelle prima e
+   poi i file; i file toccati da questa chat portano le righe nuove nel verde dell'esito. A destra il file che si è
+   toccato (si apre solo così, D14): in testa il suo nome vero (il carattere dei nomi di file: è il dettaglio a un clic,
+   D10) e ciò che si può fare; sotto, secondo la sua natura, il codice con i numeri di riga (solo lettura), il testo
+   «letto» su carta, l'immagine adattata o a grandezza vera, il documento che si apre con il programma del computer
+   (con l'anteprima da guardare, da fare, D13), il programma che non parte. Nel passato l'anello giallo della finestra
+   vale anche qui: l'albero e il file sono com'erano.
+   Fonte: la natura dei file e le frasi vengono dal prodotto (files.rs, PalcoCodice.svelte, apri.ts); l'albero a sinistra
+   del file è il tratto comune degli strumenti che mostrano file (R13 nel pannello delle pagine, R37 concorrente); i
+   colori del codice sono ruoli che ci sono già (accento, esito, terzo grigio): scelta, nessun colore nuovo.
+   Movimento: il file entra sfumando (300 ms ease); l'avviso scende di poco e sfuma (500 ms) ed esce sfumando (300 ms
+   lineare). Movimento ridotto: solo le dissolvenze. */
+
+.cartella {
+  position: absolute; inset: 0; z-index: 2;
+  display: grid; grid-template-columns: var(--albero-larghezza) minmax(0, 1fr);
+  background: var(--c-superficie-alta); color: var(--c-testo);
+}
+.albero { overflow-y: auto; padding: var(--s-3) var(--s-2); box-shadow: inset calc(-1 * var(--filetto)) 0 0 var(--c-linea); font-size: var(--testo-piccolo); scrollbar-width: thin; scrollbar-color: var(--c-linea-forte) transparent; }
+.albero__radice { padding: 0 var(--s-2) var(--s-2); font-weight: var(--peso-medio); color: var(--c-testo-2); }
+.albero__elenco { display: grid; gap: var(--filetto); }
+.albero__voce {
+  display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: var(--comando-altezza);
+  padding: 0 var(--s-2) 0 calc(var(--s-2) + var(--livello, 0) * var(--s-4)); border: 0; border-radius: var(--r-comando);
+  background: transparent; color: var(--c-testo); text-align: start;
+  transition: background-color var(--t-rapido) var(--curva-standard);
+}
+.albero__voce { min-inline-size: 0; } /* P13: la voce è alta come un comando e larga quanto l'albero; in larghezza la misura minima dei comandi (base.css) non vale */
+.albero__voce:hover { background: var(--c-fondo); }
+.albero__voce[aria-current="true"] { background: var(--c-accento-velo); }
+.albero__voce .icona { color: var(--c-testo-3); }
+.albero__voce[data-natura="cartella"] .icona { color: var(--c-testo-2); }
+.albero__nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.albero__piu { margin-inline-start: auto; color: var(--c-esito); font-size: var(--testo-minimo); font-variant-numeric: tabular-nums; }
+.albero__altre { display: block; padding: var(--s-1) var(--s-2) var(--s-1) calc(var(--s-8) + var(--livello, 0) * var(--s-4)); color: var(--c-testo-3); font-size: var(--testo-minimo); }
+
+.lettore { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; } /* P2: la colonna non è più grande del foglio: a 320 px la testa del lettore andava a capo e non fuori */
+.lettore__testa {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); min-height: calc(var(--comando-altezza) + var(--s-4));
+  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); box-shadow: inset 0 calc(-1 * var(--filetto)) 0 var(--c-linea);
+  font-size: var(--testo-piccolo); color: var(--c-testo-3);
+}
+.lettore__percorso { flex: 1 1 var(--s-16); font-family: var(--font-file); font-size: var(--testo-minimo); letter-spacing: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lettore__percorso b { color: var(--c-testo); font-weight: var(--peso-medio); }
+/* P2: se il percorso non ci sta si accorcia prima il nome del progetto, poi le cartelle, per ultimo il nome del file */
+.lettore__percorso { display: flex; }
+.lettore__dove, .lettore__cartelle, .lettore__nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lettore__dove { flex: 0 100 auto; }
+.lettore__percorso b { display: flex; min-width: 0; flex: 0 1 auto; }
+.lettore__cartelle { flex: 0 50 auto; }
+/* Revisione estetica, c P10: il nome del file non si accorcia mai prima della cartella (prima la sua quota di restringimento era piccola ma non zero, e a 1440 il nome
+   perdeva 2 px, «04.j…», mentre la cartella aveva ancora 80 px). Ora il nome tiene la sua misura; solo se da solo supera il posto (max-width: 100%) si taglia, a metà:
+   l'inizio con i puntini, la fine con l'estensione sempre intera («2026-08-11 Sard…a 04.jpg»). */
+.lettore__nome { display: flex; flex: 0 0 auto; max-width: 100%; min-width: 0; overflow: hidden; }
+.lettore__nome-inizio { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.lettore__nome-fine { flex: none; white-space: pre; }
+.lettore__invito { color: var(--c-testo-3); }
+.lettore__piu { color: var(--c-esito); font-variant-numeric: tabular-nums; }
+.lettore__dato { font-variant-numeric: tabular-nums; }
+.lettore__copia, .lettore__fuori { margin-inline-start: auto; flex: none; }
+.lettore__corpo { position: relative; overflow: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--c-linea-forte) transparent; }
+.lettore__corpo:focus-visible { outline-offset: calc(-1 * var(--anello-scarto)); }
+.lettore__vuoto { padding: var(--s-6); color: var(--c-testo-3); }
+
+/* il codice, solo lettura */
+.sorgente { margin: 0; padding: var(--s-3) var(--s-4) var(--s-6) 0; font-family: var(--font-file); font-size: var(--testo-minimo); line-height: var(--interlinea); letter-spacing: 0; color: var(--c-testo); white-space: pre; tab-size: 2; }
+.sorgente__riga { display: block; }
+.sorgente__n { display: inline-block; width: var(--s-10); margin-inline-end: var(--s-4); text-align: end; color: var(--c-testo-3); user-select: none; font-variant-numeric: tabular-nums; }
+.cod-k { color: var(--c-accento); }
+.cod-s { color: var(--c-esito); }
+.cod-c { color: var(--c-testo-3); }
+
+/* il testo «letto»: un documento, su carta */
+.lettore__corpo--carta { padding: var(--s-8) var(--s-8) var(--s-12); }
+.prosa { max-width: var(--misura-testo); color: var(--c-testo-2); font-size: var(--testo-base); line-height: var(--interlinea); }
+.prosa h1 { font-size: var(--testo-grande); font-weight: var(--peso-forte); letter-spacing: var(--spaziatura-titolo); line-height: var(--interlinea-stretta); color: var(--c-testo); margin-bottom: var(--s-2); }
+.prosa h2 { font-size: var(--testo-medio); font-weight: var(--peso-forte); color: var(--c-testo); margin: var(--s-6) 0 var(--s-2); }
+.prosa p { margin: 0 0 var(--s-3); text-wrap: pretty; }
+.prosa b { color: var(--c-testo); font-weight: var(--peso-medio); }
+
+/* l'immagine: adattata o a grandezza vera */
+.lettore__corpo--figura { display: flex; align-items: center; justify-content: center; height: 100%; padding: var(--s-4); background: var(--c-fondo); }
+.lettore__corpo--figura img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-chip); box-shadow: var(--ombra-carta); }
+.lettore__corpo--vera { display: block; height: auto; }
+.lettore__corpo--vera img { max-width: none; max-height: none; }
+
+/* il documento che si apre fuori, e il programma che non parte */
+.lettore__corpo--fuori { padding: var(--s-6); display: grid; align-content: start; gap: var(--s-6); }
+.fuori { display: grid; justify-items: start; gap: var(--s-3); max-width: var(--misura-frase); }
+.fuori p { color: var(--c-testo-2); }
+.fuori b { color: var(--c-testo); font-weight: var(--peso-medio); }
+.comando--pieno { --comando-fondo: var(--c-superficie-alta); --comando-bordo: var(--c-linea-forte); --comando-testo: var(--c-testo); padding: 0 var(--s-3); }
+.fuori__anteprima { margin: 0; display: grid; gap: var(--s-2); max-width: var(--misura-frase); }
+.fuori__anteprima figcaption { font-size: var(--testo-minimo); color: var(--c-testo-3); }
+.fuori__pagina { height: var(--anteprima-documento-altezza); overflow: hidden; padding: var(--s-6); border-radius: var(--r-chip); background: var(--sito-fondo); color: var(--sito-testo); box-shadow: var(--ombra-carta); }
+.fuori__pagina .prosa { color: var(--sito-testo-2); font-size: var(--testo-piccolo); }
+.fuori__pagina .prosa h1, .fuori__pagina .prosa h2, .fuori__pagina .prosa b { color: var(--sito-testo); }
+
+/* le figurine (D14, da fare): il documento e il provino delle foto, alla misura della finestra, poi rimpiccioliti */
+.figura { background: var(--sito-fondo); color: var(--sito-testo); }
+.figura--documento { padding: var(--s-12) var(--s-16); }
+.figura--documento .prosa { color: var(--sito-testo-2); }
+.figura--documento .prosa h1, .figura--documento .prosa h2, .figura--documento .prosa b { color: var(--sito-testo); }
+.figura__vuota { padding: var(--s-12); color: var(--sito-testo-2); font-size: var(--testo-grande); }
+.figura--provino { padding: var(--s-6); display: grid; align-content: start; gap: var(--s-4); }
+.figura--provino h3 { font-size: var(--testo-medio); font-weight: var(--peso-medio); margin: 0 0 var(--s-2); }
+.provino { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--provino-min), 1fr)); gap: var(--s-2); }
+.provino figure { margin: 0; display: grid; gap: var(--s-1); }
+.provino img { width: 100%; aspect-ratio: var(--provino-proporzione); object-fit: cover; border-radius: var(--r-chip); }
+.provino figcaption { font-size: var(--testo-minimo); color: var(--sito-testo-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.provino__altre { align-self: center; color: var(--sito-testo-2); font-size: var(--testo-piccolo); }
+
+/* gli avvisi */
+.avviso {
+  position: fixed; z-index: 44; top: calc(var(--barra-titolo) + var(--s-3)); right: var(--s-6); width: var(--scheda-larghezza);
+  display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-finestra);
+  background: var(--c-superficie-sopra); color: var(--c-testo); box-shadow: var(--ombra-sopra); font-size: var(--testo-piccolo);
+}
+.avviso__titolo { font-weight: var(--peso-medio); }
+.avviso__testo { color: var(--c-testo-2); }
+.avviso .comando { justify-self: start; margin-inline-start: calc(-1 * var(--s-2)); --comando-testo: var(--c-accento-su-foglio); } /* P8: il blu dei comandi sui fogli (token.css) */
+/* P7 (difetto 6): con «Progetti e chat» aperto l'avviso in alto copriva per cinque secondi il titolo e la ricerca dell'elenco (al
+   telefono, nelle finestre strette, con il testo grande: 28 casi in M1), proprio mentre la persona sceglie una chat. Lì l'avviso
+   sta in basso, dove arriva il pollice e dove al telefono salgono già i fogli (menu, Collega), ed entra salendo (cartella.js). */
+:root:has(.elenco:not([hidden])) .avviso { top: auto; bottom: var(--s-3); }
+/* P9 (m2 del giudizio sul porting): la × dell'avviso ha un posto suo, nell'angolo in alto accanto al titolo (una colonna a destra), non
+   attaccata al comando; la riga dei comandi c'è solo se ci sono comandi. Grigia come i comandi discreti, piena al passaggio. */
+.avviso { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-2); }
+.avviso > :not(.avviso__chiudi) { grid-column: 1; }
+.avviso .avviso__chiudi { grid-column: 2; grid-row: 1; align-self: start; justify-self: end; margin: calc(-1 * var(--s-2)) calc(-1 * var(--s-2)) 0 0; --comando-testo: var(--c-testo-3); }
+.avviso .avviso__chiudi:hover { --comando-testo: var(--c-testo); }
+/* P8 (aggiunta per il porting): più avvisi insieme. Si impilano dal bordo (il più nuovo sul bordo, gli altri a un passo --s-2) e
+   scorrono di un posto quando ne arriva o ne esce uno: lo spostamento è una traduzione (cartella.js, impila), con --t-medio e la
+   curva standard, separata dalla trasformazione dell'ingresso */
+.avviso { transition: translate var(--t-medio) var(--curva-standard); }
+
+/* i nomi di file nella risposta: dicono prima dove si apriranno (D11) */
+.turno__file { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); font-size: var(--testo-piccolo); }
+.file-nome { padding: 0; border: 0; background: transparent; color: var(--c-testo-2); text-align: start; transition: color var(--t-rapido) var(--curva-standard); }
+.file-nome:hover { color: var(--c-testo); }
+/* il nome si tocca come le scelte della testata: filetto puntinato, pieno al passaggio */
+.file-nome b { font-family: var(--font-file); font-size: var(--testo-minimo); font-weight: var(--peso-normale); letter-spacing: 0; text-decoration: underline dotted var(--c-linea-forte); text-underline-offset: var(--s-1); }
+.file-nome:hover b { text-decoration-style: solid; text-decoration-color: currentColor; }
+.file-nome span { color: var(--c-testo-3); }
+
+/* l'albero si nasconde e si riapre dal pulsante in testa al lettore; alla finestra piccola si nasconde quando si apre un file */
+.cartella[data-senza-albero] { grid-template-columns: minmax(0, 1fr); }
+.cartella[data-senza-albero] .albero { display: none; }
+.lettore__albero { margin-inline-start: calc(-1 * var(--s-2)); }
+.fuori .comando { white-space: normal; text-align: start; }
+
+/* giro 3 — le tabelle (riepiloghi in markdown, anteprima dei fogli), la riga citata, la nota del passato */
+.prosa table, .tabella { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: var(--s-2) 0 var(--s-4); font-size: var(--testo-piccolo); font-variant-numeric: tabular-nums; }
+.prosa th, .prosa td, .tabella th, .tabella td { padding: var(--s-1) var(--s-4) var(--s-1) 0; text-align: start; border-bottom: var(--filetto) solid var(--c-linea); }
+.prosa th, .tabella th { color: var(--c-testo); font-weight: var(--peso-medio); }
+.fuori__pagina--foglio { height: auto; max-height: var(--anteprima-documento-altezza); padding: var(--s-4); }
+.fuori__pagina--foglio .tabella th, .fuori__pagina--foglio .tabella td { border-color: var(--sito-linea); color: var(--sito-testo); }
+.sorgente__riga--citata { background: var(--c-accento-velo); }
+.sorgente__riga--citata .sorgente__n { color: var(--c-accento); }
+/* nel passato: che cosa si guarda se il file aperto adesso allora non c'era (la stessa foto col nome di allora, o il
+   file principale com'era); le righe nuove della chat non si mostrano, perché valgono per adesso */
+.lettore__nota { position: sticky; top: 0; z-index: 1; margin: 0; padding: var(--s-2) var(--s-4); background: var(--c-ritorno-velo); color: var(--c-ritorno); font-size: var(--testo-piccolo); }
+.lettore__corpo--carta > .lettore__nota { margin: calc(-1 * var(--s-8)) calc(-1 * var(--s-8)) var(--s-6); }
+.lettore__corpo--figura:has(> .lettore__nota) { flex-direction: column; justify-content: flex-start; gap: var(--s-4); }
+.lettore__corpo--figura > .lettore__nota { align-self: stretch; margin: calc(-1 * var(--s-4)) calc(-1 * var(--s-4)) 0; }
+.lettore__corpo--fuori > .lettore__nota { margin: calc(-1 * var(--s-6)) calc(-1 * var(--s-6)) 0; }
+#anteprima[data-passato] .albero__piu, #anteprima[data-passato] .lettore__piu { display: none; }
+/* le figurine dei dati e del codice */
+.figura--immagine { display: grid; place-items: center; padding: var(--s-6); }
+.figura--immagine img { max-width: 100%; max-height: 100%; }
+.figura--codice { padding: var(--s-8); }
+.figura--codice .sorgente { font-size: var(--testo-base); color: var(--sito-testo); }
+.figura__nome { font-family: var(--font-file); color: var(--sito-testo-2); margin-bottom: var(--s-4); }
+.figura--documento .tabella th, .figura--documento .tabella td { color: var(--sito-testo); border-color: var(--sito-linea); }
+
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  .cartella { display: flex; flex-direction: column; }
+  .albero { flex: 0 0 auto; max-height: var(--albero-telefono-altezza); box-shadow: inset 0 calc(-1 * var(--filetto)) 0 var(--c-linea); }
+  .lettore { flex: 1 1 auto; }
+  .lettore__corpo--carta { padding: var(--s-5); }
+  .avviso { left: var(--s-3); right: var(--s-3); top: var(--s-3); width: auto; }
+}
+:where(:root[data-stretta]) .cartella { display: flex; flex-direction: column; }
+:where(:root[data-stretta]) .albero { flex: 0 0 auto; max-height: var(--albero-telefono-altezza); box-shadow: inset 0 calc(-1 * var(--filetto)) 0 var(--c-linea); }
+:where(:root[data-stretta]) .lettore { flex: 1 1 auto; }
+:where(:root[data-stretta]) .lettore__corpo--carta { padding: var(--s-5); }
+:where(:root[data-stretta]) .avviso { left: var(--s-3); right: var(--s-3); top: var(--s-3); width: auto; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+
+/* P4, I1 — il risultato quando nessun file è aperto: .lettore__corpo--esito, .esito__*
+   Regola: a turno finito il risultato non resta vuoto. In grande, a sinistra, il lavoro com'è adesso (la prima pagina
+   del documento, il provino delle foto, il grafico, il codice al punto cambiato) come una carta sul piano; a destra
+   l'ultima richiesta con i file che ha cambiato, ognuno con la sua figurina. Sono figurine ferme (D14, da fare: segnate
+   nella testa): nessun file si apre né cresce da solo (D14, risposta 3); il file si apre quando lo si tocca, come
+   dall'albero o dal suo nome nella risposta. Durante il turno restano quelle della richiesta di prima.
+   Fonte: il documento come carta sul suo fondo (R03, il documento pubblico); la figurina della linea (questa direzione). */
+.lettore__corpo--esito {
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--esito-lato); grid-template-rows: minmax(0, 1fr); gap: var(--s-6);
+  padding: var(--s-6); background: var(--c-fondo);
+}
+.lettore__testa > .da-fare { margin-inline-start: auto; }
+.esito__grande, .esito__carta {
+  display: grid; gap: var(--s-2); width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: start;
+}
+.esito__grande { grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+.esito__figura, .esito__piccola {
+  position: relative; overflow: hidden; border-radius: var(--r-carta); background: var(--sito-fondo); box-shadow: var(--ombra-carta);
+  transition: transform var(--t-rapido) var(--curva-standard), box-shadow var(--t-rapido) var(--curva-standard);
+}
+.esito__figura { min-height: var(--esito-altezza-minima); } /* la carta prende l'altezza del risultato, come la pagina del sito */
+.esito__piccola { aspect-ratio: var(--tessera-proporzione); }
+.esito__figura > .sito, .esito__piccola > .sito { position: absolute; top: 0; left: 0; overflow: hidden; transform-origin: 0 0; }
+.esito__figura > .sito { width: calc(100% / var(--esito-scala)); height: calc(100% / var(--esito-scala)); transform: scale(var(--esito-scala)); }
+.esito__piccola > .sito { width: calc(100% / var(--esito-scala-piccola)); height: calc(100% / var(--esito-scala-piccola)); transform: scale(var(--esito-scala-piccola)); }
+.esito__carta:hover .esito__piccola, button.esito__grande:hover .esito__figura { transform: translateY(calc(-1 * var(--s-1))); box-shadow: var(--ombra-fotogramma-su); }
+.esito__carta:active .esito__piccola, button.esito__grande:active .esito__figura { transform: scale(0.99); }
+.esito__nome { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-2); font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+.esito__nome b { color: var(--c-testo); font-weight: var(--peso-normale); }
+.esito__lato { display: grid; align-content: start; gap: var(--s-2); min-height: 0; overflow-y: auto; padding: calc(var(--anello) + var(--anello-scarto)); margin: calc(-1 * (var(--anello) + var(--anello-scarto))); } /* P4-costruzione: lo spazio per l'anello delle figurine, senza spostarle */
+.esito__quando { font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+.esito__domanda { color: var(--c-testo); font-size: var(--testo-base); text-wrap: pretty; }
+.esito__titolo { margin-top: var(--s-3); font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+.esito__file { display: grid; gap: var(--s-4); }
+/* una colonna sola quando il lettore è stretto (con l'albero aperto a 1100 px la carta diventava una striscia): conta
+   la larghezza del lettore, non della finestra */
+.lettore { container: lettore / inline-size; }
+@container lettore (max-width: 40rem) {
+  .lettore__corpo--esito { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; align-content: start; } /* P4-costruzione: ogni parte prende la sua altezza e il corpo scorre (prima la carta usciva dal suo posto e le figurine le stavano sopra) */
+  .esito__grande { grid-template-rows: auto auto; min-height: auto; }
+  .esito__lato { overflow: visible; min-height: auto; }
+  .esito__figura { aspect-ratio: var(--esito-proporzione); min-height: 0; }
+  .esito__file { grid-template-columns: repeat(auto-fill, minmax(var(--tessera-min), 1fr)); }
+}
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  .lettore__corpo--esito { padding: var(--s-4); gap: var(--s-4); }
+}
+:where(:root[data-stretta]) .lettore__corpo--esito { padding: var(--s-4); gap: var(--s-4); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+/* P7: nelle finestre basse (il telefono girato, 844×390) la carta grande teneva l'altezza minima in un corpo di 270 px e copriva il suo
+   nome («Foto delle vacanze», «la cartella»): lì ogni parte prende la sua altezza e il corpo scorre, come nel lettore stretto; le due
+   colonne restano */
+@media (max-height: 30rem) {
+  .lettore__corpo--esito { grid-template-rows: auto; align-content: start; }
+  .esito__grande { grid-template-rows: auto auto; min-height: auto; }
+  .esito__lato { overflow: visible; min-height: auto; }
+}
+.lettore__corpo--esito, .esito__lato { scroll-padding-block: calc(var(--anello) + var(--anello-scarto)); } /* P4-costruzione */
+/* M2-correzioni (matrice, famiglia G): una tabella che non ci sta scorre di lato dentro il suo spazio (si raggiunge con Tab e le frecce) */
+.prosa table:focus-visible, .tabella:focus-visible { outline-offset: calc(-1 * var(--anello)); }
+/* M2-correzioni (matrice, famiglia G): il documento mostrato come carta (.docx) con il testo grande al telefono: i margini larghi
+   (128 px a 200%) lasciavano al testo 145 px; si stringono, la carta resta una carta. */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .figura--documento { padding-inline: var(--s-6); }
+}
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .figura--documento { padding-inline: var(--s-6); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+/* M2-correzioni (matrice, G): le celle di una tabella tengono il loro testo su una riga; è la tabella che scorre di lato, non le celle che si spezzano */
+.prosa th, .prosa td, .tabella th, .tabella td { white-space: nowrap; }
+
+/* P10 (aggiunta per il porting): «Il lavoro com'è adesso» senza figurine (le versioni che escono, finché «com'era» è da fare: D14, D19).
+   Niente carta grande: il risultato è la colonna dell'ultima richiesta, alla larghezza di lettura, con i file cambiati come carte di
+   testo (il segno della natura del file, il nome nel carattere dei file, dove si apre), in una griglia che va a capo. Le carte si
+   toccano come le altre: al passaggio il filetto si fa pieno e il fondo si alza. Il «da fare» delle figurine non c'è. */
+.lettore__corpo--esito.lettore__corpo--senza-figurine { grid-template-columns: minmax(0, var(--esito-testo-larghezza)); align-content: start; }
+.lettore__corpo--senza-figurine .esito__lato { overflow: visible; min-height: auto; }
+.lettore__corpo--senza-figurine .esito__file { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--carta-testo-min)), 1fr)); gap: var(--s-2); }
+.esito__carta--testo {
+  grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--s-2); padding: var(--s-3);
+  border-radius: var(--r-carta); background: var(--c-superficie); box-shadow: inset 0 0 0 var(--filetto) var(--c-linea);
+  transition: background-color var(--t-rapido) var(--curva-standard), box-shadow var(--t-rapido) var(--curva-standard);
+}
+.esito__carta--testo > .icona { color: var(--c-testo-3); }
+.esito__carta--testo:hover { background: var(--c-superficie-alta); box-shadow: inset 0 0 0 var(--filetto) var(--c-testo-3); }
+.esito__carta--testo .esito__nome { flex-direction: column; align-items: start; gap: var(--s-1); }
+:root[data-senza-figurine] .lettore__testa > .da-fare { display: none; }
+
+.esito__estratto { color: var(--c-testo-2); font-size: var(--testo-piccolo); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; } /* P10: che cosa c'è nel file, in due righe al massimo */
+/* P10: senza figurine anche la linea è nella forma compatta (punti e ore, già nel sistema) e il suo «da fare» non c'è (D19) */
+:root[data-senza-figurine] .linea__aiuto .da-fare { display: none; }
+/* P10 (seguito): senza figurine non si vede ciò che il prodotto non fa (D19): nella scheda del punto né la figurina, né il suo
+   «da fare», né «Guarda com'era» (resta «Torna qui»); nella casa il «da fare · figurine» dei progetti */
+:root[data-senza-figurine] :is(.scheda__miniatura, .scheda__da-fare, .scheda [data-guarda], .casa__progetti-testa > .da-fare) { display: none; }
+
+/* Colori forzati (revisione estetica, stesso difetto di d10): il file aperto nell'albero aveva solo il velo dell'accento: con il sistema che
+   toglie i fondi non si vedeva più quale fosse. Si riempie del colore d'evidenza, come ogni voce scelta (menu.css). */
+@media (forced-colors: active) {
+  .albero__voce[aria-current="true"] { forced-color-adjust: none; background: var(--fc-evidenza); color: var(--fc-testo-evidenza); }
+  .albero__voce[aria-current="true"] * { color: inherit; }
+}

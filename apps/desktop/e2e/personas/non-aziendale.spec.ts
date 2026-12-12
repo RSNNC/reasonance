@@ -1,0 +1,449 @@
+import { test, expect } from '@playwright/test';
+import { chiamate, clicNotifica, computer, finestraDietro, notificheDelSistema } from './computer';
+import { curriculum, pdf } from '../fixtures/documenti';
+import {
+	aggiungiAccount,
+	campo,
+	chiediIDocumenti,
+	menuChiLavora,
+	erroriDellaPagina,
+	foto,
+	premi,
+	primaPagina,
+	primoAvvioCollegaClaude,
+	relazioneConImmagini,
+	tornaAPrima
+} from './percorsi';
+
+// Persona 1 — la persona non aziendale (studio #368, docs/product/flusso-utente/README.md): ha un abbonamento, non
+// sa che cos'è un terminale, vuole fare una cosa sua. Al computer, col mouse, testo normale. Il percorso intero: apre
+// Reasonance la prima volta, collega la sua AI, chiede una pagina, la vede nell'anteprima, la rovina e torna a com'era,
+// controlla le Impostazioni.
+
+const PERSONA = 'non-aziendale';
+
+test.use({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+
+test('dal primo avvio alla pagina nell’anteprima, senza un terminale', async ({ page }) => {
+	const errori = erroriDellaPagina(page);
+	await computer(page, { cli: { claude: { installata: true, collegata: false } } });
+
+	await primoAvvioCollegaClaude(page, 'clic', PERSONA);
+	await primaPagina(page, 'clic', PERSONA);
+
+	// il server dell'agente diventa l'anteprima, da sola: la persona non deve sapere che cos'è localhost
+	const palco = page.locator('#palco');
+	await expect(palco.getByRole('tab', { name: 'La pagina' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect(
+		page.frameLocator('iframe[title^="La pagina, com"]').getByRole('heading', {
+			name: 'Benvenuto nel sito'
+		})
+	).toBeVisible();
+	await foto(page, PERSONA, '05-anteprima');
+
+	// che cosa ha fatto, detto come lo direbbe chi lo fa
+	await premi(palco.getByRole('tab', { name: 'La storia' }), 'clic');
+	await expect(palco.locator('.storia__azioni').first()).toContainText('index.html');
+	await expect(palco.locator('.storia__esito').first()).toContainText('Fatto');
+	await foto(page, PERSONA, '06-attivita');
+
+	// «ha rovinato il sito» (#353): chiede tutto rosso, non le piace, torna a prima della risposta
+	await tornaAPrima(page, 'clic', PERSONA);
+
+	// una relazione con due immagini (#376): le immagini si guardano in Reasonance, il Word si apre col suo programma
+	await relazioneConImmagini(page, 'clic', PERSONA);
+
+	// le Impostazioni dicono che la sua AI è collegata
+	await premi(page.getByRole('banner').getByRole('button', { name: 'Impostazioni' }), 'clic');
+	const impostazioni = page.getByRole('dialog', { name: 'Impostazioni' });
+	await expect(impostazioni).toBeVisible();
+	await premi(
+		impostazioni
+			.getByRole('navigation', { name: 'Sezioni' })
+			.getByRole('button', { name: 'La tua AI' }),
+		'clic'
+	);
+	await expect(impostazioni.locator('.ai-riga').filter({ hasText: 'Claude Code' })).toContainText(
+		'pronta'
+	);
+	await foto(page, PERSONA, '07-impostazioni');
+
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// D23: un errore si dice con una frase semplice; il dettaglio sta nel registro, facile da raggiungere, per segnalarlo.
+// La persona non aziendale incontra un errore, apre «Vedi i dettagli», copia il registro da incollare in una
+// segnalazione (senza chiavi né token).
+test('un errore: la frase semplice, «Vedi i dettagli», il registro da copiare per segnalarlo', async ({
+	page,
+	context
+}) => {
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		avvioRotto:
+			'spawn /usr/bin/claude: EACCES (permesso negato) · Authorization: Bearer abcdefghijklmnop123'
+	});
+	await page.goto('/');
+	await campo(page).fill('Fammi una pagina');
+	await page.getByRole('button', { name: 'Invia', exact: true }).click();
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	await expect(cartella.getByRole('textbox', { name: 'Nome della cartella' })).toBeFocused();
+	await page.keyboard.press('Enter');
+	const scheda = page.locator('.errore-scheda').last();
+	await expect(scheda).toContainText('Claude si è fermato');
+	await expect(scheda).not.toContainText('EACCES');
+	await scheda.getByRole('button', { name: 'Vedi i dettagli' }).click();
+	const imp = page.getByRole('dialog', { name: 'Impostazioni' });
+	const reg = imp.getByRole('region', { name: 'Registro' });
+	await expect(reg).toBeVisible();
+	await expect(reg.getByText('Chiavi e token non ci sono', { exact: false })).toBeVisible();
+	await expect(reg.locator('.registro__riga[data-indicata] .registro__vero')).toContainText(
+		'EACCES'
+	);
+	await foto(page, 'non-aziendale', '20-registro');
+	await reg.getByRole('button', { name: 'Copia il registro' }).click();
+	await expect(reg.getByRole('button', { name: 'Copiato' })).toBeVisible();
+	const copiato = await page.evaluate(() => navigator.clipboard.readText());
+	expect(copiato).toMatch(/^Registro di Reasonance /);
+	expect(copiato).toContain('[Claude Code · errore]');
+	expect(copiato).toContain('EACCES (permesso negato)');
+	expect(copiato).not.toContain('abcdefghijklmnop123');
+});
+
+// #390: il disco non scrive (pieno). L'avviso fermo c'è e RESTA: scrivere nel campo (le bozze si salvano in un file a parte)
+// non lo toglie, e non torna a pezzi. Quando il disco è di nuovo buono l'app riprova da sola e l'avviso se ne va, senza che
+// la persona faccia niente, con le chat davvero sul disco.
+test('il disco non scrive: l’avviso resta anche se le bozze si salvano, e se ne va da solo quando il disco torna', async ({
+	page
+}) => {
+	test.setTimeout(90_000);
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		archivioRotto: 'Error: database or disk is full (SQLITE_FULL)'
+	});
+	await page.goto('/');
+	const avviso = page.locator('.avviso[data-fermo][data-errore]');
+	await expect(avviso).toBeVisible({ timeout: 10_000 });
+	await expect(avviso).toContainText('Le chat non si salvano sul disco');
+	// l'app riprova già da sola (#390): l'avviso lo dice, così chi legge non va a cercare un comando che non c'è
+	await expect(avviso).toContainText(
+		"Finché l'app resta aperta le modifiche ci sono, ma chiudendola andrebbero perse. Riprovo da solo."
+	);
+
+	// scrive: la bozza va sul disco (un altro file), le chat no. L'avviso non sparisce, nemmeno dopo una pausa
+	await campo(page).fill('Una cosa che sto ancora scrivendo');
+	await expect
+		.poll(async () => (await chiamate(page, 'archivio_salva_bozze')).length, { timeout: 5000 })
+		.toBeGreaterThan(0);
+	await page.waitForTimeout(1500);
+	await expect(avviso).toBeVisible();
+	await foto(page, PERSONA, '50-disco-pieno-avviso');
+
+	// il disco torna: l'app riprova da sola (2 s, poi 4, poi 8…) e l'avviso se ne va
+	await page.evaluate(() => {
+		(window as unknown as Record<string, unknown>).__archivioRotto = false;
+	});
+	await expect(avviso).toHaveCount(0, { timeout: 25_000 });
+	const sulDisco = await page.evaluate(() => localStorage.getItem('finto.archivio') ?? '');
+	expect(sulDisco).toContain('Nuova chat');
+	expect(errori).toEqual([]);
+});
+
+// D25: il registro resta 7 giorni. Ieri qualcosa non è andato; oggi la persona riapre Reasonance per segnalarlo e lo
+// trova nel registro, sotto «Ieri». Ciò che succede oggi resta anche dopo aver richiuso e riaperto l'app; ciò che ha più
+// di 7 giorni non c'è più.
+test('il giorno dopo: il registro tiene ieri e i giorni prima, divisi per giorno, anche dopo un riavvio', async ({
+	page,
+	context
+}) => {
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		registroGiorni: [
+			{ giorniFa: 9, area: 'Reasonance', testo: 'Una riga di nove giorni fa.' },
+			{
+				giorniFa: 3,
+				ora: '09:12',
+				area: 'Claude Code',
+				testo: 'Claude Code avviato in Ciclofficina.'
+			},
+			{
+				giorniFa: 1,
+				ora: '20:58',
+				area: 'Anteprima',
+				livello: 'errore',
+				testo: 'L’anteprima non è partita.',
+				dettaglio: 'npx vite --port 5173\nError: Port 5173 is already in use'
+			}
+		]
+	});
+	await page.goto('/');
+	const apriRegistro = async () => {
+		await premi(page.getByRole('banner').getByRole('button', { name: 'Impostazioni' }), 'clic');
+		const imp = page.getByRole('dialog', { name: 'Impostazioni' });
+		await premi(
+			imp.getByRole('navigation', { name: 'Sezioni' }).getByRole('button', { name: 'Registro' }),
+			'clic'
+		);
+		const reg = imp.getByRole('region', { name: 'Registro' });
+		await expect(reg).toBeVisible();
+		return { imp, reg };
+	};
+	const primo = await apriRegistro();
+	const imp = primo.imp;
+	let reg = primo.reg;
+	await expect(
+		imp.getByText('Che cosa è successo negli ultimi 7 giorni', { exact: false })
+	).toBeVisible();
+	const date = reg.locator('.registro__data');
+	await expect(date).toHaveCount(3);
+	await expect(date.nth(0)).toHaveText(/^Oggi · /);
+	await expect(date.nth(1)).toHaveText(/^Ieri · /);
+	await expect(reg.getByRole('region', { name: /^Ieri · / })).toContainText(
+		'L’anteprima non è partita.'
+	);
+	await expect(reg).not.toContainText('nove giorni fa');
+	// l'errore di ieri si apre come quelli di oggi
+	await premi(reg.getByRole('button', { name: /L’anteprima non è partita/ }), 'clic');
+	await expect(reg.locator('.registro__riga[data-aperta] .registro__vero')).toContainText(
+		'Port 5173 is already in use'
+	);
+	await foto(page, PERSONA, '21-registro-ieri');
+	// «Solo gli errori» conta anche quello di ieri
+	await expect(reg.getByRole('radio', { name: /Solo gli errori/ })).toHaveText(
+		/Solo gli errori\s*1/
+	);
+	// il testo copiato ha anche i giorni prima, e la sua testata dice 7 giorni
+	await premi(reg.getByRole('button', { name: 'Copia il registro' }), 'clic');
+	const copiato = await page.evaluate(() => navigator.clipboard.readText());
+	expect(copiato).toMatch(/^Registro di Reasonance .*\nLe ultime \d+ voci degli ultimi 7 giorni/);
+	expect(copiato).toContain('[Anteprima · errore] L’anteprima non è partita.');
+	expect(copiato).not.toContain('nove giorni fa');
+
+	// richiude e riapre: la riga d'avvio di oggi è sul disco, e c'è anche quella nuova
+	await page.waitForFunction(() =>
+		(JSON.parse(localStorage.getItem('finto.registro') ?? '[]') as { testo: string }[]).some((r) =>
+			/^Reasonance.*è partita/.test(r.testo)
+		)
+	);
+	await page.reload();
+	({ reg } = await apriRegistro());
+	const oggi = reg.getByRole('region', { name: /^Oggi · / });
+	await expect(
+		oggi.locator('.registro__frase').filter({ hasText: /^Reasonance.*è partita/ })
+	).toHaveCount(2);
+	await expect(reg.getByRole('region', { name: /^Ieri · / })).toContainText(
+		'L’anteprima non è partita.'
+	);
+});
+
+// #355: lei non sta a guardare. Chiede la pagina, passa a un'altra finestra, e quando Claude ha finito il sistema glielo
+// dice con le sue parole (il nome del suo lavoro, non quelle dell'AI); un clic la riporta nella chat. Mentre guardava
+// Reasonance, invece, non è partito niente.
+test('si allontana mentre Claude lavora: la notifica dice che ha finito, il clic la riporta alla chat', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await computer(page, { cli: { claude: { installata: true, collegata: false } } });
+	await primoAvvioCollegaClaude(page, 'clic', PERSONA);
+	await primaPagina(page, 'clic', PERSONA);
+	// stava guardando: la schermata ha chiesto, il sistema non ha mostrato niente
+	await expect.poll(() => chiamate(page, 'notifica_sistema').then((c) => c.length)).toBe(1);
+	expect(await notificheDelSistema(page)).toEqual([]);
+
+	// passa a un'altra finestra e lascia lavorare
+	await finestraDietro(page);
+	await campo(page).fill('Metti il menu in una pagina a parte');
+	await campo(page).press('Enter');
+	await expect.poll(() => notificheDelSistema(page)).toHaveLength(1);
+	const [notifica] = await notificheDelSistema(page);
+	// le parole sono le sue: il nome del progetto e che cosa è successo, niente della risposta dell'AI
+	expect(`${notifica!.titolo}. ${notifica!.testo}`).toBe(
+		'Claude ha finito in Pagina per il mio ristorante. Fatto: 1 azione, 1 file cambiato.'
+	);
+	expect(notifica!.titolo + notifica!.testo).not.toMatch(/localhost|index\.html|pagina è pronta/);
+
+	// il clic: torna a Reasonance, nella chat, col campo pronto
+	await clicNotifica(page, notifica!.chat);
+	await expect(campo(page)).toBeFocused();
+	await expect(page.locator('#turni')).toContainText('Metti il menu in una pagina a parte');
+	await foto(page, PERSONA, '08-dopo-la-notifica');
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #356: l'AI le chiede una cosa. Lei non lo ha scelto e non vuole che Claude decida da solo: la domanda sta in chat, «Claude ti
+// chiede: …», e il sistema glielo dice se è altrove («… ti chiede una cosa», senza le parole di Claude). Torna, e risponde
+// scrivendo, come a una persona; Claude non è andato avanti da solo, e adesso prosegue con ciò che ha detto lei.
+test('Claude le chiede una cosa mentre è altrove: la notifica lo dice, risponde scrivendo, e Claude prosegue', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await computer(page, { cli: { claude: { installata: true, collegata: false } } });
+	await primoAvvioCollegaClaude(page, 'clic', PERSONA);
+	await primaPagina(page, 'clic', PERSONA);
+
+	await finestraDietro(page);
+	await campo(page).fill('Aggiungi il modulo anche in inglese');
+	await campo(page).press('Enter');
+	await expect.poll(() => notificheDelSistema(page)).toHaveLength(1);
+	const [notifica] = await notificheDelSistema(page);
+	expect(notifica!.titolo).toMatch(/^Claude ti chiede una cosa in /);
+	expect(notifica!.testo).toBe('Rispondi dalla chat: Claude aspetta.');
+	expect(notifica!.titolo + notifica!.testo).not.toMatch(/modulo|stessa pagina/);
+
+	// torna con il clic: la domanda in chat, il campo pronto per rispondere
+	await clicNotifica(page, notifica!.chat);
+	const carta = page.locator('#turni .turno__chiede');
+	await expect(carta).toContainText('Claude ti chiede: Il modulo in inglese lo metto');
+	await expect(carta).toContainText('Rispondi qui sotto: Claude aspetta.');
+	await expect(campo(page)).toBeFocused();
+	await expect(campo(page)).toHaveAttribute('placeholder', 'Rispondi a Claude');
+	await expect(page.locator('.segno[data-aspetta]')).toHaveCount(1);
+	await foto(page, PERSONA, '09-claude-le-chiede-una-cosa');
+
+	// scrive la risposta: arriva come lei l'ha scritta, e Claude va avanti da lì
+	await campo(page).fill('Nella stessa pagina, sotto quello in italiano');
+	await campo(page).press('Enter');
+	await expect(page.locator('#turni')).toContainText(
+		'Ricevuto: «Nella stessa pagina, sotto quello in italiano».'
+	);
+	// risposta la domanda, la carta resta (decisione dell'08/12/2026, giudizio b8) senza la riga che aspetta, e l'esito dice «Ti ha chiesto»
+	await expect(carta).toHaveCount(1);
+	await expect(carta).toContainText('Claude ti chiede: Il modulo in inglese lo metto');
+	await expect(carta).not.toContainText('aspetta');
+	await expect(
+		page.locator('#turni .turno__esito').filter({ hasText: 'Ti ha chiesto' })
+	).toHaveCount(1);
+	await expect(page.locator('.segno[data-aspetta]')).toHaveCount(0);
+	await foto(page, PERSONA, '10-dopo-la-risposta');
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #388: l'AI prepara un curriculum in Word, un foglio dei mesi e un PDF; la persona li vuole guardare senza uscire da
+// Reasonance. Li trova in «La cartella», li guarda, e per lavorarci li apre con il programma del computer.
+test('i documenti che l’AI prepara si guardano senza uscire: Word, foglio e PDF nel risultato', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		documenti: {
+			'curriculum.docx': { byte: Buffer.from(await curriculum()).toString('base64') },
+			'totali-per-mese.xlsx': {
+				tabelle: {
+					fogli: [
+						{
+							nome: 'Mesi',
+							righe: [
+								['mese', 'casa', 'spesa'],
+								['gennaio', '720', '402'],
+								['febbraio', '720', '388']
+							],
+							righeTotali: 3,
+							colonneTotali: 3
+						}
+					],
+					fogliTotali: 1,
+					formuleSenzaRisultato: 0
+				}
+			},
+			'curriculum-2019.pdf': { byte: Buffer.from(pdf({ pagine: 2 })).toString('base64') }
+		}
+	});
+	await page.goto('/');
+	await chiediIDocumenti(page, 'clic');
+	const palco = page.locator('#palco');
+	await palco.getByRole('tab', { name: 'La cartella' }).click();
+	await foto(page, PERSONA, '11-documenti-cartella');
+
+	// il Word: il testo della persona, nella pagina bianca, e la frase che dice dove si lavora
+	await palco.getByRole('treeitem', { name: /curriculum\.docx/ }).click();
+	await expect(
+		palco.getByText(
+			'curriculum.docx si apre con il programma del computer, il programma di scrittura'
+		)
+	).toBeVisible();
+	await expect(
+		page
+			.frameLocator('iframe[title="Anteprima di curriculum.docx"]')
+			.getByText('Ciclofficina Rossi')
+	).toBeVisible();
+	await foto(page, PERSONA, '12-documenti-word');
+
+	// il foglio: la tabella
+	await palco.getByRole('treeitem', { name: /totali-per-mese\.xlsx/ }).click();
+	await expect(palco.getByRole('columnheader', { name: 'casa' })).toBeVisible();
+	await expect(palco.getByRole('cell', { name: 'febbraio' })).toBeVisible();
+	await foto(page, PERSONA, '13-documenti-foglio');
+
+	// il PDF: le pagine; e per lavorarci, il programma del computer
+	await palco.getByRole('treeitem', { name: /curriculum-2019\.pdf/ }).click();
+	await expect(palco.getByRole('group', { name: 'Pagina 1 di 2' })).toBeVisible();
+	await palco.getByRole('button', { name: 'Apri con il programma del computer' }).click();
+	await expect(
+		page.locator('.avviso').filter({ hasText: 'Apro curriculum-2019.pdf' })
+	).toBeVisible();
+	expect((await chiamate(page, 'files_apri_fuori')).at(-1)?.args).toMatchObject({
+		rel: 'curriculum-2019.pdf'
+	});
+	expect(
+		errori.filter((e) => !/document is sandboxed/.test(e)),
+		'errori della pagina'
+	).toEqual([]);
+});
+
+// #373 (D27): la persona che ha due account Claude (quello di casa e quello del lavoro) ne aggiunge uno dalle Impostazioni, senza
+// un terminale: «Aggiungi un account», la pagina d'accesso, il codice; poi sceglie con quale lavora la chat nuova e la frase della
+// testata lo dice. La richiesta parte con l'account scelto.
+test('più account della stessa AI: ne aggiunge uno senza un terminale e sceglie con quale lavora', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		account: {
+			claude: {
+				base: { email: 'marta@casa.it', piano: 'pro' },
+				dopoCollegamento: { email: 'lavoro@studio.it', piano: 'max' }
+			}
+		}
+	});
+	await page.goto('/');
+	await expect(campo(page)).toBeVisible();
+	// con un account solo la frase non nomina l'account
+	await expect(page.locator('.conversazione__dove')).not.toContainText('marta@casa.it');
+
+	const f = await aggiungiAccount(page, 'clic', PERSONA);
+	await expect(f).toContainText('lavoro@studio.it è collegato: lo trovi in «Chi lavora con te».');
+	await premi(f.getByRole('button', { name: 'Fatto' }), 'clic');
+	await expect(f).toBeHidden();
+	await page.keyboard.press('Escape'); // le Impostazioni
+	// ora ce ne sono due: la frase dice con quale si lavora, e il menu li distingue
+	await expect(page.locator('.conversazione__dove')).toContainText('Claude · marta@casa.it');
+	const menu = await menuChiLavora(page, 'clic');
+	await premi(menu.getByRole('button', { name: /pronta · lavoro@studio\.it/ }), 'clic');
+	await expect(page.locator('.conversazione__dove')).toContainText('Claude · lavoro@studio.it');
+	await foto(page, PERSONA, '30-account-scelto');
+
+	await primaPagina(page, 'clic', PERSONA);
+	const [partenza] = await chiamate(page, 'agent_start');
+	expect(partenza!.args).toMatchObject({ cli: 'claude' });
+	expect(String(partenza!.args?.['profile'])).toMatch(/^p-[0-9a-f]{8}$/);
+	// la chat resta con quell'account: la frase lo dice ancora, e l'altro account «apre una chat nuova»
+	await expect(page.locator('.conversazione__dove')).toContainText('Claude · lavoro@studio.it');
+	const dopo = await menuChiLavora(page, 'clic');
+	await expect(dopo.getByRole('button', { name: /pronta · marta@casa\.it/ })).toContainText(
+		'apre una chat nuova'
+	);
+	expect(errori, 'errori della pagina').toEqual([]);
+});

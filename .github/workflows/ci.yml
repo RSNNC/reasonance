@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend (lint · check · test · a11y · build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright browsers (Chromium, WebKit)
+        # I component test girano in Vitest Browser Mode (Chromium reale) + gli e2e in Playwright.
+        # WebKit: l'iPhone e il fotogramma del palco si provano nel motore di Safari (telefono-iphone.spec.ts, le sue
+        # personas, fotogramma.spec.ts). Senza, quelle prove cadono con «Executable doesn't exist» (CI dell'08/11/2026).
+        run: pnpm exec playwright install --with-deps chromium webkit
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Type-check
+        run: pnpm check
+
+      - name: Unit / component tests (Vitest Browser Mode)
+        run: pnpm test
+
+      - name: Accessibility audit (axe, WCAG 2.2 — hard gate)
+        run: pnpm test:a11y
+
+      - name: End-to-end (Playwright, user simulation)
+        run: pnpm test:e2e
+
+      - name: Build
+        run: pnpm build
+
+  rust:
+    name: Rust / Tauri (compile · test · clippy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Tauri system dependencies (Linux)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            libspeechd-dev libclang-dev clang libasound2-dev cmake \
+            build-essential \
+            patchelf \
+            curl wget file
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      # rust-cache, prima di salvare, cancella i FILE delle cartelle di `target/` che non sono profili
+      # cargo: `target/sherpa-onnx-prebuilt/` torna dalla cache VUOTA. Il build script di
+      # sherpa-onnx-sys non riparte (risulta già eseguito) e, se ripartisse, vedrebbe la cartella
+      # `lib/` e la darebbe per buona → «could not find native static library sherpa-onnx-c-api».
+      # Si cancellano la cartella e l'esito del build script: riscarica le librerie (#305).
+      - name: sherpa-onnx — librerie native da riscaricare
+        working-directory: apps/desktop/src-tauri
+        shell: bash
+        run: rm -rf target/sherpa-onnx-prebuilt target/*/build/sherpa-onnx-sys-* target/*/.fingerprint/sherpa-onnx-sys-* target/*/*/build/sherpa-onnx-sys-* target/*/*/.fingerprint/sherpa-onnx-sys-*
+
+      # `tauri::generate_context!` legge `frontendDist` (../build) a compile-time: basta uno
+      # stub perché la macro trovi la cartella (la dist vera non serve per `cargo test` in debug).
+      - name: Stub frontend dist (per generate_context!)
+        run: |
+          mkdir -p apps/desktop/build
+          echo '<!doctype html><meta charset="utf-8"><title>stub</title>' > apps/desktop/build/index.html
+
+      # Compila la lib + i test ed esegue gli unit test Rust (claude.rs / agent.rs).
+      - name: Test (compila + unit test)
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --workspace
+
+      # Lint Rust (informativo: non blocca su warning).
+      - name: Clippy
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --workspace --all-targets
+
+  # NOTA: il BUNDLE nativo completo (`tauri build`, .deb/.dmg/.msi) verrà aggiunto più avanti
+  # con tauri-apps/tauri-action su una matrice OS. Qui verifichiamo solo che il Rust compili e
+  # che gli unit test passino. Il `cargo fmt --check` è omesso (il codice usa i tab del repo,
+  # mentre rustfmt di default usa gli spazi: andrà configurato un rustfmt.toml con hard_tabs).

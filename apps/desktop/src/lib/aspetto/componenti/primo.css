@@ -1,0 +1,557 @@
+/* Primo avvio, Collega, Impostazioni intere — .primo, .ai-riga, .collega, .passo-c, .imp-* (luoghi 1, 2, 15, 16)
+   Pezzi: .ai-elenco, .ai-riga, .collega, .passo-c, .imp-pannello, .imp-gruppo, .fornitori, .passi-misura, .pacchetto,
+   .avanzamento, .avviso__comandi, .avviso[data-fermo]. Giro 5 del percorso.
+
+   Primo avvio. Regola: prima che ci sia una linea. La stessa finestra (la barra in alto), una colonna stretta al centro:
+   che cos'è Reasonance in una frase, poi le AI del computer una per riga, ognuna con il suo punto, il suo stato in
+   parole e il suo comando («Usa Claude», «Collega», «Come si aggiorna», «Come si installa»). In fondo alla finestra, dove
+   nel lavoro corre la linea, un filetto dice che cosa nascerà lì. Le tre cose che il progetto vuole dette (l'AI è tua,
+   lavora senza chiedere, i dati restano qui) sono una frase sola, sotto, senza muro di avvertenze (S16).
+   Fonte: le opzioni d'ingresso una per riga, della stessa larghezza, in una colonna stretta al centro della pagina
+   vuota (R11 Tailscale, il primo accesso: «Sign in with Google / Microsoft / GitHub / Apple / passkey»); il punto con lo
+   stato è il segno della linea nella sua forma piccola (questa direzione). Movimento: la ricerca delle AI si vede (H2):
+   ogni riga dice «La cerco…» con il punto che respira finché la sua AI non risponde, le risposte arrivano in tempi
+   diversi perché la ricerca è in parallelo; quando tutte hanno risposto le righe si mettono in ordine di stato (pronte,
+   da collegare, da aggiornare, mancanti: P1), ognuna scivolando al suo posto (500 ms, curva d'entrata). Movimento
+   ridotto: niente respiro né scivolamento, l'ordine cambia di colpo.
+
+   Collega. Regola: una finestra stretta sopra ciò che c'era (il benvenuto, le impostazioni, la chat), una cosa alla
+   volta: i passi della ricetta sono punti su un asse verticale, come i punti della linea del lavoro; il passo di adesso
+   ha l'anello dell'accento (respira mentre si aspetta), quelli fatti sono pieni, quelli dopo un filetto; «Collegata» si
+   posa nel verde dell'esito, come «Fatto». Un errore è detto sul suo passo, nel rosso degli errori, con il recupero lì
+   accanto («Copia il link», «Riprova», «Un altro modo»).
+   Fonte: la finestra di collegamento stretta e centrata, un passo per schermata, con la chiusura in alto a destra e
+   l'errore detto sotto il campo («Incorrect code. Please enter again», R10 Plaid Layer, foto 029-035); le righe che
+   si spuntano una alla volta mentre si aspetta (R10, foto 036): qui sono i punti dell'asse, non spunte.
+
+   Impostazioni. Regola: cinque sezioni a sinistra (in fila in alto al telefono), a destra le righe: il nome, sotto in
+   grigio che cosa fa, a destra il comando. Le righe si raggruppano sotto un'etichetta piccola. Altezza fissa, così
+   cambiando sezione la finestra non salta. Fonte: righe nome + nota grigia + interruttore a destra, in gruppi con
+   un'etichetta piccola, l'interruttore acceso nell'accento (R19 Copilot Money, impostazioni dell'assistente, fonte
+   indiretta: fotogrammi/012-foglio-3; R01 LALAL.AI, «Settings» in una finestra con i gruppi e la nota grigia sotto
+   l'opzione, foto 008). */
+
+/* ── Primo avvio ─────────────────────────────────────────────────────────── */
+:root[data-benvenuto] .app__corpo { display: none; }
+:root[data-benvenuto] .primo { display: grid; }
+:root[data-benvenuto] .salta { display: none; } /* nel benvenuto non c'è ancora una domanda a cui saltare */
+.primo {
+  display: none; min-height: 0; overflow-y: auto;
+  grid-template-rows: minmax(max-content, 1fr) auto; /* la colonna non scende mai sotto il suo contenuto: alla finestra bassa si scorre, e il filetto della linea resta sotto (misurato a 800×600: la lista copriva il filetto) */
+  padding: var(--s-8) var(--s-6) 0;
+}
+.primo__colonna { align-self: safe center; justify-self: center; width: min(100%, var(--primo-larghezza)); display: grid; gap: var(--s-2); padding-bottom: var(--s-8); }
+.primo__titolo { font-size: var(--testo-titolo); font-weight: var(--peso-forte); letter-spacing: var(--spaziatura-titolo); line-height: var(--interlinea-stretta); }
+.primo__frase { color: var(--c-testo-2); font-size: var(--testo-medio); text-wrap: pretty; margin-bottom: var(--s-6); }
+.primo__testa, .imp-gruppo { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.primo__gruppo, .imp-gruppo > p { color: var(--c-testo-3); font-size: var(--testo-piccolo); }
+.primo__testa .comando, .imp-gruppo .comando { margin-inline-end: calc(-1 * var(--s-2)); }
+.primo__nessuna { padding: var(--s-3) var(--s-4); border-radius: var(--r-carta); background: var(--c-superficie-alta); box-shadow: var(--ombra-carta); text-wrap: pretty; }
+.primo__chiave { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-3); color: var(--c-testo-3); font-size: var(--testo-piccolo); }
+.primo__patti, .imp-patti { margin-top: var(--s-6); padding-top: var(--s-4); border-top: var(--filetto) solid var(--c-linea); color: var(--c-testo-3); font-size: var(--testo-piccolo); text-wrap: pretty; }
+.primo__linea {
+  justify-self: stretch; padding: var(--s-3) 0 var(--s-5); border-top: var(--filetto) solid var(--c-linea-forte);
+  color: var(--c-testo-3); font-size: var(--testo-piccolo); text-align: center; text-wrap: balance;
+}
+
+/* ── Le AI, una per riga (primo avvio e Impostazioni · La tua AI) ─────────── */
+/* nel benvenuto le AI stanno su un foglio solo di carta bianca, una per riga divise da un filetto (provato: una carta per
+   riga, sei carte con la loro ombra, era più rumoroso e si leggeva come una fila di schede) */
+.ai-elenco { display: grid; border-radius: var(--r-carta); background: var(--c-superficie-alta); box-shadow: var(--ombra-carta); }
+.ai-riga {
+  position: relative; display: grid; grid-template-columns: var(--s-4) minmax(0, 1fr) auto; align-items: center; gap: var(--s-3);
+  min-height: var(--s-16); padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4);
+  background: var(--c-superficie-alta);
+}
+.ai-elenco > .ai-riga:first-child { border-radius: var(--r-carta) var(--r-carta) 0 0; }
+.ai-elenco > .ai-riga:last-child { border-radius: 0 0 var(--r-carta) var(--r-carta); }
+.ai-riga + .ai-riga { box-shadow: inset 0 var(--filetto) 0 var(--c-linea); }
+.ai-elenco--impostazioni { background: transparent; box-shadow: none; border-radius: 0; }
+.ai-elenco.ai-elenco--impostazioni > .ai-riga { border-radius: 0; }
+.ai-elenco--impostazioni .ai-riga { min-height: var(--s-12); padding-inline: var(--s-3) 0; background: transparent; border-radius: 0; box-shadow: inset 0 var(--filetto) 0 var(--c-linea); }
+.ai-riga__punto {
+  justify-self: center; width: var(--segno); height: var(--segno); border-radius: var(--r-tondo);
+  box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-linea-forte);
+  transition: background-color var(--t-medio) var(--curva-standard), box-shadow var(--t-medio) var(--curva-standard);
+}
+.ai-riga__nome { display: grid; min-width: 0; }
+.ai-riga__nome b { font-weight: var(--peso-medio); }
+.ai-riga__stato { color: var(--c-testo-3); font-size: var(--testo-piccolo); text-wrap: pretty; }
+.ai-riga__azione { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s-2); }
+.ai-riga__azione a.comando { text-decoration: none; }
+.ai-riga__dopo { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); color: var(--c-testo-2); font-size: var(--testo-piccolo); }
+/* P18 (#373): gli account della stessa AI, dentro la sua riga, a riga intera meno il punto. Le righe sono .imp-riga e il comando .imp-aggiungi: nessun pezzo nuovo, solo il posto */
+.ai-riga__conti { grid-column: 2 / -1; display: grid; padding-block-end: var(--s-2); }
+.ai-riga__conti > .imp-nota { padding-block-end: var(--s-1); }
+.ai-riga__conti > .imp-riga:first-of-type { margin-top: var(--s-1); }
+/* gli stati: in ricerca respira; pronta è piena nell'accento; da collegare l'anello dell'accento; vecchia e mancante restano un filetto */
+.ai-riga[data-stato="cerca"] .ai-riga__punto { animation: punto-cerca var(--t-respiro) var(--curva-respiro) infinite; }
+.ai-riga[data-stato="pronta"] .ai-riga__punto { background: var(--c-accento); box-shadow: 0 0 0 var(--s-1) var(--c-accento-velo); }
+.ai-riga[data-stato="accesso"] .ai-riga__punto { box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-accento); }
+.ai-riga[data-stato="manca"] .ai-riga__nome b { color: var(--c-testo-2); }
+.ai-riga[data-stato="manca"] .ai-riga__punto { box-shadow: inset 0 0 0 var(--filetto) var(--c-linea-forte); }
+@keyframes punto-cerca { 50% { box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-testo-3), 0 0 0 var(--s-1) var(--c-linea); } }
+
+/* ── Collega ─────────────────────────────────────────────────────────────── */
+.collega {
+  position: fixed; z-index: 48; left: 50%; top: var(--collega-alto); transform: translateX(-50%);
+  width: min(var(--collega-larghezza), calc(var(--larghezza-finestra) - var(--s-8)));
+  max-height: calc(var(--altezza-finestra) - var(--collega-alto) - var(--s-4)); overflow-y: auto;
+  display: grid; gap: var(--s-1); padding: var(--s-4) var(--s-4) var(--s-6) var(--s-6);
+  background: var(--c-superficie-sopra); border-radius: var(--r-finestra); box-shadow: var(--ombra-sopra);
+}
+.collega:focus { outline: 0; }
+.collega__testa { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.collega__titolo { font-size: var(--testo-grande); font-weight: var(--peso-forte); letter-spacing: var(--spaziatura-titolo); line-height: var(--interlinea-stretta); }
+.collega__metodo { color: var(--c-testo-3); font-size: var(--testo-piccolo); margin-bottom: var(--s-4); padding-inline-end: var(--s-4); }
+.collega__passi { display: grid; padding-inline-end: var(--s-2); }
+.passo-c { position: relative; display: grid; grid-template-columns: var(--s-4) minmax(0, 1fr); gap: var(--s-3); padding-bottom: var(--s-4); }
+/* l'asse: un filetto fra un punto e l'altro, come l'asse della linea */
+.passo-c:not(:last-child)::before {
+  content: ""; position: absolute; left: calc(var(--s-2) - var(--filetto) / 2); top: calc(var(--s-1) + var(--segno) + var(--s-1)); bottom: var(--s-1);
+  width: var(--filetto); background: var(--c-linea-forte);
+}
+.passo-c__punto {
+  justify-self: center; margin-top: var(--s-1); width: var(--segno); height: var(--segno); border-radius: var(--r-tondo);
+  background: var(--c-superficie-sopra); box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-linea-forte);
+  transition: background-color var(--t-medio) var(--curva-standard), box-shadow var(--t-medio) var(--curva-standard);
+}
+.passo-c__nome { font-weight: var(--peso-medio); color: var(--c-testo-3); transition: color var(--t-medio) var(--curva-standard); }
+.passo-c__dentro { display: grid; gap: var(--s-2); margin-top: var(--s-2); color: var(--c-testo-2); font-size: var(--testo-piccolo); }
+.passo-c__dentro p { text-wrap: pretty; }
+.passo-c__dentro--moto { overflow: hidden; }
+.passo-c__comandi { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.passo-c__comando-file { font-family: var(--font-file); font-size: var(--testo-piccolo); padding: var(--s-2) var(--s-3); border-radius: var(--r-chip); background: var(--c-fondo); color: var(--c-testo); overflow-wrap: anywhere; }
+.passo-c[data-stato="fatto"] .passo-c__punto { background: var(--c-testo-3); box-shadow: none; }
+.passo-c[data-stato="fatto"] .passo-c__nome { color: var(--c-testo-2); font-weight: var(--peso-normale); }
+.passo-c[data-stato="ora"] .passo-c__punto { box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-accento), 0 0 0 var(--s-1) var(--c-accento-velo); }
+.passo-c[data-stato="ora"] .passo-c__nome { color: var(--c-testo); }
+.passo-c[data-stato="ora"][data-attesa] .passo-c__punto { animation: segno-respiro var(--t-respiro) var(--curva-respiro) infinite; }
+.passo-c[data-stato="errore"] .passo-c__punto { box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-errore); }
+.passo-c[data-stato="errore"] .passo-c__nome { color: var(--c-testo); }
+.passo-c[data-stato="collegata"] .passo-c__punto { background: var(--c-esito); box-shadow: 0 0 0 var(--s-1) var(--c-superficie-sopra); animation: segno-posa var(--t-lungo) var(--curva-arrivo); }
+.passo-c[data-stato="collegata"] .passo-c__nome { color: var(--c-esito); }
+.passo-c__errore { color: var(--c-errore); }
+.collega .conferma__campo { width: 100%; font-family: var(--font-file); font-size: var(--testo-piccolo); }
+/* P11 (D24): Collega uguale per tutte le CLI. «Come accedi» è il primo passo per tutte: aperto, i modi come scelte a riga intera (lo
+   stesso pezzo per ogni CLI che ne ha più d'uno: il nome del modo, sotto in grigio una nota che dipende solo dal tipo); fatto, il modo
+   scelto in grigio sotto il nome del passo, con «Un altro modo» se ce n'è più d'uno. Le scelte hanno la forma delle scelte del pacchetto
+   voce (filetto, velo dell'accento sulla scelta fatta) con il punto delle righe delle AI davanti: pieno quando è scelto. */
+.modi { display: grid; gap: var(--s-1); }
+.modo {
+  display: grid; grid-template-columns: var(--s-4) minmax(0, 1fr); align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3);
+  border: var(--filetto) solid var(--c-linea); border-radius: var(--r-comando); background: transparent; color: var(--c-testo); text-align: start; font-size: var(--testo-piccolo);
+  transition: border-color var(--t-rapido) var(--curva-standard), background-color var(--t-rapido) var(--curva-standard);
+}
+.modo__punto { justify-self: center; width: var(--segno); height: var(--segno); border-radius: var(--r-tondo); box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-linea-forte); transition: box-shadow var(--t-rapido) var(--curva-standard); }
+.modo__testo { display: grid; min-width: 0; }
+.modo__testo b { font-weight: var(--peso-medio); }
+.modo__testo span { color: var(--c-testo-3); text-wrap: pretty; }
+.modo[aria-checked="true"] { border-color: var(--c-accento); background: var(--c-accento-velo); }
+.modo[aria-checked="true"] .modo__punto { box-shadow: inset 0 0 0 calc(var(--segno) / 2) var(--c-accento); }
+.modo[aria-checked="true"] .modo__testo span { color: var(--c-testo-2); } /* sul velo blu il grigio secondo, come nel pacchetto voce (P8) */
+.modo:not([aria-checked="true"]):hover { border-color: var(--c-testo-3); }
+.passo-c__scelto { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); color: var(--c-testo-3); font-size: var(--testo-piccolo); }
+.passo-c__scelto .comando { min-height: var(--s-8); }
+.passo-c__etichetta { color: var(--c-testo-3); font-size: var(--testo-piccolo); }
+@media (forced-colors: active) { .modo { border-color: var(--fc-bordo); } .modo[aria-checked="true"] { forced-color-adjust: none; border-color: var(--fc-evidenza); } .modo__punto { border: var(--filetto-forte) solid var(--fc-bordo); } }
+.collega .conferma__campo[aria-invalid="true"] { border-color: var(--c-errore); }
+
+/* ── Impostazioni: i pannelli e i pezzi nuovi ─────────────────────────────── */
+.imp-pannello { display: grid; align-content: start; gap: var(--s-1); }
+.imp-pannello[hidden] { display: none; }
+.imp-gruppo { margin-top: var(--s-4); padding-bottom: var(--s-1); }
+.imp-riga__comandi { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); }
+/* v1.8.20: un comando di una riga delle Impostazioni va a capo quando non ci sta. «Rimetti quella predefinita» (compare dopo «Cambia…») non andava a capo: largo 344 px a testo 200%, allargava il pannello
+   «Progetti» di 18-88 px a 320-390 px, e la frase in testa, i comandi e la riga «Reasonance fra gli autori dei commit» uscivano a destra e si tagliavano (la v1.8.19 aveva chiuso il difetto solo a riposo).
+   Dove il comando ci sta niente cambia: la sua larghezza è quella del testo su una riga, e il testo va a capo soltanto se la riga non basta. Un comando discreto, che si legge come testo, ha le righe a sinistra. */
+.imp-riga__comandi > .comando { white-space: normal; max-inline-size: 100%; }
+.imp-riga__comandi > .comando--discreto { text-align: start; }
+.imp-riga__dopo { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--r-comando); background: var(--c-fondo); color: var(--c-testo-2); font-size: var(--testo-piccolo); }
+.imp-riga__dopo--errore { box-shadow: inset 0 0 0 var(--filetto) var(--c-errore); background: transparent; }
+.imp-riga__dopo--errore > span { color: var(--c-errore); }
+/* «Con una chiave» senza nessuna chiave (revisione estetica, d8): la frase al posto dell'elenco, nel grigio delle note, a una misura che si legge */
+.imp-vuoto { max-width: var(--misura-frase); padding-block: var(--s-1) var(--s-2); }
+.imp-aggiungi {
+  display: flex; align-items: center; gap: var(--s-2); min-height: var(--comando-tocco); padding: 0 var(--s-3); margin-top: var(--s-1);
+  border: var(--filetto) dashed var(--c-linea-forte); border-radius: var(--r-comando); background: transparent; color: var(--c-testo-2); font-size: var(--testo-piccolo); font-weight: var(--peso-medio);
+  transition: border-color var(--t-rapido) var(--curva-standard), color var(--t-rapido) var(--curva-standard);
+}
+.imp-aggiungi:hover { border-color: var(--c-testo-3); color: var(--c-testo); }
+.imp-indietro { justify-self: start; margin-inline-start: calc(-1 * var(--s-2)); }
+.imp-sottotitolo { margin: var(--s-2) 0 var(--s-3); font-size: var(--testo-medio); font-weight: var(--peso-forte); }
+.imp-etichetta { margin-top: var(--s-3); color: var(--c-testo-3); font-size: var(--testo-piccolo); }
+.imp-campo {
+  min-height: var(--comando-tocco); padding: 0 var(--s-3); border: var(--filetto) solid var(--c-linea-forte); border-radius: var(--r-comando);
+  background: var(--c-superficie-alta); color: var(--c-testo);
+}
+.imp-campo:focus { outline: 0; border-color: var(--c-accento); box-shadow: 0 0 0 var(--s-1) var(--c-accento-velo); }
+.imp-campo[aria-invalid="true"] { border-color: var(--c-errore); }
+.imp-nota { color: var(--c-testo-3); font-size: var(--testo-piccolo); text-wrap: pretty; }
+.imp-errore { color: var(--c-errore); font-size: var(--testo-piccolo); text-wrap: pretty; }
+.imp-comandi { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-3); }
+.imp-modelli { display: grid; gap: var(--s-1); margin-top: var(--s-2); }
+.imp-spunte { display: grid; }
+.imp-spunte label { display: flex; align-items: center; gap: var(--s-3); min-height: var(--comando-tocco); border-top: var(--filetto) solid var(--c-linea); font-size: var(--testo-piccolo); }
+.imp-spunte input { width: var(--icona); height: var(--icona); accent-color: var(--c-accento); }
+.comando--pericolo-testo { --comando-testo: var(--c-errore); }
+.comando--pericolo-testo:hover { --comando-testo: var(--c-errore); }
+
+/* i fornitori: una scelta fra dieci, a scacchiera */
+.fornitori { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--fornitore-min), 1fr)); gap: var(--s-1); }
+.fornitori > button {
+  min-height: var(--comando-altezza); padding: 0 var(--s-3); border: var(--filetto) solid var(--c-linea); border-radius: var(--r-comando);
+  background: transparent; color: var(--c-testo-2); text-align: start; font-size: var(--testo-piccolo);
+  transition: border-color var(--t-rapido) var(--curva-standard), background-color var(--t-rapido) var(--curva-standard);
+}
+.fornitori > button:hover { border-color: var(--c-testo-3); }
+.fornitori > button[aria-checked="true"] { border-color: var(--c-accento); background: var(--c-accento-velo); color: var(--c-testo); }
+
+/* la misura del testo: meno, il valore, più */
+.passi-misura { display: inline-flex; align-items: center; gap: var(--s-2); }
+.passi-misura output { min-width: var(--s-12); text-align: center; font-weight: var(--peso-medio); }
+
+/* il pacchetto voce: uno solo (v1.8.13), con una riga di stato che cambia: da scaricare, in corso, pronto, non riuscito */
+.imp-riga--pacchetto { align-items: start; }
+/* Revisione estetica, d2: il blocco sta sempre sotto il nome, allineato a sinistra con il testo, e ha la stessa larghezza in ogni stato (--pacchetto-larghezza,
+   più stretto se lo spazio non basta). Prima era largo quanto il suo contenuto e andava a destra: da fermo le schede erano a sinistra, appena partiva lo
+   scaricamento il blocco si allargava alla riga di stato e le schede saltavano a destra (da 552 a 694 px), e da pronto restavano sospese fra le due colonne.
+   v1.8.13: le due schede (le due qualità) non ci sono più, perché l'app ha un pacchetto solo; la larghezza resta, e ora serve alla riga che dice il limite
+   del computer (va a capo a una misura che si legge) e a ogni stato che a capo ci va (la frase dell'errore). */
+.imp-riga--pacchetto .imp-riga__nome { flex-basis: 100%; }
+.pacchetto { display: grid; gap: var(--s-2); justify-items: start; width: min(100%, var(--pacchetto-larghezza)); }
+.pacchetto__stato { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: var(--s-2); font-size: var(--testo-piccolo); color: var(--c-testo-2); }
+/* v1.8.15, ritoccata nella v1.8.16: la riga di scaricamento non cambia composizione mentre i numeri crescono (RG25). La v1.8.14 aveva messo `font-variant-numeric: tabular-nums` per questo, ma DM Sans non ha la funzione `tnum` (le cifre sono proporzionali: a 13 px «1» è larga 4,4 px e «0» 8,5,
+   in WebKit e in Chromium) e non cambiava niente: a 390 px il testo e la barra stanno in 350 px con 1-3 px di margine, e a ogni numero nuovo («1», «8», «196») il testo cambiava di qualche pixel. La riga cambiava composizione mentre si scaricava: in WebKit a 390 px la barra andava a capo e tornava, in Chromium a 375 px,
+   e in inglese in tutti e due i motori a 430, 768 e 1440 px («Annulla» saliva e scendeva); dove non cambiava composizione la barra si muoveva di lato di 16 px durante lo scaricamento. Il pezzo che cambia, «N di 587 MB» (quello che `Frase.dividi` dà dal numero in poi: ogni lingua tiene il suo ordine), ha una larghezza sola: lo tiene un fantasma
+   nella stessa cella, con le stesse parole e tanti «0» quante le cifre del totale («0» è la cifra più larga di DM Sans), invisibile e nascosto ai lettori di schermo (`aria-hidden`). Il pezzo non va a capo (`nowrap`: «587 MB» non si separa più a testo grande). Lo spazio che manca quando il numero ha meno cifre sta dopo «MB», prima della barra, e non in mezzo alla frase: nella v1.8.15 la scatola
+   era sul solo numero, lo spazio finiva fra «Scarico la voce:» e il numero e sembrava un errore (giudizio della v1.8.15). Il testo ha sempre la stessa larghezza, in ogni lingua e a ogni misura del testo, e il punto di capo dipende solo dalla larghezza della colonna, non da ciò che si sta scaricando (foto e misure: `porting/voce-barra-390/`). */
+.pacchetto__quanto { display: inline-grid; white-space: nowrap; }
+.pacchetto__quanto > * { grid-area: 1 / 1; }
+.pacchetto__quanto > [aria-hidden="true"] { visibility: hidden; }
+/* Il comando discreto che va a capo parte dal bordo della colonna (RG23, b9 della v1.8.11; qui dalla v1.8.13). «Annulla» accanto alla barra e «Elimina» dopo «Prova la voce», quando la riga è stretta
+   (390 px, testo grande), andavano a capo 9 px dentro il testo di stato (foto di v1.8.12: il testo di «Annulla» a 29 px, quello di stato a 20). Come in `.turno__esito`: il margine d'inizio del comando è
+   pari al riempimento e chi lo precede rende lo stesso spazio alla fine, così nella riga lo spazio non cambia. La barra non rende lo spazio con un margine in più: a 390 px il testo e la barra stanno in 344 px su
+   350 e un margine di 9 la farebbe andare a capo, con il blocco che si muove mentre i numeri crescono (provato, `misure/prova-fissa/copia-guasta-barra.txt`). È più corta del riempimento e rende lo spazio dentro di sé:
+   lo spazio fra la barra e il testo di «Annulla» resta quello di sempre, la barra è più corta di 9 px. */
+.pacchetto__stato .comando--discreto { margin-inline-start: calc(-1 * var(--discreto-riempimento)); }
+.pacchetto__stato > .comando:has(+ .comando--discreto) { margin-inline-end: var(--discreto-riempimento); }
+/* La barra è l'unico pezzo della riga che si accorcia (v1.8.15): parte da `--avanzamento-minima` e cresce fino a `--avanzamento-larghezza` (sempre meno del riempimento, come sopra) se c'è posto. Il punto di capo lo decide la misura minima, non quella piena: con 10 rem la riga andava a capo a 390 px
+   per tre pixel di testo. Con il testo che non cambia più larghezza (`.pacchetto__quanto`) e la barra che si adatta, a 390 px la barra sta accanto al testo e «Annulla» a capo, a 320 px il testo sta solo e la barra con «Annulla» sotto: gli stessi di sempre, e non cambiano mentre si scarica. */
+.pacchetto__stato > .avanzamento:has(+ .comando--discreto) { flex: 1 1 calc(var(--avanzamento-minima) - var(--discreto-riempimento)); max-width: calc(var(--avanzamento-larghezza) - var(--discreto-riempimento)); margin-inline-end: var(--discreto-riempimento); }
+/* una frase su una riga sua nella riga di stato, in due posti (stessa regola, stesso aspetto: una nota quieta, il testo secondo):
+   - lo scaricamento che non riesce (d12): la frase breve, poi «Riprova» (che parte dal bordo, allineato al testo) e «Vedi i dettagli»; il dettaglio tecnico sta nel Registro (D23);
+   - il computer al limite (v1.8.13): sotto «Scarica», una riga che dice che la dettatura può andare lenta e che per ascoltare c'è la voce di sistema. Non è un errore (si scarica
+     lo stesso): niente colore d'errore, niente icona, niente comando in più. */
+.pacchetto__frase { flex: 1 0 100%; text-wrap: pretty; }
+.avanzamento { width: var(--avanzamento-larghezza); height: var(--s-1); border-radius: var(--r-chip); background: var(--c-linea); overflow: hidden; }
+.avanzamento > span { display: block; height: 100%; width: var(--fatto, 0%); background: var(--c-accento); transition: width var(--t-medio) var(--curva-standard); }
+
+/* la scheda d'errore nella colonna stretta (800×600): i comandi vanno a capo invece di uscire dalla colonna */
+.errore-scheda { min-width: 0; }
+.errore-scheda .comando { white-space: normal; text-align: start; }
+
+/* gli avvisi con due comandi (l'aggiornamento pronto, F18) */
+@media (max-width: 64rem) and (not ((max-width: 48rem) or ((max-height: 28rem) and (pointer: coarse)))) { /* alla finestra piccola l'avviso scende sotto la testata del risultato, per non coprirne i comandi (debole del giro 5) */
+  :where(:root:not([data-stretta])) .avviso { top: calc(var(--barra-titolo) + var(--s-16)); }
+}
+:where(:root[data-media]:not([data-stretta])) .avviso { top: calc(var(--barra-titolo) + var(--s-16)); } /* P12: lo stesso con la misura vera ([data-media]:not([data-stretta])) */
+.avviso__comandi { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.avviso__comandi:not(:has(> :not([hidden]))) { display: none; }
+.avviso .comando--primario { --comando-testo: var(--c-accento-testo); margin-inline-start: 0; }
+.avviso[data-fermo] { box-shadow: var(--ombra-sopra), inset var(--filetto-forte) 0 0 var(--c-accento); }
+.avviso[data-fermo][role="alert"][data-errore] { box-shadow: var(--ombra-sopra), inset var(--filetto-forte) 0 0 var(--c-errore); }
+
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  .primo { padding: var(--s-6) var(--s-5) 0; }
+  .primo__colonna { align-self: start; }
+  .primo__titolo { font-size: var(--testo-grande); }
+  .primo__frase { font-size: var(--testo-base); margin-bottom: var(--s-4); }
+  .ai-riga { grid-template-columns: var(--s-4) minmax(0, 1fr); padding-inline-end: var(--s-3); }
+  .ai-riga__azione { grid-column: 2; justify-content: flex-start; }
+  .ai-elenco--impostazioni .ai-riga { padding-bottom: var(--s-3); }
+  .collega { inset: auto 0 0 0; left: 0; top: auto; transform: none; width: auto; max-height: var(--menu-telefono-altezza); border-radius: var(--r-finestra) var(--r-finestra) 0 0; padding-bottom: var(--s-8); }
+}
+:where(:root[data-stretta]) .primo { padding: var(--s-6) var(--s-5) 0; }
+:where(:root[data-stretta]) .primo__colonna { align-self: start; }
+:where(:root[data-stretta]) .primo__titolo { font-size: var(--testo-grande); }
+:where(:root[data-stretta]) .primo__frase { font-size: var(--testo-base); margin-bottom: var(--s-4); }
+:where(:root[data-stretta]) .ai-riga { grid-template-columns: var(--s-4) minmax(0, 1fr); padding-inline-end: var(--s-3); }
+:where(:root[data-stretta]) .ai-riga__azione { grid-column: 2; justify-content: flex-start; }
+:where(:root[data-stretta]) .ai-elenco--impostazioni .ai-riga { padding-bottom: var(--s-3); }
+:where(:root[data-stretta]) .collega { inset: auto 0 0 0; left: 0; top: auto; transform: none; width: auto; max-height: var(--menu-telefono-altezza); border-radius: var(--r-finestra) var(--r-finestra) 0 0; padding-bottom: var(--s-8); }
+/* P12: le righe del solo telefono e della forma stretta ([data-stretta]) per il pacchetto voce sono nella regola di sempre (revisione estetica, d2) */
+
+/* ── La finestra staccata (luogo 18, D5; giro 6) ─────────────────────────────
+   Regola: «In una finestra» stacca la pagina dal risultato e la mette in una finestra sua (nell'app una finestra del
+   sistema; qui disegnata sopra il lavoro, con la sua barra, e si sposta trascinando la barra). Nella finestra si indicano
+   le parti come nel risultato: arrivano nel campo della chat da cui la pagina viene («La richiesta va nella chat di …»).
+   Al posto del risultato resta una frase con «Riportala qui». Movimento: la finestra si stacca dal posto del risultato
+   e va al suo (500 ms, curva d'entrata); riportandola fa la strada al contrario. Al telefono non c'è: il risultato è già
+   a tutto schermo. Fonte: la funzione del prodotto (D5, `PalcoAnteprima` in una finestra sua); la finestra disegnata
+   ha la barra della finestra di Reasonance (G3). */
+.anteprima__altrove {
+  display: grid; align-content: start; justify-items: start; gap: var(--s-2); padding: var(--s-8);
+  min-height: 0; border-radius: var(--r-finestra); box-shadow: inset 0 0 0 var(--filetto) var(--c-linea-forte); color: var(--c-testo-3);
+  /* in alto a sinistra: la finestra staccata si apre in basso a destra e non la copre */
+}
+.anteprima__altrove[hidden] { display: none; }
+.anteprima__altrove-titolo { color: var(--c-testo); font-size: var(--testo-medio); font-weight: var(--peso-medio); }
+.anteprima__altrove-frase { max-width: var(--misura-frase); text-wrap: pretty; }
+.anteprima__altrove .comando { margin-top: var(--s-2); }
+.staccata {
+  position: fixed; z-index: 44; left: var(--x, auto); top: var(--y, auto); right: var(--s-8); bottom: var(--s-8);
+  width: min(var(--staccata-larghezza), calc(var(--larghezza-finestra) - var(--s-16)));
+  height: min(var(--staccata-altezza), calc(var(--altezza-finestra) - var(--s-16)));
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr);
+  border-radius: var(--r-finestra); overflow: hidden; background: var(--c-superficie-sopra); box-shadow: var(--ombra-sopra);
+}
+.staccata[data-spostata] { right: auto; bottom: auto; }
+.staccata__barra { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); height: var(--barra-titolo); padding: 0 var(--s-1) 0 var(--s-4); cursor: grab; user-select: none; border-bottom: var(--filetto) solid var(--c-linea); }
+.staccata__barra:active { cursor: grabbing; }
+.staccata__titolo { font-size: var(--testo-piccolo); font-weight: var(--peso-medio); color: var(--c-testo-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.staccata__testa { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); padding: var(--s-2) var(--s-3) var(--s-2) var(--s-2); }
+.staccata__nota { color: var(--c-testo-3); font-size: var(--testo-piccolo); }
+.staccata__nota b { color: var(--c-testo-2); font-weight: var(--peso-medio); }
+.staccata__posto { display: grid; min-height: 0; padding: 0 var(--s-3) var(--s-3); }
+.staccata__posto > .anteprima__finestra { box-shadow: 0 0 0 var(--filetto) var(--c-linea); }
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) { [data-stacca] { display: none !important; } }
+:where(:root[data-stretta]) [data-stacca] { display: none !important; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+
+/* Colori forzati (giro 6): le finestre riprendono un bordo e i punti un contorno; i punti pieni restano pieni */
+@media (forced-colors: active) {
+  .collega, .impostazioni, .conferma, .menu, .staccata, .avviso, .scheda, .elenco, .ai-elenco { border: var(--filetto) solid var(--fc-bordo); }
+  .ai-riga__punto, .passo-c__punto { border: var(--filetto-forte) solid var(--fc-bordo); }
+  .ai-riga[data-stato="pronta"] .ai-riga__punto, .passo-c[data-stato="fatto"] .passo-c__punto, .passo-c[data-stato="collegata"] .passo-c__punto, .passo-c[data-stato="ora"] .passo-c__punto { forced-color-adjust: none; background: var(--fc-evidenza); }
+  .passo-c:not(:last-child)::before { forced-color-adjust: none; background: var(--fc-bordo); }
+}
+
+/* Testo grande al telefono (giro 6, ovunque): con la misura del testo dal 150% in su una colonna di 390 px vale meno
+   di 260 px di prima, e le parti alte (testa, linea con le figurine, campo) lasciavano alla conversazione zero righe.
+   Allora la finestra scorre tutta insieme, il campo resta attaccato in basso, la linea perde le figurine e tiene punti e
+   ore (come N5), la testa va a capo. Le misure delle media query non crescono con il testo: per questo la regola guarda
+   la scelta della persona, non la larghezza. P2: lo stesso quando il testo grande viene dal sistema o dal browser (il corpo della radice
+   è almeno 23 px: [data-testo-grande], messo da app.js), non solo dalla scelta nelle Impostazioni. */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) {
+    --fotogramma-a: 0rem; --asse-y: var(--s-3); --pista-altezza: calc(var(--s-12) + var(--s-2));
+  }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .app__corpo { overflow-y: auto; grid-template-rows: repeat(4, max-content); } /* max-content: ogni parte prende la sua altezza vera, e la finestra scorre */
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__turni,
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .casa__inizio { overflow: visible; }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__campo { position: sticky; bottom: 0; z-index: 2; pointer-events: none; }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__campo > * { pointer-events: auto; } /* P14c (K1): il margine del contenitore sopra il campo, attaccato in basso sopra la fine del turno, non prende il mouse: il campo si prende in tutta la sua parte visibile, e chi va dal turno alla sua carta non esce dal turno */
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__progetto { flex-wrap: wrap; }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto { text-align: start; }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .segno { top: calc(var(--asse-y) - var(--segno) / 2); width: var(--segno); height: var(--segno); border-radius: var(--r-tondo); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .segno__pagina,
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .linea__testa,
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .segno__etichetta > span,
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .segno__etichetta--adesso { display: none; }
+}
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) { --fotogramma-a: 0rem; --asse-y: var(--s-3); --pista-altezza: calc(var(--s-12) + var(--s-2)); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .app__corpo { overflow-y: auto; grid-template-rows: repeat(4, max-content); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__turni, :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .casa__inizio { overflow: visible; }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__campo { position: sticky; bottom: 0; z-index: 2; pointer-events: none; }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__campo > * { pointer-events: auto; } /* P14c (K1) */
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__progetto { flex-wrap: wrap; }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto { text-align: start; }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .segno { top: calc(var(--asse-y) - var(--segno) / 2); width: var(--segno); height: var(--segno); border-radius: var(--r-tondo); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .segno__pagina, :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .linea__testa, :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .segno__etichetta > span, :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .segno__etichetta--adesso { display: none; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+
+.segno__etichetta[data-senza-ora] { visibility: hidden; } /* giro 6: l'ora che non ci sta tace invece di sovrapporsi */
+/* P4-costruzione: la finestra staccata taglia ai bordi: i comandi della sua barra hanno l'anello dentro */
+.staccata__barra:focus-visible, .staccata__barra button:focus-visible { outline-offset: calc(-1 * var(--anello)); }
+
+/* M2-correzioni (la matrice, famiglie E e F): con il testo grande una colonna di 360 px vale meno di 12 caratteri.
+   - La testata: il nome del progetto sta in una riga sua e la freccia lo segue nel testo, invece di rubargli una colonna;
+     «La pagina» va sotto se non ci sta accanto (prima il nome si spezzava in due righe già al 125%).
+   - I turni: l'ora sta sopra la domanda e non in una colonna a sinistra (88 px a 200%), e il testo prende tutta la larghezza.
+   Nessun colore, carattere o curva cambia; a 100% e 125% non si vede altro che «La pagina» sotto il nome quando non ci sta. */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  .conversazione__progetto { flex-wrap: wrap; }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__testa { padding-inline: var(--s-4); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto { display: block; }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto > span { display: inline; }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto > .icona { display: inline-block; vertical-align: middle; margin-inline-start: var(--s-1); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno { grid-template-columns: minmax(0, 1fr); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno > * { grid-column: 1; }
+  @media not (hover: none) {
+    :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno__azioni { position: absolute; top: 100%; inset-inline: auto 0; z-index: 3; flex-direction: row; background: var(--c-superficie-alta); border-radius: var(--r-comando); box-shadow: var(--ombra-carta); }
+    :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno__azioni::before { content: ""; position: absolute; inset-block: 0; inset-inline-end: 100%; inline-size: 100cqi; }
+    :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__turni { padding-block-end: max(var(--s-4), var(--comando-altezza)); }
+  } /* P13, P14, P14b: senza il margine delle ore i comandi stanno sotto il turno, a destra, su una piccola carta (turno.css) */
+}
+:where(:root[data-stretta]) .conversazione__progetto { flex-wrap: wrap; }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__testa { padding-inline: var(--s-4); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto { display: block; }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto > span { display: inline; }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto > .icona { display: inline-block; vertical-align: middle; margin-inline-start: var(--s-1); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno { grid-template-columns: minmax(0, 1fr); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno > * { grid-column: 1; }
+@media not (hover: none) {
+  :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno__azioni { position: absolute; top: 100%; inset-inline: auto 0; z-index: 3; flex-direction: row; background: var(--c-superficie-alta); border-radius: var(--r-comando); box-shadow: var(--ombra-carta); }
+  :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno__azioni::before { content: ""; position: absolute; inset-block: 0; inset-inline-end: 100%; inline-size: 100cqi; }
+  :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__turni { padding-block-end: max(var(--s-4), var(--comando-altezza)); }
+} /* P12: lo stesso con la misura vera ([data-stretta]); P14, P14b */
+
+/* M2-correzioni (la matrice, famiglia G): testo grande al telefono, il benvenuto, le AI, il foglio «Collega» e Impostazioni — le righe
+   non tengono i margini larghi del testo piccolo: il margine si stringe di un passo, le intestazioni di gruppo vanno a capo invece di
+   schiacciare l'etichetta, e le AI tengono il nome su una riga larga. Solo con il testo grande e al telefono. */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .primo { padding-inline: var(--s-4); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) :is(.primo__testa, .imp-gruppo) { flex-wrap: wrap; }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .ai-riga { padding-inline: var(--s-3); gap: var(--s-2); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .collega { padding-inline: var(--s-4); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .impostazioni__corpo { padding-inline: var(--s-4); }
+}
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .primo { padding-inline: var(--s-4); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) :is(.primo__testa, .imp-gruppo) { flex-wrap: wrap; }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .ai-riga { padding-inline: var(--s-3); gap: var(--s-2); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .collega { padding-inline: var(--s-4); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .impostazioni__corpo { padding-inline: var(--s-4); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+/* M2-correzioni (G): il foglio «Collega» e «I tuoi progetti» con il testo grande al telefono: il titolo prende la riga intera e il comando
+   che lo accompagna sale sulla sua; senza, il titolo restava in una colonna di 8-10 caratteri. */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .collega__testa { flex-wrap: wrap; }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .collega__testa > [data-chiudi-collega] { order: -1; margin-inline-start: auto; }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .collega__titolo { flex: 1 1 100%; }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .casa__progetti-testa { flex-wrap: wrap; }
+}
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .collega__testa { flex-wrap: wrap; }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .collega__testa > [data-chiudi-collega] { order: -1; margin-inline-start: auto; }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .collega__titolo { flex: 1 1 100%; }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .casa__progetti-testa { flex-wrap: wrap; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+
+/* M2-correzioni (la matrice, famiglia A): lo zoom della pagina al 200% porta una finestra di 360 px a 180 px (150%: 240; 125%: 288), sotto il
+   più stretto degli apparecchi (326). Ciò che costa poco: sotto i 19,9 rem l'ora sta sopra il turno e il nome del progetto tiene la sua riga
+   (come con il testo grande). Il resto (12 caratteri del titolo in 180 px) è un limite scritto in metodo.config.mjs. */
+@media (max-width: 19.9rem) {
+  .conversazione__testa { padding-inline: var(--s-3); }
+  .testata__progetto { display: block; }
+  .testata__progetto > span { display: inline; }
+  .testata__progetto > .icona { display: inline-block; vertical-align: middle; margin-inline-start: var(--s-1); }
+  .turno { grid-template-columns: minmax(0, 1fr); }
+  .turno > * { grid-column: 1; }
+  @media not (hover: none) {
+    .turno__azioni { position: absolute; top: 100%; inset-inline: auto 0; z-index: 3; flex-direction: row; background: var(--c-superficie-alta); border-radius: var(--r-comando); box-shadow: var(--ombra-carta); }
+    .turno__azioni::before { content: ""; position: absolute; inset-block: 0; inset-inline-end: 100%; inline-size: 100cqi; }
+    .conversazione__turni { padding-block-end: max(var(--s-4), var(--comando-altezza)); }
+  } /* P14, P14b */
+}
+/* M2-correzioni (I): il campo attaccato in fondo non copre ciò che lo scorrimento porta in vista (app.js misura il suo ingombro) */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .app__corpo { scroll-padding-block-end: var(--ingombro-campo, 0rem); }
+}
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .app__corpo { scroll-padding-block-end: var(--ingombro-campo, 0rem); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+/* Revisione estetica, a G2-6: quel margine di scorrimento vale anche per il campo stesso, che sta proprio lì: dargli il fuoco (Ctrl N, un esempio, Tab) lo
+   faceva scorrere come se fosse nascosto (la Casa saliva di 321 px a 1366×768 al 200%, e il saluto usciva dallo schermo anche se il campo era già in vista; la
+   luce del cursore nel campo, che sta nella fascia riservata, contava per il browser come fuori vista). Finché il fuoco è nel campo la fascia non c'è: il campo è
+   già in vista, e il fuoco non sposta niente. Appena il fuoco va altrove (una risposta, un comando della conversazione) la fascia torna e quello che lo scorrimento
+   porta in vista non finisce sotto il campo. */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .app__corpo:has(.conversazione__campo:focus-within) { scroll-padding-block-end: 0rem; }
+}
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .app__corpo:has(.conversazione__campo:focus-within) { scroll-padding-block-end: 0rem; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+
+/* M2-correzioni (matrice, famiglie F e G, seguito): le altre righe che tengono l'ora in una colonna a sinistra (la storia, la riga «Da qui risponde …»)
+   la mettono sopra con il testo grande al telefono; le voci dei menu mandano la nota sotto il nome; i margini del lettore e della storia si stringono. */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) :is(.storia__turno, .storia__evento, .evento-riga--modello) { grid-template-columns: minmax(0, 1fr); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .storia__testo { padding-inline: var(--s-4); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .lettore__corpo.lettore__corpo--carta { padding: var(--s-2); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .lettore__corpo { padding: var(--s-3); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .lettore__vuoto { padding: var(--s-2); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .fuori__pagina { padding: var(--s-3); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .spento { padding: var(--s-3); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .spento__scelta { padding-inline: var(--s-3); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .menu__voce { flex-wrap: wrap; }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .menu__nota { white-space: normal; }
+}
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) :is(.storia__turno, .storia__evento, .evento-riga--modello) { grid-template-columns: minmax(0, 1fr); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .storia__testo { padding-inline: var(--s-4); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .lettore__corpo.lettore__corpo--carta { padding: var(--s-2); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .lettore__corpo { padding: var(--s-3); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .lettore__vuoto { padding: var(--s-2); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .fuori__pagina { padding: var(--s-3); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .spento { padding: var(--s-3); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .spento__scelta { padding-inline: var(--s-3); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .menu__voce { flex-wrap: wrap; }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .menu__nota { white-space: normal; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+
+/* M2-correzioni (la matrice, famiglia A, seguito): sotto i 19,9 rem (lo zoom al 150-200% di una finestra di 360 px) valgono le stesse regole del testo grande al telefono:
+   i margini si stringono, le intestazioni di gruppo, i comandi e le voci dei menu vanno a capo o uno sotto l'altro. */
+@media (max-width: 19.9rem) {
+  .lettore__vuoto { padding: var(--s-2); }
+  .scheda__comandi .comando { white-space: normal; text-align: start; }
+  .anteprima__quando { white-space: normal; flex-wrap: wrap; }
+  .primo { padding-inline: var(--s-4); }
+  :is(.primo__testa, .imp-gruppo) { flex-wrap: wrap; }
+  .ai-riga { padding-inline: var(--s-3); gap: var(--s-2); }
+  .collega { padding-inline: var(--s-4); }
+  .impostazioni__corpo { padding-inline: var(--s-4); }
+  .collega__testa { flex-wrap: wrap; }
+  .collega__testa > [data-chiudi-collega] { order: -1; margin-inline-start: auto; }
+  .collega__titolo { flex: 1 1 100%; }
+  .casa__progetti-testa { flex-wrap: wrap; }
+  :is(.storia__turno, .storia__evento, .evento-riga--modello) { grid-template-columns: minmax(0, 1fr); }
+  .storia__testo { padding-inline: var(--s-4); }
+  .lettore__corpo.lettore__corpo--carta { padding: var(--s-2); }
+  .lettore__corpo { padding: var(--s-3); }
+  .fuori__pagina { padding: var(--s-3); }
+  .spento { padding: var(--s-3); }
+  .spento__scelta { padding-inline: var(--s-3); }
+  .menu__voce { flex-wrap: wrap; }
+  .menu__nota { white-space: normal; }
+  .errore-scheda__comandi { display: grid; }
+  .errore-scheda .comando { justify-content: flex-start; }
+  .figura--documento { padding-inline: var(--s-6); }
+}
+
+/* P7 (difetti 1 e 7): nella forma bassa e con il testo grande la testata stringe il margine di un passo (M2); il saluto della casa lo
+   segue, invece di restare 4 px più dentro del titolo. Sotto i 19,9 rem (lo zoom al 200% di 360 px) la testata ha --s-3, e così la casa. */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .casa__inizio { padding-inline: var(--s-4); }
+}
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .casa__inizio { padding-inline: var(--s-4); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+@media (max-width: 19.9rem) {
+  .casa__inizio { padding-inline: var(--s-3); }
+}
+/* P7 (difetto 1, 326×326): nella forma bassa sopra il campo restavano 183 px e la scheda d'errore (196 px) o la domanda dell'agente
+   uscivano in alto di 8 px. Il campo stringe i suoi margini di un passo (143 → 127 px; i comandi restano di 44 px, al tocco) e le
+   schede del turno il loro: messaggio e comandi stanno insieme sopra il campo. Il foglio del punto non supera i fogli del telefono
+   e scorre dentro (scheda.css). */
+:root[data-bassa] .conversazione__campo { padding-block: var(--s-1) var(--s-2); }
+:root[data-bassa] .campo { padding-block: var(--s-2) var(--s-1); }
+:root[data-bassa] :is(.errore-scheda, .turno__chiede) { padding: var(--s-2) var(--s-3); }
+/* P7: la scheda entra salendo di --spostamento-entrata mentre viene portata in vista: la misura la prendeva ancora spostata e, finito
+   l'ingresso, ne restavano fuori in alto 8 px. Il margine di scorrimento è lo stesso spostamento: in cima resta quell'aria. */
+:is(.errore-scheda, .turno__chiede) { scroll-margin-block-start: var(--spostamento-entrata); }
+/* P8: l'avviso dentro la conversazione segue i turni: con il testo grande, nella forma bassa e sotto i 19,9 rem l'ora sta sopra */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .avviso-chat { grid-template-columns: minmax(0, 1fr); }
+}
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .avviso-chat { grid-template-columns: minmax(0, 1fr); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+@media (max-width: 19.9rem) { .avviso-chat { grid-template-columns: minmax(0, 1fr); } }
+/* P8: le miniature sotto la risposta seguono i turni a una colonna (testo grande, forma bassa, sotto i 19,9 rem): due per riga */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno__immagini { display: grid; grid-template-columns: repeat(2, minmax(0, calc(var(--miniatura-risposta) * 2))); } /* al massimo il doppio dell'altezza di sempre: al telefono girato due colonne piene facevano foto di 390 px */
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno__immagini .miniatura { width: 100%; height: auto; }
+}
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno__immagini { display: grid; grid-template-columns: repeat(2, minmax(0, calc(var(--miniatura-risposta) * 2))); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno__immagini .miniatura { width: 100%; height: auto; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+
+/* ── Colori forzati (revisione estetica, d10): il fornitore scelto ─────────────────────────────────────────────────────────────────
+   Regola: aveva il bordo e il velo dell'accento; col sistema che toglie i fondi e rende tutti i bordi dello stesso colore il fornitore scelto
+   era identico agli altri. La scelta si riempie del colore d'evidenza del sistema, con il suo testo (come la voce di un gruppo, menu.css).
+   (Fino alla v1.8.12 la regola valeva anche per la scheda scelta del pacchetto voce; con un pacchetto solo la scheda non c'è più.) */
+@media (forced-colors: active) {
+  .fornitori > button[aria-checked="true"] { forced-color-adjust: none; background: var(--fc-evidenza); border-color: var(--fc-evidenza); color: var(--fc-testo-evidenza); }
+}
+
+/* La barra dello scaricamento in colori forzati (v1.8.13, RG22: uno stato si dice anche con una forma che regge i colori forzati): il sistema toglie i fondi, la pista e il riempito sparivano e fra il
+   testo e «Annulla» restava un vuoto (foto di v1.8.12). Ora la pista ha un contorno del testo di sistema e il riempito il colore d'evidenza; più alta di 4 px, perché il contorno non le mangi il riempito. */
+@media (forced-colors: active) {
+  .avanzamento { height: var(--s-2); border: var(--filetto) solid var(--fc-bordo); }
+  .avanzamento > span { forced-color-adjust: none; background: var(--fc-evidenza); }
+}

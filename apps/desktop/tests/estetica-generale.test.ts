@@ -1,0 +1,166 @@
+import { afterEach, describe, expect, test } from 'vitest';
+import { baseLocale, overwriteGetLocale } from '../src/lib/paraglide/runtime.js';
+import { ora } from '../src/lib/chat/ore';
+import { oraDelLimite, spiegaErrore, classificaErrore } from '../src/lib/chat/lavoro';
+import { quando } from '../src/lib/shell/progetti';
+import { arriva, dimenticaLeScene, primaVolta, ritardoDi } from '../src/lib/aspetto/arrivo';
+import { passoVia } from '../src/lib/aspetto/transizioni';
+
+/**
+ * Le correzioni della revisione estetica del 07/12/2026 che si provano senza l'app intera: le date come le scrive il percorso
+ * (giudizio a P11), il limite d'uso con l'ora (b3), l'arrivo di ciò che nasce adesso (b1, a P1), l'uscita del passo (b15).
+ * Ognuna cade sulla copia di prima (`main` 41c93e4): lì le date erano «28 nov» e «sab», il limite non diceva l'abbonamento né
+ * l'ora, e non c'era nessun arrivo.
+ */
+afterEach(() => overwriteGetLocale(() => baseLocale));
+
+const giorno = (anno: number, mese: number, g: number, h = 12, min = 0) =>
+	new Date(anno, mese, g, h, min).getTime();
+
+describe('le date, per intero (a P11)', () => {
+	const adesso = giorno(2026, 11, 7, 15, 0); // lunedì 7 dicembre 2026, le 15:00
+	test('oggi: «oggi alle …»; nell’ultima ora: «ora»; ieri: «ieri»', () => {
+		expect(quando(giorno(2026, 11, 7, 11, 5), adesso)).toBe(
+			`oggi alle ${ora(giorno(2026, 11, 7, 11, 5))}`
+		);
+		expect(quando(giorno(2026, 11, 7, 14, 30), adesso)).toBe('ora');
+		expect(quando(giorno(2026, 11, 6, 20, 0), adesso)).toBe('ieri');
+	});
+	test('negli ultimi sei giorni il giorno della settimana per intero, poi il giorno e il mese per intero', () => {
+		const t3 = giorno(2026, 11, 4); // venerdì
+		expect(quando(t3, adesso)).toBe('venerdì');
+		expect(quando(t3, adesso)).not.toMatch(/^ven\.?$/);
+		const nov = quando(giorno(2026, 10, 22), adesso);
+		expect(nov).toBe('22 novembre');
+		expect(nov).not.toMatch(/nov\b/);
+	});
+});
+
+describe('il limite d’uso (b3)', () => {
+	// il limite finisce oggi alle 18:30; adesso sono le 15:00 dello stesso giorno (fuso del dispositivo: come l'app)
+	const finisce = giorno(2026, 11, 7, 18, 30);
+	const adesso = giorno(2026, 11, 7, 15, 0);
+	const riga = `Claude AI usage limit reached|${finisce / 1000}`;
+	test('l’ora si legge dalla riga della CLI, se c’è', () => {
+		expect(oraDelLimite(riga, adesso)).toBe(ora(finisce));
+		expect(oraDelLimite('Claude AI usage limit reached', adesso)).toBeNull();
+		expect(oraDelLimite('429 Too Many Requests', adesso)).toBeNull();
+	});
+	test('la frase dice l’abbonamento e, con l’ora, quando torna; senza l’ora non la inventa', () => {
+		expect(classificaErrore(riga)).toBe('limite');
+		const con = spiegaErrore(riga, 'Claude', undefined, adesso);
+		expect(con).toContain('Hai raggiunto il limite del tuo abbonamento con Claude.');
+		expect(con).toContain(`Torna disponibile alle ${ora(finisce)}.`);
+		expect(con).toContain('in una chat nuova');
+		const senza = spiegaErrore('429 Too Many Requests', 'Claude', undefined, adesso);
+		expect(senza).toContain('Hai raggiunto il limite del tuo abbonamento con Claude.');
+		expect(senza).not.toContain('Torna disponibile');
+		const conto = spiegaErrore(riga, 'Claude', 'lavoro@studio.it', adesso);
+		expect(conto).toContain('limite dell’account lavoro@studio.it'.replace('’', "'"));
+		expect(conto).toContain('Torna disponibile alle');
+	});
+	// secondo sguardo, b N3: «Torna disponibile alle 19:26» con un'ora già passata, o di un altro giorno, inganna
+	test('l’ora sola non si scrive se è già passata oggi, né se il limite finisce un altro giorno', () => {
+		const passata = `Claude AI usage limit reached|${giorno(2026, 11, 7, 9, 0) / 1000}`;
+		expect(oraDelLimite(passata, adesso)).toBeNull();
+		expect(spiegaErrore(passata, 'Claude', undefined, adesso)).not.toContain('Torna disponibile');
+		const domani = `Claude AI usage limit reached|${giorno(2026, 11, 8, 9, 0) / 1000}`;
+		const settimana = `Claude AI usage limit reached|${giorno(2026, 11, 12, 18, 30) / 1000}`;
+		for (const r of [domani, settimana]) {
+			expect(oraDelLimite(r, adesso)).toBeNull();
+			const frase = spiegaErrore(r, 'Claude', undefined, adesso);
+			expect(frase).toContain('Hai raggiunto il limite del tuo abbonamento con Claude.');
+			expect(frase).not.toContain('Torna disponibile');
+			expect(frase).toContain('in una chat nuova');
+		}
+		// la stessa regola con l'account
+		expect(spiegaErrore(domani, 'Claude', 'lavoro@studio.it', adesso)).not.toContain(
+			'Torna disponibile'
+		);
+		// un limite di ieri (una chat riletta il giorno dopo) non dà un'ora
+		expect(oraDelLimite(riga, giorno(2026, 11, 8, 9, 0))).toBeNull();
+	});
+});
+
+describe('l’arrivo (b1, a P1)', () => {
+	const token = (el: HTMLElement) => {
+		el.style.setProperty('--t-entrata', '500ms');
+		el.style.setProperty('--t-uscita', '300ms');
+		el.style.setProperty('--t-scatto', '60ms');
+		el.style.setProperty('--spostamento-entrata', '8px');
+		el.style.setProperty('--curva-entrata', 'cubic-bezier(0.22, 1, 0.36, 1)');
+	};
+	const nodo = () => {
+		document.documentElement.removeAttribute('data-movimento');
+		const el = document.createElement('div');
+		el.textContent = 'un turno';
+		document.body.append(el);
+		token(el);
+		return el;
+	};
+	test('ciò che nasce adesso sale e sfuma; ciò che c’era già no', () => {
+		const nuovo = nodo();
+		arriva(nuovo, true);
+		const a = nuovo.getAnimations();
+		expect(a).toHaveLength(1);
+		const t = a[0]!.effect!.getTiming();
+		expect(t.duration).toBe(500);
+		expect(t.fill).toBe('backwards');
+		const kf = (a[0]!.effect as KeyframeEffect).getKeyframes();
+		expect(kf[0]!.opacity).toBe('0');
+		expect(String(kf[0]!.transform)).toContain('translateY(8px)');
+		const vecchio = nodo();
+		arriva(vecchio, { quando: false });
+		expect(vecchio.getAnimations()).toHaveLength(0);
+	});
+	test('l’esito aspetta l’uscita del passo; a scatti si sfalsa', () => {
+		const el = nodo();
+		arriva(el, { dopo: 'uscita' });
+		expect(el.getAnimations()[0]!.effect!.getTiming().delay).toBe(300);
+		expect(ritardoDi(el, 3)).toBe(180);
+		expect(ritardoDi(el, undefined)).toBe(0);
+	});
+	test('una scena arriva una volta sola per apertura dell’app', () => {
+		dimenticaLeScene();
+		expect(primaVolta('benvenuto')).toBe(true);
+		expect(primaVolta('benvenuto')).toBe(false);
+		expect(primaVolta('casa')).toBe(true);
+		dimenticaLeScene();
+		expect(primaVolta('benvenuto')).toBe(true);
+	});
+});
+
+describe('l’uscita del passo (b15)', () => {
+	test('sfuma in --t-uscita al suo posto, senza cambiare altezza; un errore non aspetta', () => {
+		const el = document.createElement('div');
+		el.style.setProperty('--t-uscita', '300ms');
+		el.style.setProperty('--curva-sfuma-via', 'linear');
+		el.style.height = '60px';
+		document.body.append(el);
+		const t = passoVia(el);
+		expect(t.duration).toBe(300);
+		const meta = String(t.css!(0.5, 0.5));
+		expect(meta).toContain('opacity: 0.5');
+		// secondo sguardo, N2: il passo non si chiude in altezza (il turno saliva e poi ridiscendeva): ciò che nasce dopo
+		// prende il suo posto a passo finito
+		expect(meta).not.toContain('height');
+		expect(meta).not.toContain('margin');
+		expect(passoVia(el, { subito: true }).duration).toBe(0);
+	});
+	test('un pezzo che arriva ha `data-arriva` finché sale, e poi no (i comandi del turno restano fuori dal disegno)', async () => {
+		const el = document.createElement('div');
+		el.style.setProperty('--t-entrata', '60ms');
+		el.style.setProperty('--spostamento-entrata', '8px');
+		el.style.setProperty('--curva-entrata', 'linear');
+		document.body.append(el);
+		arriva(el, true);
+		expect(el.hasAttribute('data-arriva')).toBe(true);
+		await new Promise((r) => setTimeout(r, 250));
+		expect(el.hasAttribute('data-arriva')).toBe(false);
+		// senza arrivo (una chat riaperta) nessun segno
+		const fermo = document.createElement('div');
+		document.body.append(fermo);
+		arriva(fermo, false);
+		expect(fermo.hasAttribute('data-arriva')).toBe(false);
+	});
+});

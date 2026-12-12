@@ -1,0 +1,28 @@
+/* Segnale di lavoro — .segnale
+   Regola: mentre l'AI cambia la pagina, una cornice nell'accento segue nell'anteprima la parte che sta cambiando, con il
+   nome della parte in parole in una linguetta («il titolo», «la foto»), mai il nome del file. Si sposta da una parte all'altra (500 ms, curva d'entrata) e sparisce sfumando
+   quando il turno finisce (300 ms). Serve anche a «Indica un elemento»: la stessa cornice segue il puntatore e dice
+   che cosa si sta indicando (P4).
+   Fonte: peculiarità di R13 (Framer, demo dell'editor): i rettangoli blu sulla tela mentre l'agente lavora (confronto §2,
+   R13-O0163, foglio-B-cambi). Trasferita fra superfici di lavoro; il blu è l'accento di questa direzione. */
+
+.segnale {
+  position: absolute; z-index: 5; pointer-events: none;
+  top: var(--y, 0rem); left: var(--x, 0rem); width: var(--l, 0rem); height: var(--a, 0rem);
+  border: var(--filetto-forte) solid var(--c-accento); border-radius: var(--r-chip);
+  box-shadow: 0 0 0 var(--s-1) var(--c-accento-velo);
+  opacity: 0;
+  transition:
+    top var(--t-entrata) var(--curva-entrata), left var(--t-entrata) var(--curva-entrata),
+    width var(--t-entrata) var(--curva-entrata), height var(--t-entrata) var(--curva-entrata),
+    opacity var(--t-uscita) var(--curva-uscita);
+}
+.segnale[data-acceso] { opacity: 1; transition-property: top, left, width, height, opacity; }
+.segnale[data-indica] { transition-duration: var(--t-rapido); }
+.segnale__nome {
+  position: absolute; left: calc(-1 * var(--filetto-forte)); bottom: 100%;
+  padding: 0 var(--s-2); border-radius: var(--r-chip) var(--r-chip) 0 0;
+  background: var(--c-accento); color: var(--c-accento-testo);
+  font-size: var(--testo-minimo); font-weight: var(--peso-medio); line-height: var(--interlinea); white-space: nowrap;
+}
+.sito[data-indica] { cursor: crosshair; }

@@ -1,0 +1,233 @@
+/**
+ * Protocollo dell'anteprima click-to-edit (FR3.9a). Due canali postMessage:
+ *  - host → anteprima (`PREVIEW_CMD`): attiva/disattiva la selezione, pulisci.
+ *  - anteprima → host (`PREVIEW_EVT`): "pronta" + elementi (de)selezionati col loro contesto.
+ *
+ * In B1 il trasporto è `postMessage` su un `<iframe>` (controfigura, stessa-origine nell'harness).
+ * In B2 lo stesso contesto d'elemento viaggerà su una webview Tauri nativa via IPC: i tipi qui
+ * restano gli stessi, cambia solo il trasporto.
+ *
+ * ⚠️ Le stringhe `PREVIEW_CMD`/`PREVIEW_EVT` sono duplicate come letterali dentro `edit-bridge.ts`
+ * (lo script iniettato è auto-contenuto e non può importare): mantenerle allineate.
+ */
+
+export type PreviewMode = 'browse' | 'select';
+
+/** Contesto di un elemento selezionato nell'anteprima (basta all'LLM per identificarlo). */
+export interface ElementContext {
+	/** Selettore CSS best-effort (`#id` o percorso breve). */
+	selector: string;
+	/** Tag in minuscolo (es. `button`). */
+	tag: string;
+	/** Testo visibile, normalizzato e troncato. */
+	text: string;
+	/** Riquadro nell'anteprima (px arrotondati). */
+	rect: { x: number; y: number; width: number; height: number };
+	/** Attributi salienti presenti (id, class, role, aria-label, …). */
+	attributes: Record<string, string>;
+	/** Commento/annotazione dell'utente per questo elemento (stile Word/PDF); assente = non annotato. */
+	comment?: string;
+	/** Screenshot della regione dell'elemento (PNG base64, senza prefisso data-URL) — arriva nello slice-1b. */
+	screenshot?: string;
+	/** Perché la foto della regione non c'è (il motore non c'è, la cattura è fallita): lo dice l'app, la domanda parte lo stesso (#280). */
+	guaio?: string;
+}
+
+export const PREVIEW_CMD = 'reasonance-preview-cmd'; // host → anteprima
+export const PREVIEW_EVT = 'reasonance-preview-evt'; // anteprima → host
+
+/**
+ * Evento Tauri: **finestra staccata → finestra principale**, una parte indicata o tolta (luogo 18, D5).
+ *
+ * Le due finestre sono la stessa origine (sono entrambe pagine dell'app), quindi possono parlarsi
+ * sul bus di Tauri. Le parti indicate nella finestra staccata arrivano così nel campo della domanda
+ * della chat da cui la pagina viene, come quelle indicate nel risultato (#26 del collaudo).
+ */
+export const PREVIEW_PART_EVENT = 'reasonance://preview-part';
+
+/** Carico dell'evento: la parte e se è stata indicata (`true`) o tolta (`false`). */
+export interface PreviewPartPayload {
+	element: ElementContext;
+	selected: boolean;
+}
+
+/**
+ * Evento Tauri: **finestra principale → finestra staccata**, le parti che sono ancora nel campo, quelle mandate con la
+ * domanda (la cornice, D14 e D18) e se l'AI lavora: la finestra staccata toglie i segni delle parti tolte dal campo.
+ */
+export const PREVIEW_PARTS_SYNC_EVENT = 'reasonance://preview-parts';
+
+export interface PreviewPartsSyncPayload {
+	selettori: string[];
+	segnati: string[];
+}
+
+export interface SetModeCmd {
+	source: typeof PREVIEW_CMD;
+	type: 'preview:setMode';
+	mode: PreviewMode;
+}
+export interface ClearCmd {
+	source: typeof PREVIEW_CMD;
+	type: 'preview:clear';
+}
+
+/**
+ * Token risolti dell'app, spediti alla pagina in anteprima.
+ *
+ * La cornice sulla parte vive **dentro il sito dell'utente** (iframe di altra origine): i nostri CSS e le nostre variabili lì
+ * non arrivano. Perciò glieli passiamo: la cornice nasce con l'accento e le misure del design system (`.segnale`), chiaro o
+ * scuro, invece di una scatola con colori propri.
+ */
+export interface PreviewTheme {
+	accent: string;
+	accentVelo: string;
+	onAccent: string;
+	font: string;
+	chip: string;
+	filetto: string;
+	spazio1: string;
+	spazio2: string;
+	testoMinimo: string;
+	pesoMedio: string;
+	/** Il colore della barra di scorrimento della pagina (`--c-linea-forte`). */
+	linea: string;
+}
+export interface ThemeCmd {
+	source: typeof PREVIEW_CMD;
+	type: 'preview:theme';
+	theme: PreviewTheme;
+}
+/** Togli dalla pagina il segno di una parte (tolta dal campo dell'app). */
+export interface DeselectCmd {
+	source: typeof PREVIEW_CMD;
+	type: 'preview:deselect';
+	selector: string;
+}
+/** La cornice sulle parti indicate mentre l'AI ci lavora: i selettori (vuoto = nessuna). */
+export interface MarkCmd {
+	source: typeof PREVIEW_CMD;
+	type: 'preview:mark';
+	selectors: string[];
+}
+export type PreviewCommand = SetModeCmd | ClearCmd | ThemeCmd | DeselectCmd | MarkCmd;
+
+/** Legge i token VERI dal documento dell'app (niente valori duplicati a mano: una sola verità). */
+export function readPreviewTheme(root: Element = document.documentElement): PreviewTheme {
+	const s = getComputedStyle(root);
+	const v = (name: string, fallback: string): string => s.getPropertyValue(name).trim() || fallback;
+	// i token del design system «La linea del lavoro» (aspetto/token.css): la cornice sulle parti indicate è `.segnale`
+	// (componenti/segnale.css), nell'accento del disegno (D14)
+	return {
+		accent: v('--c-accento', '#005eb8'),
+		accentVelo: v('--c-accento-velo', 'rgba(0,94,184,.14)'),
+		onAccent: v('--c-accento-testo', '#ffffff'),
+		font: v('--font', 'system-ui, sans-serif'),
+		chip: v('--r-chip', '4px'),
+		filetto: v('--filetto-forte', '2px'),
+		spazio1: v('--s-1', '4px'),
+		spazio2: v('--s-2', '8px'),
+		testoMinimo: v('--testo-minimo', '12px'),
+		pesoMedio: v('--peso-medio', '500'),
+		linea: v('--c-linea-forte', 'rgba(0,0,0,.28)')
+	};
+}
+
+export interface ReadyEvt {
+	source: typeof PREVIEW_EVT;
+	type: 'preview:ready';
+}
+export interface SelectedEvt {
+	source: typeof PREVIEW_EVT;
+	type: 'preview:selected';
+	/** true = aggiunto alla selezione, false = rimosso (toggle al clic). */
+	selected: boolean;
+	element: ElementContext;
+}
+/** Esc premuto dentro la pagina, mentre si indicano le parti. */
+export interface EscEvt {
+	source: typeof PREVIEW_EVT;
+	type: 'preview:esc';
+}
+export type PreviewEvent = ReadyEvt | SelectedEvt | EscEvt;
+
+/** Type-guard: messaggio proveniente dall'anteprima (filtra il rumore di altri postMessage). */
+export function isPreviewEvent(d: unknown): d is PreviewEvent {
+	return !!d && typeof d === 'object' && (d as { source?: unknown }).source === PREVIEW_EVT;
+}
+
+// ── Pilotaggio dell'anteprima da parte dell'agente (#249, chiude #205) ───────────────────────────
+//
+// L'agente non muove il mouse: parla alla pagina attraverso il bridge che il proxy inietta in OGNI
+// HTML servito. Stessa strada di Cypress e TestCafe, che i test li eseguono dentro la pagina.
+//
+// ⚠️ Anche questi letterali sono duplicati dentro `pilot.ts` (lo script iniettato non può importare).
+
+export const PILOT_CMD = 'reasonance-pilot-cmd'; // host → pagina
+export const PILOT_EVT = 'reasonance-pilot-evt'; // pagina → host
+
+/**
+ * Un elemento come lo VEDE l'agente: **ruolo + nome accessibile**, non un selettore CSS.
+ *
+ * È la scelta che regge tutto il resto. I selettori CSS si rompono al primo re-render di
+ * React/Svelte; ruolo e nome no, perché sono ciò che descrive l'elemento *all'utente*. Costa anche
+ * molto meno: l'albero di accessibilità è il 5-10% dei nodi del DOM (VisualWebArena, ScreenLLM),
+ * cioè centinaia di token invece di migliaia.
+ *
+ * E c'è un ritorno che ci riguarda da vicino: **un'app accessibile è un'app che l'agente sa
+ * pilotare**. La WCAG AAA smette di essere solo un dovere e diventa infrastruttura.
+ */
+export interface NodoAccessibile {
+	/** Riferimento stabile per questo snapshot (es. `e12`): l'agente agisce su questo, mai su un CSS. */
+	ref: string;
+	/** Ruolo ARIA, esplicito o implicito dal tag (`button`, `link`, `textbox`, `heading`…). */
+	ruolo: string;
+	/** Nome accessibile: ciò che uno screen reader annuncerebbe. */
+	nome: string;
+	/** Valore corrente, per i campi compilabili. */
+	valore?: string;
+	/** Stati salienti, solo se veri (`disabled`, `checked`, `expanded`…). */
+	stato?: string[];
+}
+
+export type PilotAzione =
+	/** Fotografa la pagina come albero di accessibilità (gli occhi "strutturali" dell'agente). */
+	| { tipo: 'guarda' }
+	| { tipo: 'clicca'; ref: string }
+	| { tipo: 'scrivi'; ref: string; testo: string }
+	/** Carica un file in un `<input type=file>` (iniettato via DataTransfer). */
+	| { tipo: 'carica'; ref: string; nome: string; contenuto: string; base64?: boolean }
+	/** Testo visibile: dell'elemento indicato, o dell'intera pagina. */
+	| { tipo: 'leggi'; ref?: string }
+	/** Attende che compaia un elemento (per ruolo/nome) o un testo. Serve perché le pagine non sono
+	 *  pronte quando finisce il click: è la `retry-ability` di Cypress, in piccolo. */
+	| {
+			tipo: 'aspetta';
+			nome?: string;
+			ruolo?: string;
+			testo?: string;
+			/** true = aspetta che la rete si quieti (nessuna richiesta in volo), invece di un elemento. */
+			rete?: boolean;
+			msMax?: number;
+	  };
+
+export interface PilotCmd {
+	source: typeof PILOT_CMD;
+	/** Correla comando e risposta: più azioni possono essere in volo insieme. */
+	id: string;
+	azione: PilotAzione;
+}
+
+export interface PilotEvt {
+	source: typeof PILOT_EVT;
+	id: string;
+	ok: boolean;
+	/** Esito in chiaro per il modello (albero, testo letto, conferma dell'azione). */
+	dati?: string;
+	/** Perché non si è potuto fare. L'agente DEVE poterlo riferire, non inventare un successo. */
+	errore?: string;
+}
+
+export function isPilotEvt(d: unknown): d is PilotEvt {
+	return !!d && typeof d === 'object' && (d as { source?: unknown }).source === PILOT_EVT;
+}

@@ -1,0 +1,149 @@
+{
+	"cliId": "codex",
+	"displayName": "Codex",
+	"presentation": {
+		"productName": "Codex",
+		"menuLabel": "Codex (account ChatGPT)",
+		"initial": "X",
+		"tint": "menta",
+		"connectedVia": "account ChatGPT",
+		"settingsLine": "col login ChatGPT (o chiave OpenAI) già fatto lì.",
+		"installUrl": "https://github.com/openai/codex",
+		"connect": [
+			{
+				"code": "codex login"
+			},
+			" e fai l'accesso con il tuo account ChatGPT o con una chiave OpenAI."
+		]
+	},
+	"binary": "codex",
+	"detect": {
+		"args": ["--version"]
+	},
+	"minVersion": "0.79.0",
+	"dialect": "codex-cli",
+	"turnDelivery": "stdin-plain-once",
+	"interrupt": "kill",
+	"mcpInject": "argv-dot-notation",
+	"systemInstructions": "argv-developer-instructions",
+	"media": {
+		"images": "temp-file-argv",
+		"documents": "none"
+	},
+	"models": [
+		{
+			"id": "default",
+			"label": "Automatico"
+		}
+	],
+	"modelList": {
+		"args": ["debug", "models"],
+		"reader": "codex-models-json"
+	},
+	"modelSwitch": "per-turn",
+	"sessionIdOwner": "cli",
+	"launch": {
+		"newSession": [
+			"exec",
+			"--json",
+			"--skip-git-repo-check",
+			"--dangerously-bypass-approvals-and-sandbox",
+			{
+				"when": "model",
+				"skipIf": ["", "default"],
+				"args": ["-m", "{model}"]
+			}
+		],
+		"resume": [
+			"exec",
+			"resume",
+			"{sessionId}",
+			"--json",
+			"--skip-git-repo-check",
+			"--dangerously-bypass-approvals-and-sandbox",
+			{
+				"when": "model",
+				"skipIf": ["", "default"],
+				"args": ["-m", "{model}"]
+			}
+		],
+		"placeholders": ["sessionId", "model"]
+	},
+	"access": {
+		"args": ["login", "status"],
+		"reader": "exit-code",
+		"envKeys": ["CODEX_API_KEY"],
+		"lostSigns": [
+			"401 Unauthorized",
+			"Missing bearer",
+			"Not logged in",
+			"access token could not be refreshed",
+			"refresh token"
+		]
+	},
+	"compaction": {
+		"auto": true,
+		"threshold": 0.9
+	},
+	"login": {
+		"methods": [
+			{
+				"id": "chatgpt",
+				"label": "Con il tuo account ChatGPT",
+				"kind": "link-wait",
+				"remote": false,
+				"args": ["login"],
+				"hint": ["Si apre nel browser; quando ti dice che hai finito, puoi chiuderla."],
+				"failSigns": {
+					"replaced": ["Login cancelled"],
+					"busy": ["Port .* is already in use"]
+				}
+			},
+			{
+				"id": "chiave",
+				"label": "Con una chiave OpenAI",
+				"kind": "api-key",
+				"remote": true,
+				"args": ["login", "--with-api-key"],
+				"key": {
+					"via": "stdin"
+				},
+				"hint": ["La crei nella pagina delle chiavi API di OpenAI."]
+			}
+		]
+	},
+	"profiles": {
+		"env": "CODEX_HOME"
+	},
+	"tools": {
+		"names": {
+			"command_execution": {
+				"action": "run-command",
+				"fields": {
+					"command": ""
+				}
+			},
+			"file_change": {
+				"action": "edit-file",
+				"fields": {
+					"path": "changes.*.path"
+				}
+			},
+			"web_search": {
+				"action": "web-search",
+				"fields": {
+					"query": "query"
+				}
+			},
+			"todo_list": {
+				"action": "plan"
+			}
+		},
+		"wrappers": {
+			"mcp_tool_call": {
+				"name": "tool",
+				"input": "arguments"
+			}
+		}
+	}
+}

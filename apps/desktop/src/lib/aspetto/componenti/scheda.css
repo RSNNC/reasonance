@@ -1,0 +1,80 @@
+/* Scheda del punto — .scheda
+   Regola: sale sopra il punto della linea quando ci si ferma (mouse) o ci si arriva (Tab, frecce). Dice in parole che
+   cosa è quel punto (l'ora e la richiesta che seguiva), com'era la pagina in quel momento (una miniatura), che cosa
+   ha fatto da lì la risposta, in parole, e offre
+   due cose: guardare com'era, tornare a quel punto. Tornare chiede una conferma che dice prima che cosa cambia (P5).
+   Entra salendo (500 ms, curva d'entrata della base R20/R21/R23) e chiarendosi più piano (400 ms ease, R01/R04/R05);
+   esce sfumando a passo costante (300 ms linear, R06/R33) e scendendo di poco (300 ms ease-in-out): l'uscita si vede. Al telefono è un foglio che sale dal basso.
+   Movimento ridotto: solo dissolvenza, senza spostamento. */
+
+.scheda {
+  position: absolute; z-index: 20;
+  bottom: calc(100% + var(--s-1)); left: var(--pos);
+  width: var(--scheda-larghezza);
+  display: grid; gap: var(--s-3);
+  padding: var(--s-4);
+  background: var(--c-superficie-sopra);
+  border: var(--filetto) solid var(--c-linea-forte);
+  border-radius: var(--r-carta);
+  box-shadow: var(--ombra-sopra);
+  transform: translateX(calc(-50% + var(--scarto, 0rem))) translateY(var(--spostamento-uscita));
+  opacity: 0; visibility: hidden;
+  transition:
+    opacity var(--t-uscita) var(--curva-sfuma-via),
+    transform var(--t-uscita) var(--curva-uscita),
+    visibility 0s linear var(--t-uscita);
+}
+.scheda[data-aperta] {
+  opacity: 1; visibility: visible;
+  transform: translateX(calc(-50% + var(--scarto, 0rem))) translateY(0);
+  transition:
+    opacity var(--t-dissolvenza) var(--curva-dissolvenza),
+    transform var(--t-entrata) var(--curva-entrata),
+    left var(--t-medio) var(--curva-standard),
+    visibility 0s linear 0s;
+}
+.scheda:not([data-aperta]) { transform: translateX(calc(-50% + var(--scarto, 0rem))) translateY(var(--spostamento-entrata)); }
+.scheda__ora { display: flex; align-items: baseline; gap: var(--s-2); font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+.scheda__ora b { color: var(--c-testo); font-weight: var(--peso-forte); font-variant-numeric: tabular-nums; }
+.scheda__titolo { font-size: var(--testo-base); font-weight: var(--peso-medio); color: var(--c-testo); line-height: var(--interlinea-stretta); }
+.scheda__file { font-size: var(--testo-piccolo); color: var(--c-testo-3); display: grid; gap: var(--s-1); }
+.scheda__file ul { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.scheda__file code { color: var(--c-testo-2); }
+.scheda__comandi { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+/* la miniatura: la pagina com'era in quel punto, prima ancora di sceglierlo (il tempo si vede come in un film) */
+.scheda__miniatura {
+  position: relative; height: var(--miniatura-altezza); border-radius: var(--r-comando); overflow: hidden;
+  background: var(--sito-fondo); box-shadow: 0 0 0 var(--filetto) var(--c-linea);
+}
+.scheda__miniatura > .sito { inset: auto; top: 0; left: 0; width: calc(100% / var(--miniatura-scala)); height: calc(var(--miniatura-altezza) / var(--miniatura-scala)); transform: scale(var(--miniatura-scala)); transform-origin: 0 0; pointer-events: none; }
+.scheda__conferma { font-size: var(--testo-piccolo); color: var(--c-testo-2); }
+/* P7 (J, «com'era»): sul punto che il risultato mostra già, la miniatura ripeteva in piccolo la pagina grande e la scheda ne copriva la
+   metà (16 casi in M1). Lì la scheda resta corta: l'ora, la richiesta e i comandi. La nota «da fare» la dice la testata («Com'era
+   alle … · da fare»); che cosa ha fatto da lì lo dice il turno, segnato nella conversazione (a 861×609 la scheda con quella frase
+   copriva ancora il centro del risultato). Il cambio d'altezza dura --t-medio con la curva standard (app.js). */
+.scheda[data-corta] :is(.scheda__miniatura, .scheda__da-fare, .scheda__file) { display: none; }
+/* P7: nelle finestre basse (sotto i 480 px: il telefono girato senza tocco, Firefox lo prova così; 326×326) la scheda con la miniatura
+   usciva in alto di 83 px: lì la scheda non ha la miniatura (è «da fare», D14) e dice il punto con l'ora, la richiesta e che cosa
+   ha fatto da lì */
+@media (max-height: 30rem) { .scheda__miniatura { display: none; } }
+.scheda { align-content: safe end; } /* P7: mentre l'altezza si muove il contenuto resta attaccato in basso, vicino al punto: la scheda si chiude e si apre dall'alto, le righe non si allargano. «safe»: dove il foglio scorre (telefono, testo grande) l'inizio non esce in alto fuori dallo scorrimento */
+.scheda__conferma b { color: var(--c-ritorno); font-weight: var(--peso-medio); }
+
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  .scheda {
+    position: fixed; left: 0; right: 0; bottom: 0; width: auto; border-radius: var(--r-finestra) var(--r-finestra) 0 0;
+    padding: var(--s-5) var(--s-4) var(--s-6);
+    max-height: var(--menu-telefono-altezza); overflow-y: auto; /* P7: a 326×326 il foglio usciva in alto di 93 px: non supera gli altri fogli del telefono e scorre dentro */
+    transform: translateY(var(--spostamento-ritorno));
+  }
+  .scheda[data-aperta] { transform: translateY(0); }
+  .scheda:not([data-aperta]) { transform: translateY(var(--spostamento-ritorno)); }
+}
+:where(:root[data-stretta]) .scheda { position: fixed; left: 0; right: 0; bottom: 0; width: auto; border-radius: var(--r-finestra) var(--r-finestra) 0 0; padding: var(--s-5) var(--s-4) var(--s-6); max-height: var(--menu-telefono-altezza); overflow-y: auto; /* P7: a 326×326 il foglio usciva in alto di 93 px: non supera gli altri fogli del telefono e scorre dentro */ transform: translateY(var(--spostamento-ritorno)); }
+:where(:root[data-stretta]) .scheda[data-aperta] { transform: translateY(0); }
+:where(:root[data-stretta]) .scheda:not([data-aperta]) { transform: translateY(var(--spostamento-ritorno)); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+/* P4, I3: ciò che il prodotto oggi non fa (la figurina, «Guarda com'era»: D14, da fare) è detto qui, dove si vede */
+.scheda__da-fare { font-size: var(--testo-minimo); color: var(--c-testo-3); text-wrap: pretty; }
+.scheda__da-fare .da-fare { margin-inline-end: var(--s-1); }
+/* M2-correzioni (matrice, famiglia A): la colonna della scheda può stringersi (un titolo o un nome di file lungo non la spinge oltre il bordo di una finestra stretta) */
+.scheda { grid-template-columns: minmax(0, 1fr); }

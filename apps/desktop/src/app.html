@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="it">
+	<head>
+		<meta charset="utf-8" />
+		<link rel="icon" href="%sveltekit.assets%/favicon.png" />
+		<!-- viewport-fit=cover: su iPhone le aree sicure (tacca, barra dei gesti) si leggono con env(safe-area-inset-*).
+		     text-scale: il testo segue la scala del sistema dove il browser lo sa fare. -->
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="text-scale" content="scale" />
+		<!-- le barre di scorrimento e i controlli del browser seguono il computer; il tema scelto lo fissa sulla radice -->
+		<meta name="color-scheme" content="light dark" />
+		<title>Reasonance</title>
+		<!-- Prima del primo disegno, uno script solo: le scelte della persona (le chiavi di localStorage di sempre) diventano
+		     gli attributi del disegno su <html> (data-tema, data-movimento, data-contrasto, data-tranquilla, data-misura):
+		     PIANO §2.3, la stessa regola di src/lib/aspetto/preferenze.ts. Lo provano tests/preferenze-migrazione.test.ts e la
+		     prova Playwright e2e/preferenze-migrazione.spec.ts. -->
+		<script>
+			(function () {
+				var misura = 1;
+				try {
+					var e = document.documentElement,
+						l = localStorage,
+						v = l.getItem('reasonance-theme'),
+						c = l.getItem('reasonance-contrast'),
+						m = {
+							small: '87',
+							medium: '112',
+							large: '125',
+							xlarge: '150',
+							xxlarge: '175',
+							double: '200'
+						}[l.getItem('reasonance-font-size')];
+					// la misura la applica token.css (:root[data-misura]), che qui non è ancora caricato: il conto della forma
+					// qui sotto la moltiplica da sé
+					misura = m ? { 87: 0.875, 112: 1.125 }[m] || m / 100 : 1;
+					if (v === 'dark' || v === 'light') {
+						e.setAttribute('data-tema', v === 'light' ? 'giorno' : 'notte');
+						e.style.colorScheme = v;
+					}
+					if (l.getItem('reasonance-motion') === 'reduce')
+						e.setAttribute('data-movimento', 'ridotto');
+					if (c === 'more') e.setAttribute('data-contrasto', 'alto');
+					if (c === 'normale') e.setAttribute('data-contrasto', 'normale');
+					if (l.getItem('reasonance-calm') === 'on') e.setAttribute('data-tranquilla', '');
+					if (m) e.setAttribute('data-misura', m);
+				} catch (_) {}
+				// La forma della finestra con la misura vera del testo (percorso-v1.6, P12), prima del primo disegno: la stessa
+				// regola di src/lib/aspetto/radice.ts (formaDa), che poi la tiene giusta. forma-radice.test.ts li confronta.
+				try {
+					var r = document.documentElement,
+						q = function (s) {
+							return matchMedia(s).matches;
+						},
+						px = (parseFloat(getComputedStyle(r).fontSize) || 16) * misura,
+						W = innerWidth / px,
+						H = innerHeight / px,
+						st =
+							q('(max-width: 48rem), (max-height: 28rem) and (pointer: coarse)') ||
+							W <= 48 ||
+							H <= 28;
+					r.toggleAttribute('data-stretta', st);
+					r.toggleAttribute(
+						'data-bassa',
+						q(
+							'(max-width: 48rem) and (max-height: 30rem), (max-height: 28rem) and (pointer: coarse)'
+						) ||
+							(st && H <= 30)
+					);
+					r.toggleAttribute(
+						'data-linea-compatta',
+						q(
+							'(max-width: 48rem) and (max-height: 40rem), (max-width: 24rem), (max-height: 28rem) and (pointer: coarse)'
+						) ||
+							(st && H <= 40) ||
+							W <= 24
+					);
+					r.toggleAttribute('data-media', q('(max-width: 64rem)') || W <= 64);
+					r.toggleAttribute('data-schermo-basso', q('(max-height: 42rem)') || H <= 42);
+					r.toggleAttribute('data-testo-grande', px >= 23);
+				} catch (_) {}
+			})();
+		</script>
+		%sveltekit.head%
+	</head>
+	<body data-sveltekit-preload-data="hover">
+		<div style="display: contents">%sveltekit.body%</div>
+	</body>
+</html>

@@ -1,0 +1,87 @@
+/* base — il terreno comune di ogni superficie
+   Regola: il testo usa sempre --font e la scala dei token in rem, così cresce fino al 200% (D2) con lo zoom dell'app.
+   Il fuoco da tastiera si vede sempre: un anello nell'accento, staccato dal pezzo. Niente valori scritti qui. */
+
+*, *::before, *::after { box-sizing: border-box; }
+/* P7 (richiesta del porting): il testo selezionato ha l'accento con il suo testo, nei due temi e con il contrasto alto (che non tocca
+   l'accento): di giorno bianco su #005eb8, di notte #121212 su #0091ff. Prima era il colore di selezione del sistema, che sul nome
+   selezionato nel foglio del primo invio misurava 2,72-3,56:1. Con i colori forzati il sistema rimette i suoi (Highlight). */
+::selection { background: var(--c-accento); color: var(--c-accento-testo); }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--testo-base);
+  line-height: var(--interlinea);
+  letter-spacing: var(--spaziatura-testo);
+  font-optical-sizing: auto;
+  font-kerning: normal;
+  color: var(--c-testo);
+  background: var(--c-fondo);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4, p, ol, ul, figure { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
+button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button { cursor: pointer; }
+code, .file { font-family: var(--font-file); font-size: var(--testo-piccolo); letter-spacing: 0; }
+/* P4, I7: nei nomi dei file e nel codice si leggono esattamente i caratteri del file. Azeret Mono ha le legature
+   accese (fi con la i senza punto, --> come freccia): qui sono spente, dovunque si usa il carattere dei file. */
+code, pre, kbd, .file, .lettore__percorso, .sorgente, .file-nome b, .figura__nome, .errore-scheda__vero, .passo-c__comando-file,
+.collega .conferma__campo, .campione__nome, .campione__valore { font-variant-ligatures: none; }
+.numeri { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: var(--anello) solid var(--c-accento); outline-offset: var(--anello-scarto); }
+/* P13 (porting, passo 6; D15, D20): due regole che l'app aveva e il disegno no, ora del disegno.
+   1. Ogni comando si prende bene: almeno --bersaglio-minimo (24 px) per lato col puntatore, --bersaglio-tocco (44 px) di altezza
+      sotto il dito. :where() pesa zero: le misure dei pezzi (.comando, le righe dei menu…) vincono sempre; la regola prende ciò
+      che non ne ha (un nome di file nella riga sotto la risposta era alto 19,5 px). I collegamenti dentro una frase restano alti
+      come la riga. Le eccezioni volute, piccole per disegno, stanno nel loro foglio (il punto della linea compatta, la casella
+      della conferma, la voce dell'albero in larghezza).
+   2. Ciò che prende il fuoco dal programma senza essere un comando (un titolo o una finestra con tabindex=-1, aperti col mouse)
+      non mostra l'anello: WebKitGTK lo dà per :focus-visible anche dopo un clic. Restano con l'anello i comandi e le voci dei
+      gruppi a frecce (tabindex=-1 fra un passo e l'altro), e i pezzi che disegnano il loro anello (.storia__turno). */
+:where(button, [role='button'], a[href]:not(p a, li a), input:not([type='hidden']), select, summary, [role='tab'], [role='radio'],
+  [role='menuitem'], [role='menuitemradio'], [role='switch']) { min-block-size: var(--bersaglio-minimo); min-inline-size: var(--bersaglio-minimo); }
+@media (pointer: coarse) {
+  :where(button, [role='button'], input:not([type='hidden']), select, summary, [role='tab'], [role='radio'], [role='menuitem'],
+    [role='menuitemradio'], [role='switch']) { min-block-size: var(--bersaglio-tocco); }
+}
+:where([tabindex='-1']:not(a[href], button, input, select, textarea, summary, [role='button'], [role='link'], [role='tab'], [role='radio'],
+  [role='checkbox'], [role='switch'], [role='option'], [role='treeitem'], [role='gridcell'], [role='menuitem'], [role='menuitemradio'],
+  [role='menuitemcheckbox'])):focus { outline: none; }
+/* P14 (giudizio di P13, G9 e G10; D2, D20): i comandi che si leggono come testo (il nome del progetto nella testata, le righe
+   «Il ragionamento» e «Tutte le azioni nella storia» nel dettaglio, i nomi dei file, «Il comando» del sito spento) al tocco non si
+   allungano a 44 px: restano alti come il loro testo e si prendono in un'area invisibile di --bersaglio-tocco intorno (un segno
+   ::after, come l'interruttore e la × delle parti). L'accessibilità resta (D2), l'aspetto è quello del disegno. */
+@media (pointer: coarse) {
+  :where(.testata__progetto, .file-nome:not(.file-nome--testo), .dettaglio__ragionamento button, .dettaglio__vai, .spento__dettaglio > summary) { position: relative; min-block-size: 0; }
+  :where(.testata__progetto, .file-nome:not(.file-nome--testo), .dettaglio__ragionamento button, .dettaglio__vai, .spento__dettaglio > summary)::after {
+    content: ""; position: absolute;
+    inset: min(0px, calc((100% - var(--bersaglio-tocco)) / 2)) min(0px, calc((100% - var(--bersaglio-tocco)) / 2));
+  }
+}
+.solo-lettore {
+  position: absolute; width: var(--filetto); height: var(--filetto); overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+  margin: calc(-1 * var(--filetto)); /* P14 (dall'app): senza, un annunciatore in fondo alla pagina la allunga di 1 px e compare la barra di scorrimento */
+}
+.icona { width: var(--icona); height: var(--icona); flex: none; }
+.icona-grande { width: var(--icona-grande); height: var(--icona-grande); flex: none; }
+[hidden] { display: none !important; }
+
+/* Vai alla domanda: il primo Tab porta al campo (funzione del programma, progetto.md §1.6) */
+.salta {
+  position: absolute; z-index: 50; left: var(--s-3); top: var(--s-2); padding: var(--s-2) var(--s-3);
+  border: var(--filetto) solid var(--c-accento); /* P7: costruito come il comando principale (.comando--primario ha il filetto nel suo colore): era il solo comando pieno senza, e pulsanti-finti-qa lo prendeva per modello della linguetta della cornice */
+  border-radius: var(--r-comando); background: var(--c-accento); color: var(--c-accento-testo); text-decoration: none;
+  transform: translateY(calc(-1 * var(--s-16))); transition: transform var(--t-breve) var(--curva-entrata);
+}
+.salta:focus-visible { transform: none; }
+
+/* «da fare»: segna nel disegno e nel catalogo le funzioni decise dal proprietario e non ancora nel prodotto (D13, D14) */
+.da-fare { display: inline-block; padding: 0 var(--s-2); border-radius: var(--r-chip); background: var(--c-ritorno-velo); color: var(--c-ritorno); font-size: var(--testo-minimo); font-weight: var(--peso-medio); vertical-align: middle; }
+
+/* P12: quando la forma cambia con la misura vera del testo (forma.js), per un fotogramma niente transizioni: la pagina passa da due
+   colonne alla colonna sola (o al contrario) in un colpo, senza che il risultato scivoli via o i fogli lampeggino. Gli ingressi già
+   avviati (animazioni) continuano. */
+:root[data-cambia-forma] *, :root[data-cambia-forma] *::before, :root[data-cambia-forma] *::after { transition: none !important; }

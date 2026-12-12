@@ -1,0 +1,33 @@
+/* Barra della finestra — .barra-titolo
+   Regola: la disegna l'app perché su Linux Wayland il sistema non la dà (cosa-fa, «Per tutti, sempre»). Dice dove si
+   è (Reasonance) e porta le Impostazioni (D11; Ctrl + ,) e Riduci, Ingrandisci, Chiudi. Il tema non sta più qui: è
+   nelle Impostazioni e segue il computer (D12). I comandi del lavoro stanno nel lavoro.
+   Non si usa: al telefono e nel browser (lì c'è la barra del browser). Fonte: requisito del progetto; filetto e testo
+   in grigio come le testate delle superfici di lavoro (R13, R04). */
+
+.barra-titolo {
+  height: var(--barra-titolo);
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding-inline: var(--s-4) 0;
+  font-size: var(--testo-piccolo);
+  color: var(--c-testo-3);
+  user-select: none;
+}
+.barra-titolo__marchio { display: flex; align-items: center; gap: var(--s-2); color: var(--c-testo); font-weight: var(--peso-medio); }
+.barra-titolo__marchio svg { width: var(--icona); height: var(--icona); }
+.barra-titolo__dove { display: flex; gap: var(--s-2); align-items: center; }
+.barra-titolo__impostazioni { margin-left: auto; }
+.barra-titolo__finestra { margin-left: var(--s-2); display: flex; height: 100%; }
+.barra-titolo__finestra button {
+  width: var(--s-12); height: 100%; border: 0; background: transparent; color: var(--c-testo-3);
+  display: grid; place-items: center;
+  transition: background-color var(--t-rapido) var(--curva-standard), color var(--t-rapido) var(--curva-standard);
+}
+.barra-titolo__finestra button:hover { background: var(--c-superficie-alta); color: var(--c-testo); }
+.barra-titolo__finestra button[data-chiudi]:hover { background: var(--c-errore); color: var(--c-accento-testo); }
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) { .barra-titolo { display: none; } }
+:where(:root[data-stretta]) .barra-titolo { display: none; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+/* P4-costruzione: i comandi della barra toccano il bordo della finestra, che taglia: l'anello del fuoco sta dentro il comando */
+.barra-titolo button:focus-visible { outline-offset: calc(-1 * var(--anello)); }

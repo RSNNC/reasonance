@@ -1,0 +1,178 @@
+{
+	"cliId": "qoder",
+	"displayName": "Qoder",
+	"presentation": {
+		"productName": "Qoder",
+		"menuLabel": "Qoder (Alibaba)",
+		"initial": "Q",
+		"tint": "menta",
+		"connectedVia": "account Alibaba",
+		"settingsLine": "col login Qoder (o il token personale) già fatto lì.",
+		"installUrl": "https://qoder.com",
+		"connect": [
+			{
+				"code": "qodercli login"
+			},
+			" e fai l'accesso con il tuo account Qoder."
+		]
+	},
+	"binary": "qodercli",
+	"detect": {
+		"args": ["--version"]
+	},
+	"dialect": "claude-stream-json",
+	"turnDelivery": "stdin-stream-json",
+	"interrupt": "kill",
+	"mcpInject": "argv-mcp-config",
+	"systemInstructions": "argv-append-system-prompt",
+	"media": {
+		"images": "inline",
+		"documents": "none"
+	},
+	"models": [
+		{
+			"id": "default",
+			"label": "Automatico"
+		}
+	],
+	"modelSwitch": "restart",
+	"sessionIdOwner": "host",
+	"launch": {
+		"newSession": [
+			"-p",
+			"--input-format",
+			"stream-json",
+			"--output-format",
+			"stream-json",
+			"--strict-mcp-config",
+			"--tools",
+			"default",
+			"--dangerously-skip-permissions",
+			"--session-id",
+			"{sessionId}",
+			{
+				"when": "model",
+				"skipIf": ["", "default"],
+				"args": ["--model", "{model}"]
+			}
+		],
+		"resume": [
+			"-p",
+			"--input-format",
+			"stream-json",
+			"--output-format",
+			"stream-json",
+			"--strict-mcp-config",
+			"--tools",
+			"default",
+			"--dangerously-skip-permissions",
+			"--resume",
+			"{sessionId}",
+			{
+				"when": "model",
+				"skipIf": ["", "default"],
+				"args": ["--model", "{model}"]
+			}
+		],
+		"placeholders": ["sessionId", "model"]
+	},
+	"access": {
+		"args": ["status", "-o", "json"],
+		"reader": "json-flag",
+		"field": "logged_in",
+		"envKeys": ["QODER_PERSONAL_ACCESS_TOKEN"],
+		"lostSigns": ["Not logged in", "Please run /login", "Invalid API key"]
+	},
+	"login": {
+		"methods": [
+			{
+				"id": "account",
+				"label": "Con il tuo account Qoder",
+				"kind": "link-wait",
+				"remote": true,
+				"args": ["login"],
+				"hint": ["Si apre nel browser; quando ti dice che hai finito, puoi chiuderla."]
+			}
+		]
+	},
+	"tools": {
+		"names": {
+			"Write": {
+				"action": "write-file",
+				"fields": {
+					"path": "file_path"
+				}
+			},
+			"Edit": {
+				"action": "edit-file",
+				"fields": {
+					"path": "file_path"
+				}
+			},
+			"MultiEdit": {
+				"action": "edit-file",
+				"fields": {
+					"path": "file_path"
+				}
+			},
+			"NotebookEdit": {
+				"action": "edit-file",
+				"fields": {
+					"path": "notebook_path"
+				}
+			},
+			"Read": {
+				"action": "read-file",
+				"fields": {
+					"path": "file_path"
+				}
+			},
+			"Bash": {
+				"action": "run-command",
+				"fields": {
+					"command": "command"
+				}
+			},
+			"Glob": {
+				"action": "find-files",
+				"fields": {
+					"pattern": "pattern"
+				}
+			},
+			"Grep": {
+				"action": "search-text",
+				"fields": {
+					"pattern": "pattern"
+				}
+			},
+			"WebFetch": {
+				"action": "web-fetch",
+				"fields": {
+					"url": "url"
+				}
+			},
+			"WebSearch": {
+				"action": "web-search",
+				"fields": {
+					"query": "query"
+				}
+			},
+			"TodoWrite": {
+				"action": "plan"
+			},
+			"Task": {
+				"action": "delegate",
+				"fields": {
+					"description": "description"
+				}
+			},
+			"Agent": {
+				"action": "delegate",
+				"fields": {
+					"description": "description"
+				}
+			}
+		},
+		"prefixes": ["mcp__reasonance-browser__"]
+	}
+}

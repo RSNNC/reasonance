@@ -1,0 +1,41 @@
+{
+	"_": "Frasi italiane di FLEURS (google/fleurs, test, CC BY 4.0), lette da persone vere: l'audio sta in <REASONANCE_E2E_FLEURS>/test/<id>.wav (documenti/misure-voce-2026-12/audio). Nessun file audio è nella repo.",
+	"breve": {
+		"id": "16419793391412340110",
+		"testo": "Ogni persona partecipa alla vita sociale e usa i sistemi di trasporto, di cui quasi tutti si lamentano.",
+		"secondi": 8.04
+	},
+	"lunga": [
+		{
+			"id": "2289661946919776507",
+			"testo": "Dopo la sua invenzione, la matita si è quindi rivelata una buona amica per molti.",
+			"secondi": 7.56
+		},
+		{
+			"id": "3537425899669230456",
+			"testo": "In certe zone è sufficiente far bollire l'acqua per un minuto, in altre occorrono molti minuti.",
+			"secondi": 8.94
+		},
+		{
+			"id": "7215055249690737553",
+			"testo": "Il curry è un piatto preparato con erbe e spezie unite a carne o verdure.",
+			"secondi": 6.84
+		},
+		{
+			"id": "3970294095029037989",
+			"testo": "Il legame tra la patologia cerebrale e il comportamento è alla base delle ricerche degli scienziati.",
+			"secondi": 10.92
+		},
+		{
+			"id": "16891835188027563938",
+			"testo": "Grazie alla sua invenzione, hanno fatto la loro comparsa il treno, l'automobile e diversi altri mezzi di trasporto.",
+			"secondi": 8.76
+		},
+		{
+			"id": "18032427759714771238",
+			"testo": "A nord, la regione è delimitata da Sahel, mentre a sud e a ovest confina con l'oceano Atlantico.",
+			"secondi": 8.4
+		}
+	],
+	"pauseDopoS": [0.8, 0.8, 2.4, 1.0, 1.0, 3.0]
+}

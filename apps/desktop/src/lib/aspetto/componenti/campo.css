@@ -1,0 +1,94 @@
+/* Campo della domanda — .campo
+   Regola: uno solo per chat, in fondo alla conversazione. Dentro: la domanda in parole proprie; sotto, a sinistra
+   Allega e Detta, a destra Invia (primario, acceso solo con del testo). La bozza si ricorda per ogni chat (cosa-fa).
+   Il bordo si accende nell'accento quando ha il fuoco: è il solo posto dove si scrive.
+   Fonte: il campo con i comandi nella sua riga bassa è il tratto del genere (R39 v0, R37 Claude Code, R02, R13
+   «Add follow up»): adottato perché chi arriva lo riconosca; forma e colori sono quelli di questa direzione. */
+
+.campo {
+  overflow: hidden; /* il campo cambia altezza con un movimento quando entra o esce un allegato */
+  display: grid; grid-template-columns: minmax(0, 1fr); /* M2: la colonna può stringersi (un allegato lungo non spinge il campo fuori dalla finestra) */
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-3) var(--s-2) var(--s-4);
+  background: var(--c-superficie-alta);
+  border: var(--filetto) solid transparent;
+  border-radius: var(--r-finestra);
+  box-shadow: var(--ombra-carta);
+  transition: border-color var(--t-breve) var(--curva-standard), box-shadow var(--t-breve) var(--curva-standard);
+}
+.campo:focus-within { border-color: var(--c-accento); box-shadow: var(--ombra-carta), 0 0 0 var(--s-1) var(--c-accento-velo); }
+.campo textarea {
+  resize: none; border: 0; outline: 0; background: transparent; min-height: calc(var(--s-10) + var(--s-2));
+  field-sizing: content; max-height: calc(var(--testo-base) * var(--interlinea) * 8); overflow-y: auto; scrollbar-width: thin;
+  font-size: var(--testo-base); line-height: var(--interlinea); color: var(--c-testo);
+}
+/* M2-correzioni (matrice, segnaposto): ogni campo con un segnaposto ha il suo colore dai token, uguale nei tre motori
+   (WebKit usava un grigio suo, 2,35:1; Firefox schiariva il colore con un'opacità sua). Dove il segnaposto è più lungo del campo
+   (testo grande) finisce con i puntini invece di essere tagliato: il campo ha la sua etichetta. */
+input::placeholder, textarea::placeholder { color: var(--c-testo-3); opacity: 1; }
+input[placeholder] { text-overflow: ellipsis; }
+.campo__riga { display: flex; align-items: center; gap: var(--s-1); }
+.campo__riga .spinta { margin-inline-start: auto; display: flex; align-items: center; gap: var(--s-3); }
+.campo__nota { font-size: var(--testo-minimo); color: var(--c-testo-3); white-space: nowrap; }
+@media (max-width: 64rem) {
+  .campo__nota { display: none; }
+}
+:where(:root[data-media]) .campo__nota { display: none; } /* P12: lo stesso con la misura vera ([data-media]) */
+/* N1: alla finestra più piccola dell'app (800×600) l'invito sta intero, senza barra a riposo. Dove il motore sa
+   misurare il campo dal suo contenuto (field-sizing, anche l'invito) cresce da sé; altrimenti tiene tre righe. */
+@supports not (field-sizing: content) {
+  @media (max-width: 64rem) { .campo textarea { min-height: calc(var(--testo-base) * var(--interlinea) * 3); } }
+:where(:root[data-media]) .campo textarea { min-height: calc(var(--testo-base) * var(--interlinea) * 3); } /* P12: lo stesso con la misura vera ([data-media]) */
+}
+/* le parti indicate nella pagina, sopra il testo (D4): ognuna si toglie */
+.campo__parti { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.campo__parti li {
+  display: inline-flex; align-items: center; gap: var(--s-1); padding-inline-start: var(--s-2);
+  border-radius: var(--r-chip); box-shadow: inset 0 0 0 var(--filetto) var(--c-accento); color: var(--c-accento);
+  font-size: var(--testo-piccolo); font-weight: var(--peso-medio);
+}
+.campo__parti button { display: grid; place-items: center; width: var(--s-6); height: var(--s-6); padding: 0; border: 0; background: transparent; color: inherit; border-radius: var(--r-chip); }
+.campo__parti button:hover { background: var(--c-accento-velo); }
+/* P13: al tocco la × resta alta come l'etichetta (--s-6): l'area che si prende è di 44 px (--bersaglio-tocco) con un segno
+   invisibile intorno, invece di allungare la × e con lei l'etichetta (la misura minima di base.css la portava a 44 px di altezza) */
+@media (pointer: coarse) {
+  .campo__parti button { position: relative; min-block-size: 0; }
+  .campo__parti button::after { content: ""; position: absolute; inset: min(0px, calc((var(--s-6) - var(--bersaglio-tocco)) / 2)); }
+}
+
+/* giro 3 — gli allegati (C4): sopra il testo, ognuno con la sua figurina o il suo nome, e si toglie; un rifiuto si dice
+   sotto il campo, con il motivo. Lo spazio della chat (C19) sta sotto il campo da metà in su. */
+.campo__allegati { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.allegato {
+  display: inline-flex; align-items: center; gap: var(--s-2); max-width: 100%; padding: var(--s-1) var(--s-1) var(--s-1) var(--s-1);
+  border-radius: var(--r-comando); box-shadow: inset 0 0 0 var(--filetto) var(--c-linea-forte); font-size: var(--testo-piccolo); color: var(--c-testo-2);
+}
+.allegato img { width: var(--s-8); height: var(--s-8); object-fit: cover; border-radius: var(--r-chip); }
+.allegato .icona { margin-inline: var(--s-2) 0; color: var(--c-testo-3); }
+.allegato__nome { max-width: var(--allegato-nome-max); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.allegato button { display: grid; place-items: center; width: var(--s-6); height: var(--s-6); padding: 0; border: 0; border-radius: var(--r-chip); background: transparent; color: var(--c-testo-3); }
+.allegato button:hover { background: var(--c-fondo); color: var(--c-testo); }
+/* v1.8.17 (#392): la foto allegata dentro il turno della persona, già inviata (nel campo, prima dell'invio, è il segno piccolo `.allegato`): un quadrato di lato
+   `--immagine-allegata`, ritagliato sul centro; mentre arriva dal disco (`--arriva`) tiene lo stesso posto, vuoto, così la riga non si sposta quando la foto compare. */
+.allegato__immagine { display: block; width: var(--immagine-allegata); height: var(--immagine-allegata); object-fit: cover; }
+.campo__avviso { margin: var(--s-2) var(--s-1) 0; font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+.campo__avviso[data-tipo="errore"] { color: var(--c-errore); }
+.campo__avviso .comando { margin-inline-start: var(--s-2); }
+/* il trascinamento sulla finestra */
+.trascina { position: fixed; inset: var(--s-3); z-index: 48; display: grid; place-items: center; border-radius: var(--r-finestra); background: var(--c-velo-fondo); box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-accento); pointer-events: none; }
+.trascina p { font-size: var(--testo-medio); font-weight: var(--peso-medio); color: var(--c-accento); }
+/* la notifica del sistema (#355, da fare): la disegna il sistema operativo; qui com'è il suo contenuto */
+.notifica {
+  position: fixed; z-index: 49; top: calc(var(--barra-titolo) + var(--s-3)); right: var(--s-4); /* P4, I4: sotto la barra della finestra, non sopra i suoi comandi */
+  width: min(var(--scheda-larghezza), calc(var(--larghezza-finestra) - var(--s-8))); display: grid; gap: var(--s-2);
+  /* P4, I4: la nota «da fare» e la notifica sono un pezzo solo, su un fondo pieno: la nota non è mai testo su altro testo */
+  padding: var(--s-3) var(--s-4); border-radius: var(--r-carta); background: var(--c-superficie-sopra); box-shadow: var(--ombra-sopra);
+}
+.notifica__etichetta { font-size: var(--testo-minimo); color: var(--c-testo-3); text-align: end; text-wrap: balance; }
+/* P6: fuori dal telefono la notifica scende sotto la testata del risultato, per non coprirne i comandi mentre è in vista */
+@media not ((max-width: 48rem) or ((max-height: 28rem) and (pointer: coarse))) { :where(:root:not([data-stretta])) .notifica { top: calc(var(--barra-titolo) + var(--s-16)); } }
+.notifica__corpo { display: grid; font-size: var(--testo-piccolo); color: var(--c-testo-2); }
+.notifica__corpo b { color: var(--c-testo); font-weight: var(--peso-medio); }
+/* M2-correzioni (matrice, famiglie H e A): un allegato non è mai più largo della riga del campo: il nome si accorcia prima di spingere fuori il resto */
+.allegato { max-width: 100%; min-width: 0; }
+.allegato__nome { min-width: 0; flex: 0 1 auto; }

@@ -1,0 +1,167 @@
+/* Linea del lavoro — .linea (asse, .tratto, .segno = fotogramma, .segno__etichetta, .testina, .evento)
+   L'elemento che porta l'idea. Regola: sotto il risultato corre il tempo della chat, in ore del dispositivo, come la
+   pellicola di un montaggio. Ogni richiesta è un fotogramma (.segno): la pagina com'era nel momento in cui Reasonance ha
+   fotografato i file, in piccolo. Sotto il fotogramma, sull'asse, il tratto del tempo in cui l'AI ha lavorato (.tratto);
+   la testina (.testina) segna adesso e avanza con l'orologio. Fermarsi su un fotogramma (mouse o fuoco da tastiera) apre
+   la sua scheda; sceglierlo mostra nell'anteprima com'erano i file in quel momento; da lì si torna a quel punto, e il
+   ritorno si annulla (P5). Il ritorno lascia un rombo giallo sull'asse, sempre dentro la linea: la finestra del tempo
+   si allarga con l'orologio (correzione I5). I fotogrammi non si toccano mai: se lo spazio manca si spostano e le
+   etichette lasciano solo l'ora (correzione I6).
+   Fonte: peculiarità di R04 (Frame.io): marcatori sulla linea del tempo del viewer e chip dell'ora legati al commento
+   (foto R04-036; confronto §4 e §9), trasferita da una superficie di lavoro a una superficie di lavoro; i fotogrammi sono
+   la forma della pellicola dei montaggi (scelta: rende visibile che ogni punto è una fotografia dei file).
+   Movimento: all'arrivo l'asse si disegna da sinistra, i fotogrammi salgono in ordine; quello di ciò che è in corso ha
+   l'anello che respira; quando l'AI finisce si posa. Movimento ridotto: niente disegno né respiro. */
+
+.linea {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-6) var(--s-3);
+  min-width: 0;
+}
+.linea__testa { display: flex; align-items: baseline; gap: var(--s-3); font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+.linea__giorno { flex: none; white-space: nowrap; color: var(--c-testo-2); font-weight: var(--peso-medio); } /* P2: «27 novembre» non va a capo nel mezzo (769 px) */
+.linea__aiuto { margin-inline-start: auto; }
+.linea__pista { position: relative; min-height: var(--pista-altezza); }
+
+.linea__asse {
+  position: absolute; inset-inline: 0; top: var(--asse-y); height: var(--filetto);
+  background: var(--c-linea-forte); transform-origin: left center;
+}
+.linea__ore { position: absolute; inset-inline: 0; top: var(--asse-y); height: var(--s-2); pointer-events: none; }
+.linea__ora-tacca { position: absolute; top: var(--filetto); left: var(--pos); width: var(--filetto); height: var(--s-1); background: var(--c-linea-forte); }
+.linea__ora-tacca[data-cinque] { height: var(--s-2); }
+
+.tratto {
+  position: absolute; top: calc(var(--asse-y) - var(--filetto)); height: var(--s-1);
+  left: var(--da); width: max(var(--s-1), calc(var(--a) - var(--da)));
+  border-radius: var(--r-chip); background: var(--c-testo-3); transform-origin: left center;
+  transition: background-color var(--t-medio) var(--curva-standard), opacity var(--t-medio) var(--curva-standard);
+}
+.tratto[data-vivo] { background: var(--c-accento); }
+
+/* il fotogramma: è il comando del punto */
+.segno {
+  position: absolute; top: 0; left: var(--x, var(--pos));
+  width: var(--fotogramma-l); height: var(--fotogramma-a);
+  padding: 0; border: 0; border-radius: var(--r-comando); overflow: hidden;
+  background: var(--sito-fondo);
+  box-shadow: var(--ombra-fotogramma);
+  transition: transform var(--t-breve) var(--curva-entrata), box-shadow var(--t-breve) var(--curva-standard), opacity var(--t-medio) var(--curva-standard);
+}
+.segno__pagina { position: absolute; inset: 0; pointer-events: none; }
+.segno__pagina > .sito { inset: auto; top: 0; left: 0; overflow: hidden; width: calc(100% / var(--fotogramma-scala)); height: calc(100% / var(--fotogramma-scala)); transform: scale(var(--fotogramma-scala)); transform-origin: 0 0; }
+.segno::after { /* l'anello: a riposo un filetto, poi accento o ritorno */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 0 var(--filetto) var(--c-linea-forte);
+  transition: box-shadow var(--t-rapido) var(--curva-standard);
+}
+.segno:hover, .segno[aria-expanded="true"], .segno[data-evidenza] { transform: translateY(calc(-1 * var(--s-1))); box-shadow: var(--ombra-fotogramma-su); }
+.segno:hover::after, .segno[aria-expanded="true"]::after { box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-testo-2); }
+.segno[aria-pressed="true"]::after { box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-ritorno-forte); }
+.segno[data-vivo]::after { box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-accento); animation: segno-respiro var(--t-respiro) var(--curva-respiro) infinite; }
+.segno[data-dopo] { opacity: 0.4; }
+.segno[data-posato] { animation: segno-posa var(--t-lungo) var(--curva-arrivo); }
+.segno:focus-visible { outline-offset: var(--filetto-forte); }
+.segno { min-inline-size: 0; min-block-size: 0; } /* P13: il punto della forma compatta è piccolo per disegno (--segno): la misura minima dei comandi (base.css) non vale; si prende con la sua scheda e con le frecce */
+@keyframes segno-respiro { 50% { box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-accento), 0 0 0 var(--s-1) var(--c-accento-velo); } }
+@keyframes segno-posa { from { transform: translateY(calc(-1 * var(--s-2))) scale(1.06); } }
+
+.segno__etichetta {
+  position: absolute; top: calc(var(--asse-y) + var(--s-3)); left: var(--x, var(--pos));
+  width: max(var(--fotogramma-l), var(--etichetta-l, 0rem));
+  display: grid; justify-items: start; text-align: start; white-space: nowrap; pointer-events: none;
+  font-size: var(--testo-minimo); line-height: var(--interlinea-stretta); color: var(--c-testo-3);
+  transition: opacity var(--t-medio) var(--curva-standard), color var(--t-rapido) var(--curva-standard);
+}
+.segno__etichetta b { font-size: var(--testo-piccolo); font-weight: var(--peso-medio); color: var(--c-testo-2); font-variant-numeric: tabular-nums; }
+.segno__etichetta > span { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.segno__etichetta[data-vivo] b { color: var(--c-accento); }
+/* P17 (giudizio di «Guarda com'era», minore 6): dopo il punto guardato l'etichetta non sfuma più (0,4 misurava 2:1 di notte): l'ora
+   perde il grassetto e scende al grigio delle note (--c-testo-3, ≥4,5:1 nei due temi), mentre le figurine sopra restano smorzate e i
+   tratti chiari. Col contrasto alto il grigio diventa il colore del testo e la differenza la porta il peso. */
+.segno__etichetta b { transition: color var(--t-medio) var(--curva-standard), font-weight var(--t-medio) var(--curva-standard); } /* P17: cambia insieme alla figurina sopra (opacità, --t-medio); il peso si muove perché il carattere è variabile */
+.segno__etichetta[data-dopo] b { color: var(--c-testo-3); font-weight: var(--peso-normale); }
+.segno__etichetta[data-solo-ora] > span { display: none; }
+
+.testina {
+  position: absolute; top: calc(var(--asse-y) - var(--s-3)); height: var(--s-6); left: var(--pos); width: var(--filetto-forte);
+  margin-left: calc(var(--filetto-forte) / -2);
+  background: var(--c-testo-2); border-radius: var(--r-chip);
+  transition: left var(--t-entrata) var(--curva-entrata), background-color var(--t-medio) var(--curva-standard);
+}
+.testina::before { content: ""; position: absolute; top: calc(var(--s-3) - var(--s-1)); left: 50%; width: var(--s-2); height: var(--s-2); margin-left: calc(var(--s-2) / -2); border-radius: var(--r-tondo); background: inherit; }
+.testina[data-passato] { background: var(--c-ritorno-forte); }
+
+.evento {
+  position: absolute; top: var(--asse-y); left: var(--pos); transform: translate(-50%, -50%) rotate(45deg);
+  width: var(--s-3); height: var(--s-3); background: var(--c-ritorno-forte); border-radius: var(--filetto);
+  box-shadow: 0 0 0 var(--filetto-forte) var(--c-fondo);
+}
+
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  .linea { padding: var(--s-2) var(--s-4); }
+  .linea__aiuto { display: none; }
+}
+:where(:root[data-stretta]) .linea { padding: var(--s-2) var(--s-4); }
+:where(:root[data-stretta]) .linea__aiuto { display: none; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+/* N5: con il testo grande e la finestra bassa (720×450 al 200%) la linea perde le figurine e tiene punti e ore:
+   la conversazione resta da leggere. Le figurine tornano nella scheda del punto. */
+@media (max-width: 48rem) and (max-height: 40rem), (max-width: 24rem), (max-height: 28rem) and (pointer: coarse) { /* P2: sotto 24rem quattro fotogrammi non ci stanno senza toccarsi: la stessa forma compatta */
+  :root { --fotogramma-a: 0rem; --asse-y: var(--s-3); --pista-altezza: calc(var(--s-12) + var(--s-2)); }
+  .segno { top: calc(var(--asse-y) - var(--segno) / 2); width: var(--segno); height: var(--segno); border-radius: var(--r-tondo); }
+  .segno__pagina { display: none; }
+  .linea__testa { display: none; }
+  .segno__etichetta > span { display: none; }
+  .segno__etichetta--adesso { display: none; } /* la testina dice adesso; l'etichetta toccava l'ora dell'ultimo punto */
+  .segno__etichetta { width: auto; } /* P2: nella forma compatta l'etichetta è larga quanto l'ora (a 320 px la scatola vuota usciva di 6 px) */
+}
+:root:where([data-linea-compatta]) { --fotogramma-a: 0rem; --asse-y: var(--s-3); --pista-altezza: calc(var(--s-12) + var(--s-2)); }
+:where(:root[data-linea-compatta]) .segno { top: calc(var(--asse-y) - var(--segno) / 2); width: var(--segno); height: var(--segno); border-radius: var(--r-tondo); }
+:where(:root[data-linea-compatta]) .segno__pagina { display: none; }
+:where(:root[data-linea-compatta]) .linea__testa { display: none; }
+:where(:root[data-linea-compatta]) .segno__etichetta > span { display: none; }
+:where(:root[data-linea-compatta]) .segno__etichetta--adesso { display: none; }
+:where(:root[data-linea-compatta]) .segno__etichetta { width: auto; } /* P12: lo stesso con la misura vera ([data-linea-compatta]) */
+
+/* P2: la stessa forma compatta quando lo script vede che i fotogrammi non ci stanno tutti (troppi punti per la larghezza) */
+.linea[data-compatta] { --fotogramma-a: 0rem; --asse-y: var(--s-3); --pista-altezza: calc(var(--s-12) + var(--s-2)); }
+.linea[data-compatta] .segno { top: calc(var(--asse-y) - var(--segno) / 2); width: var(--segno); height: var(--segno); border-radius: var(--r-tondo); }
+.linea[data-compatta] .segno__pagina, .linea[data-compatta] .linea__testa, .linea[data-compatta] .segno__etichetta > span, .linea[data-compatta] .segno__etichetta--adesso { display: none; }
+.linea[data-compatta] .segno__etichetta { width: auto; }
+
+/* il fotogramma di adesso: la pagina com'è ora, sotto la testina (I1: la pellicola finisce nel presente) */
+.segno--adesso::after { box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-testo-2); }
+.segno__etichetta--adesso b { color: var(--c-testo); }
+
+/* il volo di «Fatto»: la copia della pagina che si posa nella linea */
+.volo {
+  position: fixed; z-index: 40; left: var(--x); top: var(--y); width: var(--l); height: var(--a);
+  overflow: hidden; border-radius: var(--r-finestra); background: var(--sito-fondo);
+  box-shadow: var(--ombra-finestra); transform-origin: 0 0; pointer-events: none;
+}
+.volo > .sito { overflow: hidden; }
+
+/* il cambio di modello a metà chat (C9): un segno neutro sull'asse, dove comincia a rispondere l'altro */
+.evento--modello { background: var(--c-testo-2); border-radius: var(--r-tondo); transform: translate(-50%, -50%); width: var(--s-2); height: var(--s-2); }
+
+/* P4, I3: alla finestra piccola, dove la frase d'aiuto e l'etichetta non stanno insieme su una riga, resta l'etichetta
+   «da fare» (l'aiuto è anche nella scheda del punto) */
+@media (max-width: 64rem) { .linea__aiuto-testo { display: none; } }
+:where(:root[data-media]) .linea__aiuto-testo { display: none; } /* P12: lo stesso con la misura vera ([data-media]) */
+/* P6 (minore del giudice): al telefono la testa della linea tiene l'etichetta «da fare», senza la frase d'aiuto */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) { .linea__aiuto { display: inline-flex; } }
+:where(:root[data-stretta]) .linea__aiuto { display: inline-flex; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+
+/* P14 (giudizio di P13, G14): coi colori forzati il sistema toglie fondi e ombre a ciò che non è testo: dell'intera linea restavano
+   le ore. L'asse, le tacche, i tratti, la testina e gli eventi si disegnano col colore del testo del sistema; i fotogrammi e i punti
+   riprendono un bordo; ciò che è vivo o richiamato prende il colore d'evidenza del sistema. */
+@media (forced-colors: active) {
+  .linea__asse, .linea__ora-tacca, .tratto, .testina, .evento, .evento--modello { forced-color-adjust: none; background: var(--fc-bordo); }
+  .tratto[data-vivo], .testina[data-passato], .evento:not(.evento--modello) { background: var(--fc-evidenza); }
+  .evento { box-shadow: 0 0 0 var(--filetto-forte) var(--fc-fondo); }
+  .segno { border: var(--filetto-forte) solid var(--fc-bordo); }
+  .segno[data-vivo], .segno[aria-pressed="true"], .segno[aria-expanded="true"] { border-color: var(--fc-evidenza); }
+}

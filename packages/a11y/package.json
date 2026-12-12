@@ -1,0 +1,34 @@
+{
+	"name": "@reasonance/a11y",
+	"version": "0.0.0",
+	"private": true,
+	"license": "SEE LICENSE IN ../../LICENSE",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./playwright": "./src/playwright.ts"
+	},
+	"scripts": {
+		"check": "svelte-check --tsconfig ./tsconfig.json",
+		"test": "vitest run",
+		"test:a11y": "vitest run a11y",
+		"test:all": "vitest run"
+	},
+	"dependencies": {
+		"@axe-core/playwright": "catalog:",
+		"axe-core": "catalog:"
+	},
+	"devDependencies": {
+		"@playwright/test": "catalog:",
+		"@sveltejs/vite-plugin-svelte": "catalog:",
+		"@vitest/browser": "catalog:",
+		"@vitest/browser-playwright": "catalog:",
+		"playwright": "catalog:",
+		"svelte": "catalog:",
+		"svelte-check": "catalog:",
+		"typescript": "catalog:",
+		"vite": "catalog:",
+		"vitest": "catalog:",
+		"vitest-browser-svelte": "catalog:"
+	}
+}

@@ -1,0 +1,30 @@
+Reasonance __VERSION__ — Linux x86_64
+
+Questo binario usa le librerie GRAFICHE e AUDIO del tuo sistema (webkit2gtk, gtk3,
+alsa, speech-dispatcher): non impacchetta nulla → nessun conflitto, resta leggero.
+Il motore della voce neurale (dettatura/lettura) è invece INCLUSO nel binario;
+i modelli si scaricano dall'app quando attivi le funzioni voce.
+
+DIPENDENZE RUNTIME (se una manca, l'app NON parte — install.sh le controlla):
+  Arch/Manjaro:  sudo pacman -S --needed webkit2gtk-4.1 gtk3 libsoup3 alsa-lib speech-dispatcher espeak-ng
+  Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 libsoup-3.0-0 libasound2 libspeechd2 espeak-ng
+  Fedora:        sudo dnf install webkit2gtk4.1 gtk3 libsoup3 alsa-lib speech-dispatcher espeak-ng
+
+INSTALLAZIONE (livello utente, niente root):
+  ./install.sh
+  → binario in ~/.local/bin, icona + voce di menu "Reasonance".
+  Disinstalla con ./uninstall.sh
+
+AVVIO MANUALE (senza installare):
+  chmod +x reasonance
+  ./reasonance
+
+Se resta bianca (raro, dipende da GPU/driver), prova:
+  WEBKIT_DISABLE_COMPOSITING_MODE=1 ./reasonance
+
+AUTO-UPDATE: incluso. All'avvio Reasonance controlla se c'è una versione più
+recente e, con il tuo consenso, si aggiorna da sola (aggiornamenti firmati).
+
+VOCE (#5): dettatura dal microfono (modalità Trascrizione o Conversazione eyes-free),
+lettura ad alta voce (voce neurale Kokoro scaricabile, fallback voce di sistema),
+comandi vocali «invia» / «annulla» / «cancella tutto». Tutto in locale, niente cloud.

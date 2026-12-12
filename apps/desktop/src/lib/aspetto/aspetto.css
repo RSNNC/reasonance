@@ -1,0 +1,137 @@
+/* Il design system nell'app: i fogli della copia di sola lettura (ORIGINE.json), nell'ordine del percorso approvato
+   (percorso/index.html). Non è una copia: è l'elenco di che cosa si carica, scritto qui. Non entrano sito.css, arrivo.css
+   e senza-script.css (porting, PIANO §2.1). Solo l'elenco: dal passo 7 (percorso-v1.8) le regole che qui erano dell'app per
+   ora (la misura minima dei comandi, il fuoco dato dal programma, `.solo-lettore`) le dà il design system (base.css). */
+@import './token.css';
+@import './componenti/base.css';
+@import './componenti/barra-titolo.css';
+@import './componenti/comando.css';
+@import './componenti/turno.css';
+@import './componenti/campo.css';
+@import './componenti/anteprima.css';
+@import './componenti/linea.css';
+@import './componenti/segnale.css';
+@import './componenti/scheda.css';
+@import './componenti/composizione.css';
+@import './componenti/menu.css';
+@import './componenti/casa.css';
+@import './componenti/impostazioni.css';
+@import './componenti/cartella.css';
+@import './componenti/elenco.css';
+@import './componenti/primo.css';
+
+/* #383, interfaccia in inglese: l'ora ha «AM»/«PM» («12:27 PM» misura 52 px a 12 px, «10:42» ne misura 31) e non va mai a capo
+   (`chat/ore.ts`), ma la colonna delle ore del disegno è larga 2,75 rem, fatta per «10:42». In inglese si allarga a 3,75 rem
+   (le cifre più larghe, «08:08 AM», lasciano 8 px d'aria): il turno, la storia, l'avviso nella conversazione, la riga del
+   giorno e la riga «Da qui risponde …» la leggono tutti dal token, e restano allineati fra loro. In italiano la regola non
+   vale e il disegno non cambia di un pixel. È un valore che manca al token: va aggiunto in `token.css` del design system. */
+:root:lang(en) {
+	--colonna-ora: 3.75rem;
+}
+
+/* ── Aggiustamenti in attesa del disegno (revisione estetica del 07/12/2026) ──────────────────────────────────────────────
+   Regole che mancano ai fogli copiati (di sola lettura, `ORIGINE.json`): qui con i soli token, perché le correzioni non
+   aspettino il prossimo porting. Ognuna dice a quale difetto risponde; quando il disegno la avrà nel suo foglio, si toglie da qui. */
+
+/* a P2: «Impostazioni» spento nel benvenuto: `.comando[disabled]` (0,2,0) vince su `.comando--discreto` e gli dava il bordo della
+   linea, così il comando spento si vedeva più di uno acceso. Resta discreto anche spento. */
+.comando--discreto[disabled] {
+	--comando-bordo: transparent;
+}
+
+/* b10: nella forma stretta la linea e i progetti della casa stavano a 16 px dal bordo, la testata e il saluto a 20 (`--s-5`).
+   Lo stesso margine, come negli altri pezzi (a 390 e a 700). */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+	.linea {
+		padding-inline: var(--s-5);
+	}
+	.casa__progetti {
+		padding-inline: var(--s-5);
+	}
+}
+:where(:root[data-stretta]) .linea {
+	padding-inline: var(--s-5);
+}
+:where(:root[data-stretta]) .casa__progetti {
+	padding-inline: var(--s-5);
+}
+
+/* a P14 (e P9): il nome di un progetto lungo («archivio-storico-dell-associazione-…») andava a capo su quattro righe e alzava tutta
+   la riga delle tessere: al telefono la casa saliva e restava un vuoto sopra il campo. Due righe al massimo, con i puntini; il nome
+   intero sta nel `title` della tessera. */
+.tessera > b {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+}
+
+/* d14: in inglese le note delle righe delle Impostazioni sono più lunghe, e il comando di «Text size» e «When you dictate» andava a
+   capo sotto il titolo mentre quello delle righe vicine restava a destra: il nome occupa lo spazio che resta e la nota va a capo
+   lei, il comando no. Solo in inglese: in italiano le righe non cambiano di un pixel. */
+/* Secondo sguardo (d N1): la regola valeva per ogni riga, e in inglese salivano a destra anche i gruppi di scelta che in italiano
+   stanno sotto la nota (Contrasto, Movimento, Quando detti, Il lettore di schermo), con la nota schiacciata su tre righe. Vale solo
+   per le righe con un comando piccolo (passi, interruttore): i gruppi di scelta fanno come in italiano. */
+:root:lang(en) .imp-riga:not(.imp-riga--pacchetto):not(:has(.segmenti)) > .imp-riga__nome {
+	flex: 1 1 14rem;
+	min-width: 0;
+}
+
+/* b22: a 390 il nome di un progetto lungo spingeva «La pagina» su una riga sua, e la testata cresceva di una riga intera. Il nome prende
+   lo spazio che resta e, se non basta, va a capo lui: «La pagina» resta sulla riga del nome. Niente puntini: il nome del progetto non si taglia. */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+	.conversazione__progetto h1 {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+	.testata__progetto {
+		max-width: 100%;
+		text-align: start;
+	}
+}
+:where(:root[data-stretta]) .conversazione__progetto h1 {
+	flex: 1 1 0;
+	min-width: 0;
+}
+:where(:root[data-stretta]) .testata__progetto {
+	max-width: 100%;
+	text-align: start;
+}
+
+/* b14 / N5 (secondo sguardo): al 200% il foglio della scheda (la conferma del ritorno) scorre, e il comando col fuoco, portato in vista,
+   finiva sul bordo (767 su 768 px): l'anello del fuoco usciva tagliato. Lo scorrimento lascia sotto il comando il riempimento del
+   foglio e l'anello, come il percorso, dove il foglio scorre fino in fondo e il comando ha spazio sotto. */
+.scheda__comandi .comando {
+	scroll-margin-block-end: calc(var(--s-6) + var(--anello) + var(--anello-scarto));
+}
+
+/* b15 / N2 (secondo sguardo): «Ferma» (e ogni fine di turno) faceva salire la conversazione di ~130 px e poi ridiscendere. Due cause.
+   1. I comandi del turno (copia, leggi, rifai: `.turno__azioni`, `position: absolute` in fondo all'esito) finché l'esito sale ha un
+      `transform` e diventa il loro riferimento: finivano in colonna sotto di lui, la conversazione (attaccata in fondo) saliva della
+      loro altezza e poi, a fine arrivo, ridiscendeva con le icone al loro posto. Finché il pezzo arriva (`data-arriva`, arrivo.ts)
+      l'esito taglia ciò che gli sta sotto (`overflow: clip`): i comandi non allungano la conversazione, restano nel giro del Tab,
+      e se il fuoco ci entra il taglio si toglie (il fuoco rivela). Solo col puntatore: al tocco stanno nella riga dell'esito
+      (`position: static`) e salgono con lui.
+   2. Ciò che nasce a turno finito (esito, file, immagini, nota, domanda) teneva il suo posto, invisibile, mentre il passo si chiudeva in
+      altezza: il turno cresceva e poi calava. Ora il passo sfuma al suo posto e ciò che arriva prende il suo posto a passo finito
+      (`data-passo-in-uscita`, Turno.svelte), come nel percorso: nel frattempo sta fuori dal flusso, grande zero e tagliato (una riga
+      della griglia, anche vuota, terrebbe il suo spazio fra le righe), ma resta nel disegno e nel giro del Tab; se il fuoco ci
+      entra, si mostra. */
+@media (hover: hover) {
+	.turno__esito[data-arriva]:not(:focus-within) {
+		overflow: clip;
+		overflow-clip-margin: calc(var(--anello) + var(--anello-scarto));
+	}
+}
+.turno[data-passo-in-uscita]
+	> :is(.turno__file, .turno__immagini, .turno__nota--rimasto, .turno__esito, .turno__chiede):not(
+		:focus-within
+	) {
+	position: absolute;
+	inline-size: 0;
+	block-size: 0;
+	margin: 0;
+	padding: 0;
+	overflow: clip;
+}

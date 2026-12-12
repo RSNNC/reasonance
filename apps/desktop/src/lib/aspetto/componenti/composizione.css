@@ -1,0 +1,154 @@
+/* Composizione del primo schermo — .app
+   Regola (computer): a sinistra la conversazione, a destra il risultato; in basso una fascia sola che tiene insieme
+   il campo della domanda e la linea del lavoro, allineati: si chiede a sinistra, si vede il tempo a destra.
+   Fonte: due aree a colonne con il pannello dell'agente accanto al risultato sono il tratto comune delle superfici di
+   lavoro con un'AI (C0001: R01, R02, R03, R04, R19, R20, R21, R25; R13 con il pannello Agent); qui la conversazione sta a
+   sinistra perché si legge prima ciò che si è chiesto, poi ciò che è nato (scelta).
+   Telefono (S5 non confermata: il telefono come telecomando): una colonna sola con lo stato prima di tutto; la linea
+   del lavoro sopra il campo; l'anteprima si apre a tutto schermo. */
+
+.app {
+  height: var(--altezza-finestra); height: var(--altezza-finestra-dinamica);
+  display: grid;
+  grid-template-rows: var(--barra-titolo) minmax(0, 1fr);
+  overflow: hidden;
+}
+.app__corpo {
+  display: grid; min-height: 0;
+  grid-template-columns: var(--colonna-conversazione) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "testa anteprima"
+    "turni anteprima"
+    "campo linea";
+}
+.conversazione__testa { grid-area: testa; }
+.conversazione__turni { grid-area: turni; }
+.conversazione__campo { grid-area: campo; }
+.anteprima { grid-area: anteprima; }
+.linea { grid-area: linea; }
+.conversazione__testa, .conversazione__turni, .conversazione__campo { background: var(--c-superficie); }
+.conversazione__testa {
+  display: grid; gap: var(--s-1);
+  padding: var(--s-5) var(--s-6) var(--s-4);
+}
+.conversazione__progetto { display: flex; align-items: center; gap: var(--s-2); }
+.conversazione__progetto h1 { font-size: var(--testo-grande); font-weight: var(--peso-forte); letter-spacing: var(--spaziatura-titolo); line-height: var(--interlinea-stretta); }
+.conversazione__progetto .comando { margin-inline-start: auto; }
+.conversazione__dove { font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+/* La testata si tocca (D11): il nome del progetto apre il suo menu (chat nuova, i progetti); nella frase-configurazione
+   (P3) la cartella e l'AI aprono la loro scelta. Si riconoscono dal filetto puntinato sotto, che diventa pieno al passaggio. */
+.testata__progetto {
+  display: inline-flex; align-items: center; gap: var(--s-1); margin-inline-start: calc(-1 * var(--s-1)); padding: 0 var(--s-1);
+  border: 0; border-radius: var(--r-comando); background: transparent; color: inherit; font: inherit; letter-spacing: inherit;
+  transition: background-color var(--t-rapido) var(--curva-standard);
+}
+.testata__progetto .icona { color: var(--c-testo-3); }
+.testata__progetto:hover, .testata__progetto[aria-expanded="true"] { background: var(--c-superficie-alta); }
+.testata__scelta {
+  padding: 0; border: 0; background: transparent; color: var(--c-testo-2); font-weight: var(--peso-medio);
+  text-decoration: underline dotted var(--c-linea-forte); text-underline-offset: var(--s-1); text-decoration-thickness: var(--filetto);
+  transition: color var(--t-rapido) var(--curva-standard), text-decoration-color var(--t-rapido) var(--curva-standard);
+}
+.testata__scelta:hover, .testata__scelta[aria-expanded="true"] { color: var(--c-testo); text-decoration-style: solid; text-decoration-color: currentColor; }
+/* P13: la cartella e l'AI sono parole dentro la frase «Lavoriamo nella cartella … con …»: come i collegamenti in una frase restano alte
+   come la riga (l'eccezione «in linea» di WCAG 2.5.8) e la misura minima dei comandi (base.css) non vale; alzarle a 24 px (44 al tocco)
+   spingeva giù la conversazione del primo schermo scelto di 4,5 px (24,5 al telefono). */
+.testata__scelta { min-block-size: 0; }
+.conversazione__dove b { color: var(--c-testo-2); font-weight: var(--peso-medio); }
+.conversazione__dove .file { color: var(--c-testo-2); }
+.conversazione__turni {
+  overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: var(--s-8);
+  padding: var(--s-6) var(--s-6) var(--s-6) var(--s-2);
+  scrollbar-width: thin; scrollbar-color: transparent transparent;
+  transition: scrollbar-color var(--t-medio) var(--curva-standard);
+}
+.conversazione__turni:hover, .conversazione__turni:focus-within { scrollbar-color: var(--c-linea-forte) transparent; }
+.conversazione__turni > :first-child { margin-top: auto; }
+.conversazione__campo { padding: var(--s-3) var(--s-6) var(--s-5); } /* il campo si allinea al titolo e alla conversazione */
+.solo-telefono { display: none; }
+
+.evento-riga {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3);
+  padding: var(--s-2) var(--s-3); border-radius: var(--r-comando);
+  background: var(--c-ritorno-velo); color: var(--c-ritorno); font-size: var(--testo-piccolo);
+}
+.evento-riga .ora { color: var(--c-ritorno); }
+/* v1.8.17 (#392) — «Annulla il ritorno» che chiede, dentro la sua riga. Quando annullare il ritorno butterebbe via altro lavoro (le risposte arrivate dopo, o un file toccato a
+   mano) la riga non apre una finestra al centro: si allarga di una domanda sotto la sua frase, con ciò che tornerebbe, e due comandi. Si apre e si chiude come una riga del registro
+   (altezza e dissolvenza, `--t-medio` e `--t-uscita`). Quando il ritorno è tutto ciò che cambierebbe, il comando agisce subito e non chiede. */
+.evento-riga__conferma { flex: 1 1 100%; min-width: 0; display: grid; gap: var(--s-2); color: var(--c-testo-2); overflow-wrap: anywhere; } /* niente overflow: hidden: taglierebbe l'anello del fuoco dei comandi; si taglia solo mentre si allarga (app.js) */
+.evento-riga__conferma[hidden] { display: none; }
+.evento-riga__conferma p { margin: 0; text-wrap: pretty; }
+.evento-riga__titolo { color: var(--c-testo); font-weight: var(--peso-medio); font-size: var(--testo-base); } /* v1.8.18: il titolo si distingue per la grandezza, non solo per il peso */
+.evento-riga__conferma b { color: var(--c-ritorno); font-weight: var(--peso-medio); }
+.evento-riga__file { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; color: var(--c-testo-2); }
+.evento-riga__file code { color: var(--c-testo); font-size: var(--testo-minimo); } /* un nome di file lungo si spezza dove serve: a testo grande una colonna stretta non lo regge intero (min-width: 0 sulla domanda, overflow-wrap sopra) */
+/* v1.8.18 (giudizio #392): ciò che non torna sta in sottofondo, nella misura delle note, e il suo testo resta il secondo (il terzo sull'ambra fa 4,4:1) */
+.evento-riga__nota { font-size: var(--testo-minimo); color: var(--c-testo-2); }
+.evento-riga__comandi { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.evento-riga__comandi .comando--discreto:not(:hover) { --comando-testo: var(--c-testo-2); } /* il grigio delle note sul fondo ambra della riga fa 4,4:1 (axe, app): qui il testo secondo */
+/* Nelle finestre basse e a testo grande la domanda può essere più alta di ciò che la lista lascia in vista: il titolo e i due comandi stanno in cima, e ciò che tornerebbe sotto, da leggere scorrendo
+   la lista (limite dichiarato in metodo.config.mjs). Il comando sicuro e quello che conferma non finiscono mai sotto il bordo; l'ordine di Tab non cambia (i comandi sono i soli che si raggiungono). */
+:root:is([data-schermo-basso], [data-bassa], [data-testo-grande], [data-misura="150"], [data-misura="175"], [data-misura="200"]) .evento-riga__titolo { order: -2; font-size: inherit; } /* v1.8.18: dove manca lo spazio il titolo torna alla misura della riga (a 150% in WebKit, in 1280×720, il titolo grande tagliava i comandi di 2 px) */
+:root:is([data-schermo-basso], [data-bassa], [data-testo-grande], [data-misura="150"], [data-misura="175"], [data-misura="200"]) .evento-riga__comandi { order: -1; }
+.evento-riga--modello { display: grid; grid-template-columns: var(--colonna-ora) minmax(0, 1fr); gap: var(--s-3); background: transparent; color: var(--c-testo-3); padding: 0 0 0 var(--s-4); }
+.evento-riga--modello .ora { color: var(--c-testo-3); }
+
+/* schermo basso (1366×768 lascia circa 640 px): la linea e la testa si stringono, niente si taglia */
+@media (max-height: 42rem) {
+  .conversazione__testa { padding-block: var(--s-3); }
+  .conversazione__turni { gap: var(--s-6); padding-block: var(--s-4); }
+  .anteprima { padding-block: var(--s-3); }
+}
+:where(:root[data-schermo-basso]) .conversazione__testa { padding-block: var(--s-3); }
+:where(:root[data-schermo-basso]) .conversazione__turni { gap: var(--s-6); padding-block: var(--s-4); }
+:where(:root[data-schermo-basso]) .anteprima { padding-block: var(--s-3); } /* P12: lo stesso con la misura vera ([data-schermo-basso]) */
+
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  .app { grid-template-rows: minmax(0, 1fr); }
+  .app__corpo {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "testa" "turni" "linea" "campo";
+  }
+  .conversazione__testa, .conversazione__turni, .conversazione__campo { border-inline-end: 0; }
+  .conversazione__testa { padding: var(--s-3) var(--s-5); }
+  .conversazione__turni { padding: var(--s-4) var(--s-4) var(--s-4) var(--s-1); gap: var(--s-6); }
+  .conversazione__campo { padding: var(--s-2) var(--s-3) var(--s-3); border-top: 0; }
+  .linea { background: var(--c-superficie); }
+  .solo-telefono { display: revert; }
+  .comando.solo-telefono { display: inline-flex; }
+  .solo-computer { display: none; }
+}
+:where(:root[data-stretta]) .app { grid-template-rows: minmax(0, 1fr); }
+:where(:root[data-stretta]) .app__corpo { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: "testa" "turni" "linea" "campo"; }
+:where(:root[data-stretta]) .conversazione__testa, :where(:root[data-stretta]) .conversazione__turni, :where(:root[data-stretta]) .conversazione__campo { border-inline-end: 0; }
+:where(:root[data-stretta]) .conversazione__testa { padding: var(--s-3) var(--s-5); }
+:where(:root[data-stretta]) .conversazione__turni { padding: var(--s-4) var(--s-4) var(--s-4) var(--s-1); gap: var(--s-6); }
+:where(:root[data-stretta]) .conversazione__campo { padding: var(--s-2) var(--s-3) var(--s-3); border-top: 0; }
+:where(:root[data-stretta]) .linea { background: var(--c-superficie); }
+:where(:root[data-stretta]) .solo-telefono { display: revert; }
+:where(:root[data-stretta]) .comando.solo-telefono { display: inline-flex; }
+:where(:root[data-stretta]) .solo-computer { display: none; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+
+/* P8 (aggiunta per il porting): i nomi lunghi. Il nome del progetto va a capo bilanciato, al massimo su due righe (poi i puntini; il
+   nome intero resta nel nome del comando per chi legge con il lettore di schermo), con la freccia accanto. Nella frase la cartella
+   va a capo dove può, anche dentro il nome (trattini, trattini bassi), senza uscire dalla colonna; la frase va a capo senza orfane. */
+.testata__progetto > span { text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; text-align: start; }
+.conversazione__dove { text-wrap: pretty; }
+.testata__scelta { overflow-wrap: anywhere; text-align: start; }
+
+/* P12: la forma stretta che viene dalla misura vera del testo (forma.js) può cadere in una finestra larga: 1366×640 con il testo al
+   150% è stretta per l'altezza, non per la larghezza. Lì la colonna sola non va da un bordo all'altro (righe di cento caratteri): la
+   testa, la conversazione (o la casa), la linea e il campo stanno in mezzo, larghi al più una riga di lettura comoda. Fino a quella larghezza non
+   cambia niente. */
+:where(:root[data-stretta]) :is(.conversazione__testa, .conversazione__turni, .conversazione__campo, .linea, .casa__inizio, .casa__progetti) { justify-self: center; width: min(100%, var(--colonna-stretta)); }
+
+/* Colori forzati (revisione estetica, c P6): la riga del ritorno («Sei tornato a com'era alle …», «Ritorno annullato …», il ritorno che non
+   riesce) era riconoscibile solo dal fondo giallo, che il sistema toglie: restava una frase come quelle del turno. Con un bordo di sistema è
+   una riga a sé, con l'ora a sinistra e il suo comando dentro; il cambio di modello («Da qui risponde …») resta una riga quieta. */
+@media (forced-colors: active) {
+  .evento-riga:not(.evento-riga--modello) { border: var(--filetto) solid var(--fc-bordo); }
+}

@@ -1,0 +1,18 @@
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+*.svg text
+*.ttf binary
+
+# la copia di sola lettura del design system (porting, PIANO §2.1): i byte restano quelli della repo del design system,
+# senza conversioni dei fine riga, perché aspetto-origine.test.ts ne controlla le impronte (l'OFL di DM Sans ha CRLF)
+apps/desktop/src/lib/aspetto/token.css -text
+apps/desktop/src/lib/aspetto/componenti/** -text
+apps/desktop/src/lib/aspetto/caratteri/** -text
+apps/desktop/src/lib/aspetto/icone.svg -text
+
+# i dati di pdf.js (#388): copia di sola lettura, i byte restano quelli del pacchetto (impronte in ORIGINE.json)
+apps/desktop/static/pdfjs/** -text

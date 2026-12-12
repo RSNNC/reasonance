@@ -1,0 +1,749 @@
+// Finto server dei modelli che REGISTRA le richieste (#261, 06/11/2026): per vedere che cosa arriva davvero al
+// modello quando lo chiama una CLI (le istruzioni di Reasonance, gli strumenti dell'anteprima), senza account e
+// senza spendere niente. Risponde «ok» in tre lingue:
+// - Anthropic Messages (`/v1/messages`): Claude Code con ANTHROPIC_BASE_URL + ANTHROPIC_API_KEY;
+// - OpenAI Responses (`/v1/responses`): Codex con un fornitore che punta qui;
+// - OpenAI Chat Completions (`/v1/chat/completions`): Qwen con `--auth-type openai`, opencode con un fornitore
+//   compatibile OpenAI.
+// Ogni corpo ricevuto finisce, intero, in `$FINTO_CORPI/<n>-<percorso>.json`.
+//
+//   FINTO_CORPI=/tmp/corpi node apps/desktop/e2e-tauri/finto-modello.mjs   (porta: FINTO_PORTA, 18767)
+import http from 'node:http';
+import { vitaDelFinto } from './finto-vita.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const PORTA = Number(process.env.FINTO_PORTA || 18767);
+const CORPI = process.env.FINTO_CORPI;
+if (CORPI) fs.mkdirSync(CORPI, { recursive: true });
+let n = 0;
+
+function registra(url, corpo) {
+	if (!CORPI) return;
+	n += 1;
+	const nome = `${String(n).padStart(3, '0')}-${url.split('?')[0].replace(/[^a-z0-9]+/gi, '_')}.json`;
+	fs.writeFileSync(path.join(CORPI, nome), corpo || '{}');
+}
+
+function sse(res, eventi, conNome) {
+	res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+	for (const e of eventi) {
+		if (conNome) res.write(`event: ${e.type}\n`);
+		res.write(`data: ${JSON.stringify(e)}\n\n`);
+	}
+	if (!conNome) res.write('data: [DONE]\n\n');
+	res.end();
+}
+
+const json = (res, v) => {
+	res.writeHead(200, { 'content-type': 'application/json' });
+	res.end(JSON.stringify(v));
+};
+
+// La frase-spia PROVA-AZIONI (#374): il «modello» chiede alla CLI di scrivere un file, eseguire un comando e guardare
+// l'anteprima, con i nomi di QUELLA CLI (riconosciuta dagli strumenti che offre). Servono le righe vere che ogni CLI scrive
+// per le sue azioni: diventano gli esempi delle prove dei lettori e delle tabelle delle ricette.
+const AZIONI = 'PROVA-AZIONI';
+const chiedeAzioni = (messaggi) =>
+	JSON.stringify([...messaggi].reverse().find((m) => m.role === 'user')?.content ?? '').includes(
+		AZIONI
+	);
+const nomiStrumenti = (j) =>
+	(j.tools ?? []).map((t) => t.name ?? t.function?.name).filter((n) => typeof n === 'string');
+/** Il nome dello strumento dell'anteprima come lo offre la CLI (opencode: `reasonance-browser_…`); se lo differisce
+ *  (Claude, Qwen), quello con il prefisso MCP. */
+const nomeAnteprima = (j) =>
+	nomiStrumenti(j).find((n) => n.endsWith('browser_snapshot')) ??
+	'mcp__reasonance-browser__browser_snapshot';
+
+/** Le azioni da chiedere, coi nomi della CLI. */
+function azioniPer(j) {
+	const nomi = nomiStrumenti(j);
+	const anteprima = { nome: nomeAnteprima(j), args: {} };
+	// Reasonance stessa, con una chiave e senza CLI (`agent_tools.rs`): `write_file` con `path`, e niente anteprima
+	if (nomi.includes('edit_file') && nomi.includes('list_dir'))
+		return [
+			{ nome: 'write_file', args: { path: 'nota.txt', content: 'hello\n' } },
+			{ nome: 'bash', args: { command: 'echo ciao' } }
+		];
+	if (nomi.includes('Write'))
+		return [
+			{ nome: 'Write', args: { file_path: 'nota.txt', content: 'hello\n' } },
+			{ nome: 'Bash', args: { command: 'echo ciao', description: 'Say hi' } },
+			anteprima
+		];
+	if (nomi.includes('run_shell_command'))
+		return [
+			{ nome: 'write_file', args: { file_path: 'nota.txt', content: 'hello\n' } },
+			{ nome: 'run_shell_command', args: { command: 'echo ciao' } },
+			anteprima
+		];
+	if (nomi.includes('bash'))
+		return [
+			{ nome: 'write', args: { filePath: 'nota.txt', content: 'hello\n' } },
+			{ nome: 'bash', args: { command: 'echo ciao', description: 'Say hi' } },
+			anteprima
+		];
+	return [];
+}
+
+// La frase-spia PROVA-RIPRISTINO (#353): il «modello» chiede alla CLI UN comando nel terminale che riscrive `index.html`,
+// cancella `vecchio.txt` e crea `nuovo.txt`. Il punto di ripristino deve riportare indietro anche ciò che fa un comando:
+// il `/rewind` di Claude Code segue solo i suoi strumenti dei file. Vale per il turno in cui la frase è l'ultima domanda
+// (non per i turni dopo, che hanno i loro `tool_result`).
+const RIPRISTINO = 'PROVA-RIPRISTINO';
+const COMANDO_RIPRISTINO =
+	"printf '<h1>ROVINATA</h1>\\n' > index.html && rm vecchio.txt && printf 'nuovo\\n' > nuovo.txt";
+// la nota di Reasonance davanti al messaggio dopo un ritorno (#353/#381) cita la domanda di allora, frase-spia compresa:
+// non è una richiesta della persona, e non deve rifare il comando
+const senzaNota = (testo) => testo.replace(/\[Note from Reasonance[^\]]*\]/g, '');
+const chiedeRipristino = (messaggi) => {
+	const u = messaggi.at(-1);
+	const c = JSON.stringify(u?.content ?? '');
+	return u?.role === 'user' && senzaNota(c).includes(RIPRISTINO) && !c.includes('"tool_result"');
+};
+
+// La frase-spia PROVA-COMMIT (Reasonance coautore, 10/12/2026): il «modello» chiede alla CLI UN comando che salva il lavoro
+// con git (nella cartella del progetto, come farebbe un agente): la riga «Co-authored-by: Reasonance» la mette git, con gli
+// hook che Reasonance dà alla sessione (`coautore.rs`), non il modello.
+const COMMIT = 'PROVA-COMMIT';
+const COMANDO_COMMIT =
+	"printf 'riga\\n' >> nota.txt && git init -q && git add -A && git -c user.name=Marta -c user.email=marta@casa.it commit -q -m 'Lavoro della AI'";
+const chiedeCommit = (messaggi) => {
+	const u = messaggi.at(-1);
+	const c = JSON.stringify(u?.content ?? '');
+	return u?.role === 'user' && senzaNota(c).includes(COMMIT) && !c.includes('"tool_result"');
+};
+
+// La frase-spia PROVA-RAGIONA (#377): il «modello» manda prima un ragionamento con la parola SPIA-PENSIERO, nel formato
+// di ciascuna API, poi risponde «ok». Serve a vedere se la CLI lo passa nel suo flusso e se il lettore lo raccoglie.
+const RAGIONA = 'PROVA-RAGIONA';
+const PENSIERO = 'SPIA-PENSIERO: I will look at the folder first.';
+const chiedeRagionamento = (v) => JSON.stringify(v ?? '').includes(RAGIONA);
+
+// La frase-spia PROVA-FILE (#376): il «modello» risponde nominando dei file come fa Claude (percorsi relativi in codice
+// inline, con la riga) e un link `file://` fuori dal progetto. I file li mette nel progetto la prova
+// (`file-nelle-risposte.e2e.js`).
+const FILE = 'PROVA-FILE';
+const TESTO_FILE =
+	'Ho scritto `relazione.docx` e `grafico.png`; le immagini le rigenera `rigenera.sh:2`. ' +
+	'Non ho lanciato `installa.AppImage`. Il modello: [modello.docx](file:///etc/reasonance-modello.docx).';
+/** Il testo della risposta: quello dei file se l'ultima domanda lo chiede, se no «ok». */
+const testoPer = (messaggi) =>
+	JSON.stringify([...messaggi].reverse().find((m) => m.role === 'user') ?? '').includes(FILE)
+		? TESTO_FILE
+		: 'ok';
+
+// Le frasi-spia PROVA-DOMANDA e PROVA-DOMANDA-STRUMENTO (#356): la domanda dell'agente.
+// - PROVA-DOMANDA: il «modello» fa una domanda A PAROLE e finisce il turno, come un agente a cui si è tolto lo strumento
+//   delle domande. Quando poi arriva la risposta della persona risponde «Ricevuto: …» con le sue parole, così si vede che
+//   è arrivata come un messaggio normale, e che dopo la domanda il modello non ha deciso da solo.
+// - PROVA-DOMANDA-STRUMENTO: il «modello» chiama lo STRUMENTO delle domande che la CLI gli offre (`AskUserQuestion` di
+//   Claude, `request_user_input` di Codex, `ask_user_question` di Qwen, `question` di opencode); se la CLI non glielo offre
+//   (perché la ricetta lo ha tolto) lo dice a parole: «SENZA-STRUMENTO-DI-DOMANDA». Se la CLI gli restituisce un risultato
+//   senza che la persona abbia risposto, il «modello» va avanti da solo («PROCEDO-DA-SOLO»): è ciò che la #356 vieta, e la
+//   prova lo cerca.
+const DOMANDA = 'PROVA-DOMANDA';
+const DOMANDA_STRUMENTO = 'PROVA-DOMANDA-STRUMENTO';
+// PROVA-DOMANDA-FORZATA (Anthropic): il «modello» chiama `AskUserQuestion` anche se la CLI non gliel'ha offerto (un modello che lo
+// ricorda dal suo addestramento). Serve a vedere le righe VERE che la CLI scrive in quel caso (il tool_use e il risultato
+// d'errore «No such tool»): ciò che il nucleo deve saper leggere se la domanda compare nel flusso.
+const DOMANDA_FORZATA = 'PROVA-DOMANDA-FORZATA';
+const TESTO_DOMANDA =
+	'Il modulo in inglese lo metto nella stessa pagina, sotto quello in italiano, o in una pagina a parte?';
+const STRUMENTI_DI_DOMANDA = [
+	'AskUserQuestion',
+	'ask_user_question',
+	'request_user_input',
+	'ask_user',
+	'question'
+];
+const testoDi = (v) =>
+	typeof v === 'string'
+		? v
+		: Array.isArray(v)
+			? v.map(testoDi).join(' ')
+			: v && typeof v === 'object'
+				? [v.text, v.input_text, testoDi(v.content)].filter(Boolean).join(' ')
+				: '';
+/** Le parole dell'ultimo messaggio della persona (non un risultato di strumento), senza la nota di Reasonance. */
+const ultimaDellaPersona = (elementi) => {
+	const m = [...elementi]
+		.reverse()
+		.find(
+			(x) =>
+				x.role === 'user' &&
+				!JSON.stringify(x.content ?? '').includes('"tool_result"') &&
+				testoDi(x.content).trim() !== ''
+		);
+	return senzaNota(testoDi(m?.content));
+};
+const diceLaFrase = (elementi, frase) => ultimaDellaPersona(elementi).includes(frase);
+/** Il nome dello strumento delle domande che la CLI offre, se lo offre. */
+const strumentoDiDomanda = (j) => nomiStrumenti(j).find((n) => STRUMENTI_DI_DOMANDA.includes(n));
+/** La domanda a parole ha già avuto la sua risposta: l'ultimo messaggio della persona non è la frase-spia. */
+const domandaRisposta = (elementi) =>
+	JSON.stringify(elementi.filter((x) => x.role === 'assistant')).includes(TESTO_DOMANDA) &&
+	!ultimaDellaPersona(elementi).includes(DOMANDA);
+/** Le parole del «modello» per la domanda: a parole, la ricezione della risposta, o niente (null = «ok» di sempre). */
+function paroleDellaDomanda(elementi, j, dopoLoStrumento) {
+	if (domandaRisposta(elementi)) return `Ricevuto: ${ultimaDellaPersona(elementi)}`;
+	if (diceLaFrase(elementi, DOMANDA_FORZATA) && !diceLaFrase(elementi, DOMANDA_STRUMENTO))
+		return dopoLoStrumento ? 'PROCEDO-DA-SOLO: ho deciso io.' : null;
+	if (diceLaFrase(elementi, DOMANDA_STRUMENTO))
+		return dopoLoStrumento
+			? 'PROCEDO-DA-SOLO: ho deciso io.'
+			: strumentoDiDomanda(j)
+				? null
+				: 'SENZA-STRUMENTO-DI-DOMANDA';
+	if (diceLaFrase(elementi, DOMANDA)) return TESTO_DOMANDA;
+	return null;
+}
+/** Che cosa chiede lo strumento delle domande, nella forma di ciascuna CLI (la forma vera di `AskUserQuestion`). */
+const ARGOMENTI_DOMANDA = {
+	questions: [
+		{
+			question: TESTO_DOMANDA,
+			header: 'Lingue',
+			multiSelect: false,
+			options: [
+				{ label: 'Nella stessa pagina', description: 'Sotto il modulo in italiano' },
+				{ label: 'In una pagina a parte', description: 'Un indirizzo suo' }
+			]
+		}
+	]
+};
+
+function anthropic(res, j) {
+	const messaggi = j.messages ?? [];
+	if (j.stream && chiedeRagionamento([...messaggi].reverse().find((m) => m.role === 'user'))) {
+		const m = {
+			id: 'msg_pensa',
+			type: 'message',
+			role: 'assistant',
+			model: j.model ?? 'finto',
+			content: [],
+			stop_reason: null,
+			stop_sequence: null,
+			usage: { input_tokens: 10, output_tokens: 1 }
+		};
+		return sse(
+			res,
+			[
+				{ type: 'message_start', message: m },
+				{
+					type: 'content_block_start',
+					index: 0,
+					content_block: { type: 'thinking', thinking: '', signature: '' }
+				},
+				{
+					type: 'content_block_delta',
+					index: 0,
+					delta: { type: 'thinking_delta', thinking: PENSIERO }
+				},
+				{
+					type: 'content_block_delta',
+					index: 0,
+					delta: { type: 'signature_delta', signature: 'firma' }
+				},
+				{ type: 'content_block_stop', index: 0 },
+				{ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+				{ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'ok' } },
+				{ type: 'content_block_stop', index: 1 },
+				{
+					type: 'message_delta',
+					delta: { stop_reason: 'end_turn', stop_sequence: null },
+					usage: { output_tokens: 1 }
+				},
+				{ type: 'message_stop' }
+			],
+			true
+		);
+	}
+	const giaFatto = JSON.stringify(messaggi).includes('"tool_result"');
+	// PROVA-DOMANDA-STRUMENTO (#356): il «modello» chiama lo strumento delle domande, se la CLI glielo offre
+	const forzata = diceLaFrase(messaggi, DOMANDA_FORZATA);
+	const strumentoDomanda = strumentoDiDomanda(j) ?? (forzata ? 'AskUserQuestion' : undefined);
+	if (
+		j.stream &&
+		!giaFatto &&
+		(diceLaFrase(messaggi, DOMANDA_STRUMENTO) || forzata) &&
+		strumentoDomanda
+	)
+		return sse(
+			res,
+			[
+				{
+					type: 'message_start',
+					message: {
+						id: 'msg_domanda',
+						type: 'message',
+						role: 'assistant',
+						model: j.model ?? 'finto',
+						content: [],
+						stop_reason: null,
+						stop_sequence: null,
+						usage: { input_tokens: 10, output_tokens: 1 }
+					}
+				},
+				{
+					type: 'content_block_start',
+					index: 0,
+					content_block: {
+						type: 'tool_use',
+						id: 'toolu_domanda',
+						name: strumentoDomanda,
+						input: {}
+					}
+				},
+				{
+					type: 'content_block_delta',
+					index: 0,
+					delta: { type: 'input_json_delta', partial_json: JSON.stringify(ARGOMENTI_DOMANDA) }
+				},
+				{ type: 'content_block_stop', index: 0 },
+				{
+					type: 'message_delta',
+					delta: { stop_reason: 'tool_use', stop_sequence: null },
+					usage: { output_tokens: 1 }
+				},
+				{ type: 'message_stop' }
+			],
+			true
+		);
+	const parole = j.stream ? paroleDellaDomanda(messaggi, j, giaFatto) : null;
+	const ripristino = j.stream && chiedeRipristino(messaggi);
+	const commit = j.stream && chiedeCommit(messaggi);
+	if ((j.stream && chiedeAzioni(messaggi) && !giaFatto) || ripristino || commit) {
+		const azioni = commit
+			? [{ nome: 'Bash', args: { command: COMANDO_COMMIT, description: 'Commit the work' } }]
+			: ripristino
+				? [{ nome: 'Bash', args: { command: COMANDO_RIPRISTINO, description: 'Rewrite the page' } }]
+				: azioniPer(j);
+		const eventi = [
+			{
+				type: 'message_start',
+				message: {
+					id: 'msg_azioni',
+					type: 'message',
+					role: 'assistant',
+					model: j.model ?? 'finto',
+					content: [],
+					stop_reason: null,
+					stop_sequence: null,
+					usage: { input_tokens: 10, output_tokens: 1 }
+				}
+			}
+		];
+		azioni.forEach((a, i) => {
+			eventi.push(
+				{
+					type: 'content_block_start',
+					index: i,
+					content_block: { type: 'tool_use', id: `toolu_${i}`, name: a.nome, input: {} }
+				},
+				{
+					type: 'content_block_delta',
+					index: i,
+					delta: { type: 'input_json_delta', partial_json: JSON.stringify(a.args) }
+				},
+				{ type: 'content_block_stop', index: i }
+			);
+		});
+		eventi.push(
+			{
+				type: 'message_delta',
+				delta: { stop_reason: 'tool_use', stop_sequence: null },
+				usage: { output_tokens: 1 }
+			},
+			{ type: 'message_stop' }
+		);
+		return sse(res, eventi, true);
+	}
+	const msg = {
+		id: 'msg_finto',
+		type: 'message',
+		role: 'assistant',
+		model: j.model ?? 'finto',
+		content: [],
+		stop_reason: null,
+		stop_sequence: null,
+		usage: { input_tokens: 10, output_tokens: 1 }
+	};
+	if (!j.stream)
+		return json(res, {
+			...msg,
+			content: [{ type: 'text', text: testoPer(messaggi) }],
+			stop_reason: 'end_turn'
+		});
+	sse(
+		res,
+		[
+			{ type: 'message_start', message: msg },
+			{ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+			{
+				type: 'content_block_delta',
+				index: 0,
+				delta: { type: 'text_delta', text: parole ?? testoPer(messaggi) }
+			},
+			{ type: 'content_block_stop', index: 0 },
+			{
+				type: 'message_delta',
+				delta: { stop_reason: 'end_turn', stop_sequence: null },
+				usage: { output_tokens: 1 }
+			},
+			{ type: 'message_stop' }
+		],
+		true
+	);
+}
+
+function chat(res, j) {
+	const base = {
+		id: 'chat_finto',
+		object: 'chat.completion.chunk',
+		created: 0,
+		model: j.model ?? 'finto'
+	};
+	const usage = { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 };
+	if (!j.stream)
+		return json(res, {
+			...base,
+			object: 'chat.completion',
+			choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+			usage
+		});
+	// La frase-spia PROVA-STRUMENTO (#262): il «modello» chiama lo strumento dell'anteprima, poi risponde. Il nome è quello
+	// con cui Qwen presenta gli strumenti MCP (`mcp__<server>__<strumento>`).
+	const messaggi = j.messages ?? [];
+	if (j.stream && chiedeRagionamento([...messaggi].reverse().find((m) => m.role === 'user')))
+		// il ragionamento come lo mandano i compatibili OpenAI (DeepSeek, Qwen): `reasoning_content` nel delta
+		return sse(res, [
+			{
+				...base,
+				choices: [
+					{
+						index: 0,
+						delta: { role: 'assistant', reasoning_content: PENSIERO },
+						finish_reason: null
+					}
+				]
+			},
+			{ ...base, choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: null }] },
+			{ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage }
+		]);
+	if (j.stream && chiedeAzioni(messaggi) && !messaggi.some((m) => m.role === 'tool')) {
+		const azioni = azioniPer(j);
+		return sse(res, [
+			{
+				...base,
+				choices: [
+					{
+						index: 0,
+						delta: {
+							role: 'assistant',
+							tool_calls: azioni.map((a, i) => ({
+								index: i,
+								id: `call_${i}`,
+								type: 'function',
+								function: { name: a.nome, arguments: JSON.stringify(a.args) }
+							}))
+						},
+						finish_reason: null
+					}
+				]
+			},
+			{ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }], usage }
+		]);
+	}
+	// PROVA-DOMANDA-STRUMENTO (#356): il «modello» chiama lo strumento delle domande, se la CLI glielo offre
+	const strumentoDomanda = strumentoDiDomanda(j);
+	const dopoLoStrumento = messaggi.some((m) => m.role === 'tool');
+	if (j.stream && !dopoLoStrumento && diceLaFrase(messaggi, DOMANDA_STRUMENTO) && strumentoDomanda)
+		return sse(res, [
+			{
+				...base,
+				choices: [
+					{
+						index: 0,
+						delta: {
+							role: 'assistant',
+							tool_calls: [
+								{
+									index: 0,
+									id: 'call_domanda',
+									type: 'function',
+									function: { name: strumentoDomanda, arguments: JSON.stringify(ARGOMENTI_DOMANDA) }
+								}
+							]
+						},
+						finish_reason: null
+					}
+				]
+			},
+			{ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }], usage }
+		]);
+	const parole = paroleDellaDomanda(messaggi, j, dopoLoStrumento);
+	const ultimoUtente = [...messaggi].reverse().find((m) => m.role === 'user');
+	const chiede = JSON.stringify(ultimoUtente?.content ?? '').includes('PROVA-STRUMENTO');
+	if (chiede && !messaggi.some((m) => m.role === 'tool'))
+		return sse(res, [
+			{
+				...base,
+				choices: [
+					{
+						index: 0,
+						delta: {
+							role: 'assistant',
+							tool_calls: [
+								{
+									index: 0,
+									id: 'call_anteprima',
+									type: 'function',
+									function: { name: 'mcp__reasonance-browser__browser_snapshot', arguments: '{}' }
+								}
+							]
+						},
+						finish_reason: null
+					}
+				]
+			},
+			{ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }], usage }
+		]);
+	sse(res, [
+		{
+			...base,
+			choices: [
+				{ index: 0, delta: { role: 'assistant', content: parole ?? 'ok' }, finish_reason: null }
+			]
+		},
+		{ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage }
+	]);
+}
+
+function responses(res, j) {
+	// le parole della risposta: «ok», o quelle della domanda (#356, PROVA-DOMANDA…)
+	const finale =
+		paroleDellaDomanda(
+			j.input ?? [],
+			j,
+			(j.input ?? []).some((i) => i.type === 'function_call_output')
+		) ?? 'ok';
+	const testo = { type: 'output_text', text: finale, annotations: [] };
+	const item = {
+		type: 'message',
+		id: 'msg_finto',
+		role: 'assistant',
+		status: 'completed',
+		content: [testo]
+	};
+	const risposta = (status, output) => ({
+		id: 'resp_finto',
+		object: 'response',
+		created_at: 0,
+		model: j.model ?? 'finto',
+		status,
+		output,
+		usage: {
+			input_tokens: 10,
+			input_tokens_details: { cached_tokens: 0 },
+			output_tokens: 1,
+			output_tokens_details: { reasoning_tokens: 0 },
+			total_tokens: 11
+		}
+	});
+	if (!j.stream) return json(res, risposta('completed', [item]));
+	// PROVA-AZIONI con Codex: due comandi, uno alla volta (prima `apply_patch`, che Codex riconosce e trasforma in un
+	// cambio di file, poi un comando qualunque); poi la risposta
+	const ingresso = j.input ?? [];
+	// PROVA-RAGIONA con Codex: un elemento `reasoning` col suo riassunto, poi il messaggio
+	if (chiedeRagionamento(ingresso.filter((i) => i.role === 'user'))) {
+		const pensiero = {
+			type: 'reasoning',
+			id: 'rs_finto',
+			summary: [{ type: 'summary_text', text: PENSIERO }]
+		};
+		return sse(
+			res,
+			[
+				{ type: 'response.created', response: risposta('in_progress', []) },
+				{
+					type: 'response.output_item.added',
+					output_index: 0,
+					item: { ...pensiero, summary: [] }
+				},
+				{
+					type: 'response.reasoning_summary_part.added',
+					item_id: 'rs_finto',
+					output_index: 0,
+					summary_index: 0,
+					part: { type: 'summary_text', text: '' }
+				},
+				{
+					type: 'response.reasoning_summary_text.delta',
+					item_id: 'rs_finto',
+					output_index: 0,
+					summary_index: 0,
+					delta: PENSIERO
+				},
+				{
+					type: 'response.reasoning_summary_text.done',
+					item_id: 'rs_finto',
+					output_index: 0,
+					summary_index: 0,
+					text: PENSIERO
+				},
+				{ type: 'response.output_item.done', output_index: 0, item: pensiero },
+				{
+					type: 'response.output_item.added',
+					output_index: 1,
+					item: { ...item, status: 'in_progress', content: [] }
+				},
+				{ type: 'response.output_item.done', output_index: 1, item },
+				{ type: 'response.completed', response: risposta('completed', [pensiero, item]) }
+			],
+			true
+		);
+	}
+	const fatti = ingresso.filter((i) => i.type === 'function_call_output').length;
+	// PROVA-DOMANDA-STRUMENTO (#356): il «modello» chiama lo strumento delle domande, se Codex glielo offre
+	const strumentoDomanda = strumentoDiDomanda(j);
+	if (fatti === 0 && diceLaFrase(ingresso, DOMANDA_STRUMENTO) && strumentoDomanda) {
+		const chiamata = {
+			type: 'function_call',
+			id: 'fc_domanda',
+			call_id: 'call_domanda',
+			name: strumentoDomanda,
+			arguments: JSON.stringify(ARGOMENTI_DOMANDA),
+			status: 'completed'
+		};
+		return sse(
+			res,
+			[
+				{ type: 'response.created', response: risposta('in_progress', []) },
+				{
+					type: 'response.output_item.added',
+					output_index: 0,
+					item: { ...chiamata, arguments: '', status: 'in_progress' }
+				},
+				{
+					type: 'response.function_call_arguments.done',
+					item_id: chiamata.id,
+					output_index: 0,
+					arguments: chiamata.arguments
+				},
+				{ type: 'response.output_item.done', output_index: 0, item: chiamata },
+				{ type: 'response.completed', response: risposta('completed', [chiamata]) }
+			],
+			true
+		);
+	}
+	const chiede = JSON.stringify(ingresso.filter((i) => i.role === 'user')).includes(AZIONI);
+	if (chiede && fatti < 2) {
+		const cmd =
+			fatti === 0
+				? "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: nota.txt\n+hello\n*** End Patch\nEOF\n"
+				: 'echo ciao';
+		const chiamata = {
+			type: 'function_call',
+			id: `fc_${fatti}`,
+			call_id: `call_${fatti}`,
+			name: 'exec_command',
+			arguments: JSON.stringify({ cmd }),
+			status: 'completed'
+		};
+		return sse(
+			res,
+			[
+				{ type: 'response.created', response: risposta('in_progress', []) },
+				{
+					type: 'response.output_item.added',
+					output_index: 0,
+					item: { ...chiamata, arguments: '', status: 'in_progress' }
+				},
+				{
+					type: 'response.function_call_arguments.delta',
+					item_id: chiamata.id,
+					output_index: 0,
+					delta: chiamata.arguments
+				},
+				{
+					type: 'response.function_call_arguments.done',
+					item_id: chiamata.id,
+					output_index: 0,
+					arguments: chiamata.arguments
+				},
+				{ type: 'response.output_item.done', output_index: 0, item: chiamata },
+				{ type: 'response.completed', response: risposta('completed', [chiamata]) }
+			],
+			true
+		);
+	}
+	sse(
+		res,
+		[
+			{ type: 'response.created', response: risposta('in_progress', []) },
+			{
+				type: 'response.output_item.added',
+				output_index: 0,
+				item: { ...item, status: 'in_progress', content: [] }
+			},
+			{
+				type: 'response.content_part.added',
+				item_id: 'msg_finto',
+				output_index: 0,
+				content_index: 0,
+				part: { ...testo, text: '' }
+			},
+			{
+				type: 'response.output_text.delta',
+				item_id: 'msg_finto',
+				output_index: 0,
+				content_index: 0,
+				delta: finale
+			},
+			{
+				type: 'response.output_text.done',
+				item_id: 'msg_finto',
+				output_index: 0,
+				content_index: 0,
+				text: finale
+			},
+			{
+				type: 'response.content_part.done',
+				item_id: 'msg_finto',
+				output_index: 0,
+				content_index: 0,
+				part: testo
+			},
+			{ type: 'response.output_item.done', output_index: 0, item },
+			{ type: 'response.completed', response: risposta('completed', [item]) }
+		],
+		true
+	);
+}
+
+const server = http.createServer((req, res) => {
+	let b = '';
+	req.on('data', (c) => (b += c));
+	req.on('end', () => {
+		const url = req.url ?? '/';
+		if (req.method === 'GET' && /\/models\b/.test(url))
+			return json(res, {
+				object: 'list',
+				data: [{ id: 'finto', object: 'model', owned_by: 'finto' }]
+			});
+		registra(url, b);
+		let j = {};
+		try {
+			j = JSON.parse(b);
+		} catch {}
+		if (/\/messages\b/.test(url) && !/count_tokens/.test(url)) return anthropic(res, j);
+		if (/count_tokens/.test(url)) return json(res, { input_tokens: 10 });
+		if (/\/chat\/completions\b/.test(url)) return chat(res, j);
+		if (/\/responses\b/.test(url)) return responses(res, j);
+		res.writeHead(404).end();
+	});
+});
+vitaDelFinto(server, 'finto modello', PORTA);
+server.listen(PORTA, '127.0.0.1', () => console.log(`finto modello su ${PORTA}`));

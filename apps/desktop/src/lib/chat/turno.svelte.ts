@@ -1,0 +1,1716 @@
+/**
+ * Il turno della conversazione (porting del design system, passo 0: uscito da `Conversazione.svelte`). Chi lavora con
+ * te e il modello, l'invio della domanda, lo streaming della risposta, la pausa, «Ferma», «Rifai», il punto di
+ * ripristino prima del turno, il ritorno a prima di una risposta e il suo annullamento, il cambio di modello, gli
+ * annunci per il lettore di schermo, la voce, l'anteprima che si aggancia da sola al server avviato dall'agente.
+ *
+ * È il prodotto, e non sa come si disegna: niente da `interfaccia/` o `aspetto/`
+ * (`tests/logica-senza-interfaccia.test.ts`). Ciò che tocca lo schermo lo fa la schermata, con gli agganci: la finestra
+ * del nome della cartella, lo scorrimento in fondo, il fuoco dopo un ritorno.
+ *
+ * Si crea mentre la schermata nasce (una conversazione per chat, come prima: la schermata si rimonta a ogni chat), poi
+ * `collega()` durante l'inizializzazione e `ascolta()` al montaggio.
+ */
+import type { Adapter, AgentEvent, ImageAttachment } from '@reasonance/transport-contract';
+import type { ToolAction } from '@reasonance/addon-contract';
+import { avvisa } from '../avvisi.svelte';
+import { registra, registraErrore } from '../registro.svelte';
+import { ora as oraDi } from './ore';
+import { composerDraft } from './composerDraft.svelte';
+import { startupState } from '../transport/startupState.svelte';
+import { extractSentences } from './sentences';
+import type { UiMessage, UiBlock, StreamingBlock } from './types';
+import { preferences } from '../preferences.svelte';
+import { pickWorkingPhrase } from './workingPhrases';
+import { activityLog, toDetail } from './activityLog.svelte';
+import { toolActivityPhrase } from './toolActivity';
+import { azioneDi } from './azione';
+import { chiede, domandaDelTurno, domandaInFrase, type DomandaDelTurno } from './domanda';
+import { playEarcon, turnoFinisce, turnoInizia } from '../earcons';
+import { avvisaIlSistema, eventoDiErrore, type EventoNotifica } from '../notifiche';
+import { speak as ttsSpeak, stop as ttsStop } from './tts';
+import { linearizeSentences, openExternal } from './markdown';
+import {
+	modelAcceptsImages,
+	modelAcceptsPdf,
+	foldTextDocuments,
+	pdfToDocumentAttachment,
+	type DocAttachment
+} from './attachments';
+import { flattenHistory } from './resumeHistory';
+import { detectLocalUrl } from '../preview/detectServer';
+import { contestoInParole } from './contestoInParole';
+import {
+	buildModelOptions,
+	instradamento,
+	nomeDellaScelta,
+	parseSelection,
+	nomeInterlocutore,
+	serializeSelection,
+	stessaAi,
+	cliDellaScelta,
+	accountDellaScelta,
+	sceltaDellaCli,
+	type ModelSelection,
+	type Presenza
+} from './modelSelection';
+import { ACCESSO_PERSO, eventiAccessoPerso } from '../transport/accesso-perso';
+import { sceltaIniziale, statoCanali } from './sceltaIniziale';
+import {
+	fraseTroppoVecchia,
+	perOgniAltraCli,
+	TUTTE_LE_CLI,
+	type CliId as CliTutte
+} from '../transport/cli';
+import { profili } from '../transport/profili.svelte';
+import { ricetta, ritirata } from '../transport/recipes';
+import { passi as passiDi, fileToccati } from './lavoro';
+import { cambioDiModello as cambioFra } from './linea';
+import { identita, nomeDelModello, nomeModello, NESSUNA } from '../transport/ai';
+import { ui } from '../lavoro/stato.svelte';
+import * as ripristino from '../file/ripristino.svelte';
+import { m } from '../paraglide/messages.js';
+
+/** Ciò che la conversazione riceve dalla finestra. Si leggono sempre da qui: con i getter restano vivi. */
+export interface PropsTurno {
+	adapter: Adapter;
+	/** La trascrizione iniziale (chat ripresa). */
+	initialMessages?: UiMessage[] | undefined;
+	/** La sessione salvata: la conversazione riprende (`--resume`). */
+	sessionId?: string | undefined;
+	projectDir?: string | undefined;
+	/** Il modello fissato sulla chat; assente = chat nuova, si sceglie dal menu. */
+	modelSel?: ModelSelection | undefined;
+	/** L'id della chat: la chiave del registro dell'Attività. */
+	chatKey?: string | undefined;
+	/** Il nome del lavoro come lo conosce la persona (il progetto, o la chat): le notifiche del sistema lo dicono (#355). */
+	nomeDelLavoro?: (() => string) | undefined;
+	onSessionId?: ((id: string) => void) | undefined;
+	onFirstMessage?: ((text: string) => void) | undefined;
+	onModelSel?: ((sel: ModelSelection) => void) | undefined;
+	onEnsureProject?: ((desiredName: string) => Promise<string | undefined>) | undefined;
+	onPersist?: ((messages: UiMessage[]) => void) | undefined;
+	/** Il dialogo del sistema per legare la chat a una cartella che c'è già (solo nell'app vera). */
+	onPickFolder?: (() => Promise<string | undefined>) | undefined;
+	/** Lega la chat a un progetto della persona (vuoto = una cartella nuova). */
+	onScegliCartella?: ((cartella: string) => void) | undefined;
+	onLocalServer?: ((url: string) => void) | undefined;
+	onNuovaChat?: (() => void) | undefined;
+}
+
+/**
+ * Quale comando prende il fuoco dopo un ritorno: un valore stabile, che non cambia con la lingua. La schermata lo
+ * traduce nel pulsante che c'è (la chat e la storia lo dicono con parole diverse).
+ */
+export type FuocoDopo = 'annulla-il-ritorno' | 'torna-prima' | 'riprova-il-ritorno';
+
+/**
+ * Un ritorno (o l'annullamento di un ritorno) che non è riuscito: nella conversazione resta una riga d'errore, con
+ * «Riprova» (percorso, `#curriculum-ritorno-non-riuscito`, CONTENUTI D16). Non si salva: i file sono com'erano.
+ */
+export interface RitornoFallito {
+	id: number;
+	/** La risposta a cui si tornava (la sua posizione fra i messaggi). */
+	idx: number;
+	/** Se era l'annullamento del ritorno `k`; assente se era il ritorno a prima della risposta. */
+	k?: number;
+	/** Quando è successo (ora del dispositivo). */
+	at: number;
+	/** Perché, come lo dice il lato Rust: una frase per la persona. */
+	motivo: string;
+}
+
+/**
+ * Una riga del ritorno nella conversazione (percorso, `.evento-riga`): l'ora in cui è successo, e «Annulla il ritorno» finché
+ * si può; annullato, la stessa riga lo dice. Sta nell'ordine del tempo, dopo l'ultima richiesta fatta prima.
+ */
+export interface RigaRitorno {
+	chiave: string;
+	/** L'id della risposta a cui si è tornati. */
+	id: string;
+	idx: number;
+	k: number;
+	at: number;
+	/** L'ora della richiesta a cui si è tornati («com'era alle …»). */
+	punto: number | undefined;
+	annullato: number | undefined;
+	/** C'è il punto per annullarlo, e non è già annullato. */
+	annullabile: boolean;
+}
+
+/** Ciò che tocca lo schermo, e quindi fa la schermata. */
+export interface AgganciTurno {
+	/** Il nome della cartella al primo invio: pre-compilato dal messaggio; `null` = annullato, la domanda non parte. */
+	chiediNome?: (prompt: string) => Promise<string | null>;
+	/** Chi invia torna in fondo alla chat (#276), anche se stava rileggendo più su. */
+	turnoParte?: () => void;
+	/** Prima di aprire la conferma del ritorno: la schermata si ricorda da dove si è chiesto (la chat o la storia). */
+	primaDiChiedere?: () => void;
+	/** Dopo un ritorno (o il suo annullamento) il pulsante premuto non c'è più: il fuoco va a quello nuovo. */
+	fuocoDopo?: (id: string, quale: FuocoDopo) => void;
+}
+
+/** La conferma di un ritorno a prima di una risposta, o dell'annullamento del suo ritorno `k` (#353, #381). */
+export interface ConfermaRitorno {
+	idx: number;
+	/** Tornare a prima della risposta, o annullare il suo ritorno `k` (#381). */
+	annulla?: { k: number; alle: number };
+	piano: ripristino.Piano | null;
+	errore: string;
+	/** Le risposte dopo questa (o dopo il ritorno) che hanno cambiato dei file: tornano anche i loro. */
+	dopo: number;
+	/** Da quale riga si è chiesto di annullare (la domanda sta in quella: il fuoco ci va); la chat se non si dice. */
+	da?: 'chat' | 'storia';
+}
+
+/** Quanto resta un annuncio per il lettore di schermo prima di togliersi (#379). */
+const RESTA_ANNUNCIO = 10_000;
+/** Dopo un minuto di silenzio la frase d'attesa lo dice (#193). */
+const SILENZIO = 120_000; // «Claude non dà notizie da 2 minuti» (C15)
+
+/** Un account di una AI nel menu (#373): `id` `null` è quello che la CLI ha già sul computer. */
+interface ContoDelMenu {
+	id: string | null;
+	nome: string;
+	presenza: Presenza;
+}
+
+export class Turno {
+	#p: PropsTurno;
+	#agganci: AgganciTurno;
+
+	// Gli id dei messaggi sono chiavi locali al montaggio: si riassegnano (#97, chiavi doppie nelle chat salvate).
+	#idCounter = 0;
+	#nid = () => `m${++this.#idCounter}`;
+
+	messages = $state<UiMessage[]>([]);
+	streaming = $state(false);
+	paused = $state(false);
+	/** Cresce a ogni cambiamento della chat: la schermata ci aggancia lo scorrimento in fondo. */
+	version = $state(0);
+	inizioTurno = $state<number | undefined>(undefined);
+	workingPhrase = $state('');
+	/** L'esito del turno in testo (#82): l'equivalente braille dei suoni. */
+	turnStatus = $state('');
+	contextUsed = $state(0);
+	contextWindow = $state<number | undefined>(undefined);
+	/** L'annunciatore (#379): le frasi che il lettore di schermo deve sentire, che dopo un po' si tolgono. */
+	annunci = $state<{ id: number; testo: string }[]>([]);
+	copiedId = $state('');
+	readingId = $state('');
+	/** La cartella scelta per la chat: un progetto della persona, una nuova, o una che c'è già (#194). */
+	boundFolder = $state<string | undefined>(undefined);
+	chosenModelId = $state('');
+	tornaAperto = $state(false);
+	tornaDi = $state<ConfermaRitorno | null>(null);
+
+	#turnAssistantIdx = -1;
+	#turnoDettato = false;
+	#turnHadError = false;
+	/**
+	 * L'AI ha fatto una domanda con lo strumento delle domande della sua CLI (#356): il turno si ferma lì, in attesa della
+	 * risposta della persona. Ciò che la CLI dice ancora (lo strumento che risponde da solo, il modello che decide al posto
+	 * della persona) non si mostra: restano il consumo e la fine.
+	 */
+	#aspettaLaRisposta = false;
+	/** La domanda è arrivata prima che l'invio avesse l'id della sessione: appena c'è, il turno si interrompe. */
+	#interrompiPerLaDomanda = false;
+	/** Il turno è finito su una domanda: il registro lo dice con le sue parole. */
+	#haChiesto = false;
+	/** La notifica del sistema per questo turno è già partita: una per evento (#355). */
+	#avvisatoAlSistema = false;
+	// la scelta del turno in corso e il modello che la CLI ha detto di usare (#350): vanno sulla risposta
+	#sceltaTurno: string | undefined;
+	#modelloTurno: string | undefined;
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna, non stato dell'interfaccia
+	#streamBlocks = new Map<string, StreamingBlock>();
+	#buffer: AgentEvent[] = [];
+	#lastSessionId: string | undefined;
+	// l'invio di un turno è in corso (l'id della sessione non è ancora tornato), e «Ferma» premuto nel frattempo
+	#avvioInCorso = false;
+	#fermaInAttesa = false;
+	// la persona ha cambiato chat mentre l'AI lavorava (#382): la conversazione si smonta, il turno non ha più niente da dire
+	#lasciata = false;
+	#currentProjectDir: string | undefined;
+	// #353: il punto di ripristino preso prima del turno in corso, e le cartelle per cui si è già detto che non c'è
+	#puntoTurno: string | undefined;
+	/**
+	 * Il punto di ripristino del turno in corso (#387): la risposta lo ricorda solo a fine turno, ma la linea lo vuole subito
+	 * per disegnare la figurina di com'era prima che l'AI cominciasse.
+	 */
+	puntoInCorso = $state<string | undefined>(undefined);
+	/** Perché il turno in corso parte senza il punto di ripristino (la cartella è troppo grande), se è così. */
+	#perchePunto: string | undefined;
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna
+	#urlVisti = new Set<string>();
+	#intervalTimer: ReturnType<typeof setInterval> | undefined;
+	#phraseTimer: ReturnType<typeof setInterval> | undefined;
+	// «Ferma» in corso (#78): la coda d'interruzione non è un errore.
+	#interrupting = false;
+	#interruptFallback: ReturnType<typeof setTimeout> | undefined;
+	#prossimoAnnuncio = 0;
+	/** Quante frasi di ogni blocco sono già state dette (non serve che sia reattivo). */
+	#annunciate: Record<string, number> = {};
+	/** Quando è arrivata l'ultima notizia dall'AI. */
+	#ultimaNotizia = 0;
+
+	constructor(p: PropsTurno, agganci: AgganciTurno = {}) {
+		this.#p = p;
+		this.#agganci = agganci;
+		// Le chat di prima della #350 avevano un modello solo per tutta la vita, quello salvato: i loro messaggi lo
+		// ricevono adesso, prima che la persona possa cambiarlo, così le righe «Da qui risponde …» partono giuste.
+		const sceltaDiPrima = p.modelSel ? serializeSelection(p.modelSel) : undefined;
+		this.messages = (p.initialMessages ?? []).map((m) => ({
+			...m,
+			...(m.scelta || !sceltaDiPrima ? {} : { scelta: sceltaDiPrima }),
+			id: this.#nid(),
+			blocks: m.blocks.map((b) => ({ ...b, id: this.#nid() }))
+		}));
+		this.#lastSessionId = p.sessionId;
+		this.#currentProjectDir = p.projectDir;
+		this.boundFolder = p.projectDir;
+		this.chosenModelId = sceltaDiPrima ?? '';
+		// il modello che ha risposto per ultimo, nelle chat riprese (#202)
+		const ultimo = this.messages.findLast((m) => m.role === 'assistant' && m.modello)?.modello;
+		if (ultimo) this.modelloInUso = nomeDelModello(ultimo);
+	}
+
+	// ---------- Chi lavora: il menu dai canali attivi; fisso dopo il primo messaggio ----------
+
+	// troppo vecchia (#378): nel menu, «da aggiornare», e non si sceglie
+	#presenza = (cli: CliTutte, acceso: boolean): Presenza =>
+		acceso && startupState.cliDetected(cli)
+			? startupState.cliTroppoVecchia(cli)
+				? 'da-aggiornare'
+				: startupState.cliReady(cli) || 'da-collegare'
+			: false;
+
+	/**
+	 * Gli account di una AI che ne ha più d'uno (#373), ciascuno con la sua presenza nel menu: pronto, da collegare (manca
+	 * l'accesso), o assente finché non si sa (la sua sonda non ha ancora risposto). Spenta nelle Impostazioni o troppo vecchia,
+	 * l'AI intera segue la presenza di sempre.
+	 */
+	#conti = (cli: CliTutte, acceso: boolean): ContoDelMenu[] | undefined => {
+		if (!profili.piuDiUno(cli)) return undefined;
+		const intera = this.#presenza(cli, acceso);
+		return profili.conti(cli).map((c) => ({
+			id: c.id,
+			nome: c.nome,
+			presenza:
+				!intera || intera === 'da-aggiornare'
+					? intera
+					: c.stato === 'pronto'
+						? true
+						: c.stato === 'accesso'
+							? 'da-collegare'
+							: false
+		}));
+	};
+
+	/** Gli account di ogni AI che ne ha più d'uno, per il menu (#373); niente per le altre. */
+	#contiDelMenu = $derived.by(() => {
+		const out: Partial<Record<CliTutte, ContoDelMenu[]>> = {};
+		for (const cli of TUTTE_LE_CLI) {
+			const acceso =
+				cli === 'claude' ? preferences.channels.subscription : preferences.channels[cli];
+			const c = this.#conti(cli, acceso);
+			if (c) out[cli] = c;
+		}
+		return out;
+	});
+
+	/** Nel menu c'è ogni AI installata e accesa; quella senza accesso è «da collegare» (#351): si sceglie solo a mano. */
+	modelOptions = $derived(
+		buildModelOptions({
+			subscription: this.#presenza('claude', preferences.channels.subscription),
+			enabledModels: preferences.enabledModels,
+			modelInfo: preferences.providerModels,
+			keyedProviders: startupState.apiKeyed,
+			modelli: startupState.modelli,
+			clis: perOgniAltraCli((c) => this.#presenza(c, preferences.channels[c])),
+			conti: this.#contiDelMenu
+		})
+	);
+	/** La chat nuova riparte dall'AI usata l'ultima volta e, finché la sua sonda non risponde, aspetta (#351). */
+	iniziale = $derived(
+		sceltaIniziale(
+			this.modelOptions,
+			statoCanali({
+				accesi: preferences.channels,
+				sonde: startupState.clis,
+				enabledModels: preferences.enabledModels,
+				apiKeyed: startupState.apiKeyed,
+				contiPronti: Object.fromEntries(TUTTE_LE_CLI.map((c) => [c, profili.alcunoPronto(c)]))
+			}),
+			preferences.ultimaAi
+		)
+	);
+	/** Dopo il primo messaggio la chat resta con la sua AI, ma il modello si cambia fra i suoi (#350). */
+	aiFissa = $derived(this.messages.length > 0);
+	/** Scelta a mano nel menu di questa chat: vale anche se l'AI è «da collegare». */
+	sceltaAMano = $derived(this.modelOptions.some((o) => o.id === this.chosenModelId));
+	selectedModelId = $derived.by(() => {
+		const modelSel = this.#p.modelSel;
+		return this.aiFissa && this.chosenModelId
+			? this.chosenModelId
+			: this.aiFissa && modelSel
+				? serializeSelection(modelSel)
+				: this.sceltaAMano
+					? this.chosenModelId
+					: this.iniziale.id;
+	});
+	attende = $derived(this.aiFissa || this.sceltaAMano ? null : this.iniziale.attende);
+	/** In attesa della sonda si mostra già l'AI che si sta controllando, non un'altra. */
+	selezione = $derived(
+		parseSelection(this.selectedModelId) ??
+			(this.attende ? parseSelection(`${this.attende}:default`) : null)
+	);
+	/**
+	 * La chat è di un account aggiunto che non c'è più (#373, C29): resta da leggere, come per un'AI ritirata, e per andare
+	 * avanti si apre una chat nuova (la conversazione vive nella cartella di quell'account). Solo quando l'elenco degli
+	 * account è stato letto: finché non si sa, la chat non si chiude a nessuno.
+	 */
+	senzaAccountQui = $derived.by(() => {
+		const sel = this.selezione;
+		const account = accountDellaScelta(sel);
+		const cli = cliDellaScelta(sel);
+		return (
+			this.aiFissa &&
+			!!account &&
+			!!cli &&
+			profili.elenchi[cli] !== undefined &&
+			!profili.esiste(cli, account)
+		);
+	});
+	/** Senza AI pronte la chat nuova non ne ha una: lo si dice, invece di ripiegare su Claude. */
+	ai = $derived(!this.aiFissa && !this.selezione ? NESSUNA : identita(this.selezione));
+	/** Chi scrive nel registro (D23): il nome del programma per una CLI («Claude Code»), se no il nome dell'AI. */
+	get #origine(): string {
+		const cli = cliDellaScelta(this.selezione);
+		return cli ? ricetta(cli).presentation.productName : this.ai.nome;
+	}
+	attesa = $derived(this.attende ? m.chat_turno_controllo({ nome: this.ai.nome }) : '');
+	opzioneScelta = $derived(this.modelOptions.find((o) => o.id === this.selectedModelId));
+	modello = $derived(
+		this.opzioneScelta
+			? nomeModello(this.opzioneScelta)
+			: this.selezione
+				? nomeDellaScelta(this.selezione)
+				: m.chat_modello_automatico()
+	);
+
+	/**
+	 * Il modello che sta rispondendo davvero, in parole («Opus 5.5»): la CLI lo dice appena comincia il turno, e resta
+	 * quello dell'ultima risposta finché non ne arriva un altro (#202). Vuoto finché non si sa, o se la CLI non lo dice.
+	 */
+	modelloInUso = $state('');
+	/**
+	 * Lo stesso, ma solo con «Automatico»: scegliendo un modello a mano si sa già chi risponde, ed è con «Automatico»
+	 * che la CLI decide da sé e la persona non ha altro modo di saperlo (#202).
+	 */
+	modelloAutomatico = $derived.by(() => {
+		const sel = this.selezione;
+		const automatico =
+			(sel?.channel === 'subscription' || sel?.channel === 'cli') && sel.model === 'default';
+		return automatico ? this.modelloInUso : '';
+	});
+
+	/**
+	 * Una chat salvata con una CLI ritirata (Gemini, #359) resta da leggere: al posto del campo per scrivere si dice
+	 * perché non si può continuare, e si va avanti con chi l'ha sostituita, in una chat nuova (la conversazione vive
+	 * nella vecchia CLI). Il pulsante segue lo stato del successore: pronto, da collegare, o non installato.
+	 */
+	ritirataQui = $derived(
+		this.aiFissa && this.selezione?.channel === 'cli' ? ritirata(this.selezione.cli) : undefined
+	);
+	successore = $derived.by(() => {
+		const r = this.ritirataQui;
+		if (!r) return null;
+		const s = r.successore;
+		const acceso = s === 'claude' ? preferences.channels.subscription : preferences.channels[s];
+		return { cli: s, nome: ricetta(s).displayName, presenza: this.#presenza(s, acceso) };
+	});
+	continuaColSuccessore = (): void => {
+		const s = this.successore;
+		if (!s) return;
+		if (s.presenza === 'da-collegare') {
+			ui.apriCollega(s.cli);
+		} else if (s.presenza) {
+			preferences.setUltimaAi(sceltaDellaCli(s.cli));
+			this.#p.onNuovaChat?.();
+		} else {
+			// il successore non c'è sul computer: la chat resta da rileggere e si apre una chat nuova, da cui scegliere un'altra AI
+			// (C23: «Apri una chat nuova»; prima apriva le Impostazioni)
+			this.#p.onNuovaChat?.();
+		}
+	};
+
+	/** Un'AI troppo vecchia toccata nel menu (#378): non si sceglie; un avviso dice perché e porta a come si aggiorna. */
+	daAggiornare = (cli: CliTutte): void => {
+		const p = ricetta(cli).presentation;
+		const detect = startupState.clis[cli]?.detect;
+		avvisa(
+			m.chat_turno_da_aggiornare({ nome: p.productName }),
+			detect ? fraseTroppoVecchia(p.productName, detect) : undefined,
+			{
+				dura: 9000,
+				azione: { nome: m.chat_turno_come_si_aggiorna(), fa: () => openExternal(p.installUrl) }
+			}
+		);
+	};
+
+	/**
+	 * Una scelta dal menu del modello. Prima del primo messaggio si sceglie qualunque AI. Dopo, un modello della
+	 * stessa AI vale dal messaggio successivo e si salva con la chat (#350); un'altra AI apre una chat nuova già con
+	 * lei, perché la conversazione vive nella sua CLI o nel suo provider (il passaggio con la conversazione è #345).
+	 */
+	scegliModello = (id: string): void => {
+		const sel = parseSelection(id);
+		if (!sel) return;
+		const ora = parseSelection(this.selectedModelId);
+		if (this.aiFissa && ora && !stessaAi(ora, sel)) {
+			preferences.setUltimaAi(id);
+			this.#p.onNuovaChat?.();
+			return;
+		}
+		this.chosenModelId = id;
+		if (this.aiFissa) this.#p.onModelSel?.(sel);
+		// l'account scelto lo dice una frase viva (C28, P19): nel menu il fuoco torna sul comando, che ha il nome nuovo, ma
+		// non lo dice nessuno a chi non lo guarda. Solo se cambia l'account della stessa AI, e solo dove se ne nomina uno
+		const cli = cliDellaScelta(sel);
+		if (
+			ora &&
+			cli &&
+			cli === cliDellaScelta(ora) &&
+			accountDellaScelta(ora) !== accountDellaScelta(sel)
+		) {
+			const nuovo = identita(sel);
+			if (nuovo.account)
+				this.annuncia(m.chat_turno_ai_con_account({ nome: nuovo.nome, account: nuovo.account }));
+		}
+	};
+
+	/** Il nome del modello di una risposta: quello che ha detto la CLI, se l'ha detto; se no quello scelto. */
+	modelloDellaRisposta = (msg: UiMessage): string => {
+		if (msg.modello) return nomeDelModello(msg.modello);
+		const sel = msg.scelta ? parseSelection(msg.scelta) : null;
+		if (!sel) return this.modello;
+		const o = this.modelOptions.find((x) => x.id === msg.scelta);
+		return o ? nomeModello(o) : nomeDellaScelta(sel);
+	};
+
+	/**
+	 * La riga «Da qui risponde …» (#350): sopra la domanda con cui comincia un modello diverso da quello della domanda
+	 * prima. Con Automatico il modello lo sceglie la CLI, e lo si dice così.
+	 */
+	cambioDiModello = (i: number): { frase: string; chi: string; annuncio: string } | null => {
+		const cambio = cambioFra(this.messages, i);
+		if (!cambio) return null;
+		const sel = parseSelection(cambio.a);
+		if (!sel) return null;
+		const o = this.modelOptions.find((x) => x.id === cambio.a);
+		const quale = o ? nomeModello(o) : nomeDellaScelta(sel);
+		// «Automatico» si riconosce dalla scelta ('default'), non dalla parola: cambia con la lingua
+		if (sel.channel !== 'api' && sel.model === 'default') {
+			const chi = identita(sel).nome;
+			return {
+				frase: m.chat_turno_da_qui_il_modello_lo_sceglie(),
+				chi,
+				annuncio: m.chat_turno_annuncio_da_qui_il_modello_lo_sceglie({ chi })
+			};
+		}
+		return {
+			frase: m.chat_turno_da_qui_risponde(),
+			chi: quale,
+			annuncio: m.chat_turno_annuncio_da_qui_risponde({ chi: quale })
+		};
+	};
+
+	// La graffetta: che cosa legge ogni CLI lo dice la sua ricetta (`media`, provato una per una,
+	// tools/prova-immagini-cli.sh; oggi solo opencode non legge le immagini).
+	canAttach = $derived.by(() => {
+		const sel = this.selezione;
+		if (!sel) return true;
+		if (sel.channel === 'cli')
+			return !ritirata(sel.cli) && ricetta(sel.cli).media.images !== 'none';
+		if (sel.channel !== 'api') return true;
+		return modelAcceptsImages('api', sel.provider, sel.modelId);
+	});
+	canAttachPdf = $derived.by(() => {
+		const sel = this.selezione;
+		if (!sel) return true;
+		if (sel.channel === 'cli')
+			return !ritirata(sel.cli) && ricetta(sel.cli).media.documents !== 'none';
+		if (sel.channel !== 'api') return true;
+		return modelAcceptsPdf('api', sel.provider, sel.modelId);
+	});
+
+	contesto = $derived(
+		this.contextUsed > 0
+			? contestoInParole(this.contextUsed, this.contextWindow, this.selezione)
+			: null
+	);
+	ultimaRisposta = $derived(this.messages.findLast((m) => m.role === 'assistant')?.id);
+	/**
+	 * La domanda a cui l'AI aspetta la risposta (#356): l'ultima cosa della chat è una sua risposta che chiede, e non sta
+	 * lavorando. Appena la persona scrive, non c'è più. `null` se non aspetta niente.
+	 */
+	domandaInSospeso = $derived.by((): DomandaDelTurno | null => {
+		const ultimo = this.messages.at(-1);
+		return !this.streaming && ultimo?.role === 'assistant' ? chiede(ultimo) : null;
+	});
+	ultimaDomanda = $derived(this.messages.findLast((m) => m.role === 'user')?.at);
+	/**
+	 * La cartella della chat per le risposte: anche quella nuova, creata al primo invio (la pillola della home conosce solo
+	 * quella scelta prima; senza, «1 file cambiato .» restava senza cartella, 03/11/2026).
+	 */
+	cartellaChat = $derived.by(() => this.boundFolder ?? this.#p.projectDir);
+
+	// ---------- La cartella: un progetto della persona, una nuova, o una che c'è già (#194) ----------
+	apriCartella = async (): Promise<void> => {
+		const p = await this.#p.onPickFolder?.();
+		if (p) {
+			this.boundFolder = p;
+			this.#currentProjectDir = p;
+		}
+	};
+	scegliCartella = (c: string): void => {
+		this.boundFolder = c || undefined;
+		this.#currentProjectDir = c || undefined;
+		this.#p.onScegliCartella?.(c);
+	};
+
+	// L'anteprima che si aggancia da sola al server avviato dall'agente: zero token, si legge il flusso.
+	#annusa(testo: string): void {
+		const onLocalServer = this.#p.onLocalServer;
+		if (!onLocalServer) return;
+		const url = detectLocalUrl(testo);
+		if (!url || this.#urlVisti.has(url)) return;
+		this.#urlVisti.add(url);
+		onLocalServer(url);
+	}
+
+	// ---------- Il legame con il resto della finestra ----------
+
+	/**
+	 * Da chiamare mentre la schermata nasce: l'agente al lavoro per tutta la finestra (il risonatore della barra, il punto
+	 * della chat), i messaggi all'Attività, chi lavora, e i comandi del ritorno per la storia della chat.
+	 */
+	collega(): void {
+		$effect(() => {
+			ui.agenteLavora = this.streaming;
+		});
+		// I messaggi di questa chat all'Attività, a montaggio finito. Prima si scrivevano durante la nascita del componente:
+		// cambiando chat la scrittura della nuova andava persa, la vecchia morendo ritrovava i suoi messaggi e li azzerava,
+		// e l'Attività restava vuota dopo ogni cambio di chat (trovato con la #377, misurato il 06/11/2026: «nasce B», poi
+		// «muore A» con `ui.messaggi === messages` vero). Nell'effetto la scrittura resta, in qualunque ordine muoia la
+		// vecchia.
+		$effect(() => {
+			ui.messaggi = this.messages;
+		});
+		$effect(() => {
+			ui.ai = this.ai;
+		});
+		// La storia della chat, nell'Attività, chiede le stesse cose della chat (#381): la stessa conferma, le stesse
+		// funzioni.
+		$effect(() => {
+			const comandi = {
+				torna: (id: string) => {
+					const idx = this.messages.findIndex((m) => m.id === id);
+					if (idx >= 0) void this.chiediDiTornare(idx);
+				},
+				annulla: (id: string, k: number, da?: 'chat' | 'storia') => {
+					const idx = this.messages.findIndex((m) => m.id === id);
+					if (idx >= 0) void this.annullaDallaRiga(idx, k, da);
+				},
+				// la domanda dentro la riga del ritorno (la stessa nella chat e nella storia): conferma e «Lascia così»
+				confermaAnnullo: () => void this.tornaDavvero(),
+				lasciaStareAnnullo: () => {
+					this.tornaAperto = false;
+				}
+			};
+			ui.ritorno = comandi;
+			return () => {
+				if (ui.ritorno === comandi) ui.ritorno = null;
+			};
+		});
+	}
+
+	/** Da chiamare al montaggio: ascolta l'AI; il valore restituito smette, e spegne la CLI della chat (#308 P-01). */
+	ascolta(): () => void {
+		const off = this.#p.adapter.onEvent((e) => this.#handleEvent(e));
+		return () => {
+			off();
+			if (this.streaming) {
+				turnoFinisce();
+				const s = this.inizioTurno ? Math.round((Date.now() - this.inizioTurno) / 1000) : null;
+				registra(
+					this.ai.nome,
+					s !== null
+						? m.chat_turno_registro_lasciata_dopo({ nome: this.ai.nome, s })
+						: m.chat_turno_registro_lasciata({ nome: this.ai.nome })
+				);
+				this.#lasciaLaChat();
+			}
+			this.#stopInterval();
+			this.#stopPhrases();
+			if (ui.messaggi === this.messages) {
+				ui.agenteLavora = false;
+				ui.messaggi = [];
+			}
+			// Lasciando la chat la sua CLI si spegne sempre (#308 P-01).
+			if (this.#lastSessionId) void this.#p.adapter.stop(this.#lastSessionId);
+		};
+	}
+
+	/**
+	 * La persona ha lasciato la chat mentre l'AI lavorava (#382, E6 del disegno): la CLI si ferma (lo fa chi chiama), e la
+	 * risposta arrivata fin lì si salva con il suo segno, così tornandoci si legge, dice che si è fermata perché si è
+	 * cambiato chat e offre «Riprova». Prima si perdeva in silenzio: nessuno la salvava, e la conversazione smontata
+	 * non sapeva più di avere un turno aperto.
+	 */
+	#lasciaLaChat(): void {
+		this.#lasciata = true;
+		this.#interrupting = true;
+		clearTimeout(this.#interruptFallback);
+		for (const b of this.#streamBlocks.values()) this.#finalize(b);
+		const risposta = this.#ensureAssistant();
+		risposta.fermata = true;
+		risposta.lasciata = true;
+		if (this.inizioTurno) risposta.durata = Date.now() - this.inizioTurno;
+		this.streaming = false;
+		this.paused = false;
+		this.#buffer = [];
+		this.#persisti();
+		const punto = this.#puntoTurno;
+		this.#puntoTurno = undefined;
+		this.puntoInCorso = undefined;
+		const cartella = this.#currentProjectDir;
+		if (punto && ripristino.siPuo(cartella)) void this.#ricordaIlPunto(risposta, cartella, punto);
+	}
+
+	// ---------- Gli eventi dell'AI ----------
+
+	#handleEvent(e: AgentEvent): void {
+		if (this.#lastSessionId && e.sessionId !== this.#lastSessionId) return;
+		this.#ultimaNotizia = Date.now();
+		if (this.paused) {
+			this.#buffer.push(e);
+			return;
+		}
+		this.#apply(e);
+		this.version++;
+	}
+	#ensureAssistant(): UiMessage {
+		if (this.#turnAssistantIdx < 0) {
+			this.messages.push({
+				id: this.#nid(),
+				role: 'assistant',
+				blocks: [],
+				at: Date.now(),
+				...(this.#sceltaTurno ? { scelta: this.#sceltaTurno } : {}),
+				...(this.#modelloTurno ? { modello: this.#modelloTurno } : {}),
+				...(this.#perchePunto ? { senzaPunto: this.#perchePunto } : {})
+			});
+			this.#turnAssistantIdx = this.messages.length - 1;
+		}
+		return this.messages[this.#turnAssistantIdx]!;
+	}
+
+	// ---------- Copia e lettura ad alta voce di una risposta ----------
+	testoDi = (msg: UiMessage, lineare = false): string =>
+		msg.blocks
+			.filter((b) => b.kind === 'text')
+			.map((b) =>
+				lineare
+					? linearizeSentences([...b.sentences, b.draft])
+							.join('')
+							.trim()
+					: [...b.sentences, b.draft].join(' ').trim()
+			)
+			.filter(Boolean)
+			.join('\n\n');
+	copia = async (msg: UiMessage): Promise<void> => {
+		const t = this.testoDi(msg);
+		if (!t) return;
+		try {
+			await navigator.clipboard.writeText(t);
+			this.copiedId = msg.id;
+			setTimeout(() => (this.copiedId = ''), 1500);
+		} catch {
+			/* appunti non disponibili */
+		}
+	};
+	// Mai più la voce di sistema in silenzio: se la lettura ci scivola sopra, lo si dice.
+	#voce(esito: Awaited<ReturnType<typeof ttsSpeak>>): void {
+		if (esito?.engine !== 'system') return;
+		avvisa(
+			m.chat_turno_voce_sistema_titolo(),
+			m.chat_turno_voce_sistema_motivo({ motivo: esito.reason ?? '' }),
+			{ dura: 12000 }
+		);
+	}
+	leggi = async (msg: UiMessage): Promise<void> => {
+		if (this.readingId === msg.id) {
+			this.readingId = '';
+			await ttsStop();
+			return;
+		}
+		const t = this.testoDi(msg, true);
+		if (!t) return;
+		this.readingId = msg.id;
+		this.#voce(await ttsSpeak(t));
+	};
+	/** A fine risposta si legge se «Leggi le risposte» è acceso, o se si sta conversando a voce davvero (#278). */
+	#autoReadLast(): void {
+		const aVoce = preferences.dictationMode === 'conversation' && this.#turnoDettato;
+		if (!preferences.readAloud && !aVoce) return;
+		const last = this.messages[this.messages.length - 1];
+		if (last?.role !== 'assistant') return;
+		// una domanda fatta con lo strumento delle domande non ha testo di risposta: si legge la domanda
+		const t =
+			this.testoDi(last, true) ||
+			(chiede(last)?.origine === 'evento' ? domandaInFrase(chiede(last)!) : '');
+		if (!t) return;
+		this.readingId = last.id;
+		void ttsSpeak(t).then((e) => this.#voce(e));
+	}
+
+	/** «X ha perso l'accesso», e con quale account se l'AI ne ha più d'uno (#373). */
+	#fraseAccessoPerso(): string {
+		return this.ai.account
+			? m.chat_turno_perso_accesso_account({ nome: this.ai.nome, account: this.ai.account })
+			: m.chat_turno_perso_accesso({ nome: this.ai.nome });
+	}
+
+	// ---------- L'annunciatore (#379) ----------
+	// La conversazione non è una regione viva: il testo che arriva starebbe sotto il lettore di schermo a pezzi. Ciò che
+	// va detto lo dice questo annunciatore: le frasi della risposta con la cadenza scelta (per frase, a fine risposta, a
+	// intervalli), la testata del lavoro (in `MessaggioAgente`), il cambio di modello. Ogni frase resta qualche secondo e
+	// poi si toglie: chi rilegge la risposta la trova una volta sola, nel testo vero. ChatGPT e Claude.ai tengono il
+	// testo della risposta fuori da ogni regione viva allo stesso modo (ricerca nella #379).
+	annuncia = (testo: string): void => {
+		const id = this.#prossimoAnnuncio++;
+		this.annunci.push({ id, testo });
+		setTimeout(() => {
+			const i = this.annunci.findIndex((a) => a.id === id);
+			if (i >= 0) this.annunci.splice(i, 1);
+		}, RESTA_ANNUNCIO);
+	};
+	/** «2 azioni, 1 file cambiato»: che cosa ha fatto l'AI in questo turno; niente se non ha fatto azioni. */
+	#riepilogoDelLavoro(): string | undefined {
+		const ultimo = this.messages.at(-1);
+		if (ultimo?.role !== 'assistant') return undefined;
+		const lista = passiDi(ultimo.blocks);
+		if (!lista.length) return undefined;
+		const toccati = fileToccati(lista);
+		const azioni =
+			lista.length === 1
+				? m.chat_riepilogo_azioni_uno({ n: lista.length })
+				: m.chat_riepilogo_azioni_molte({ n: lista.length });
+		const file = toccati.length
+			? toccati.length === 1
+				? m.chat_turno_file_cambiato_uno({ n: toccati.length })
+				: m.chat_turno_file_cambiato_molti({ n: toccati.length })
+			: '';
+		return [azioni, file].filter(Boolean).join(', ');
+	}
+	/** «Fatto. 2 azioni, 1 file cambiato.»: ciò che dice la testata del lavoro a turno finito, per lo screen reader. */
+	#annunciaLaFine(): void {
+		const riepilogo = this.#riepilogoDelLavoro();
+		if (riepilogo) this.annuncia(m.chat_turno_fatto_riepilogo({ riepilogo }));
+	}
+	/**
+	 * La notifica del sistema (#355): una per turno, con le parole della persona (il nome del lavoro, che cosa è
+	 * successo), mai il testo dell'AI. Parte solo se la finestra non è in primo piano e se le notifiche sono accese: lo
+	 * decidono `avvisaIlSistema` e il lato Rust, non il turno.
+	 */
+	#alSistema(evento: EventoNotifica): void {
+		const chat = this.#p.chatKey;
+		if (!chat || this.#avvisatoAlSistema) return;
+		this.#avvisatoAlSistema = true;
+		void avvisaIlSistema({
+			evento,
+			ai: this.ai.nome,
+			lavoro: this.#p.nomeDelLavoro?.(),
+			chat,
+			...(evento === 'finito' ? { riepilogo: this.#riepilogoDelLavoro() } : {})
+		});
+	}
+	/** Le frasi chiuse da poco di un blocco della risposta, come le sente lo screen reader (senza i segni del markdown). */
+	#annunciaFrasi(block: StreamingBlock): void {
+		if (block.kind !== 'text') return; // il ragionamento sta nell'Attività (#377)
+		const frasi = linearizeSentences(block.sentences);
+		const da = this.#annunciate[block.id] ?? 0;
+		this.#annunciate[block.id] = frasi.length;
+		for (const f of frasi.slice(da)) if (f.trim()) this.annuncia(f.trim());
+	}
+
+	// ---------- Lo streaming ----------
+	#ensureStreamBlock(kind: 'text' | 'thinking', blockId: string): StreamingBlock {
+		const existing = this.#streamBlocks.get(blockId);
+		if (existing) return existing;
+		const message = this.#ensureAssistant();
+		if (kind === 'text')
+			message.blocks.push({
+				kind: 'text',
+				id: blockId,
+				role: 'assistant',
+				sentences: [],
+				draft: ''
+			});
+		else message.blocks.push({ kind: 'thinking', id: blockId, sentences: [], draft: '' });
+		const proxied = message.blocks[message.blocks.length - 1] as StreamingBlock;
+		this.#streamBlocks.set(blockId, proxied);
+		return proxied;
+	}
+	#feed(block: StreamingBlock, delta: string, done: boolean): void {
+		block.draft += delta;
+		if (preferences.verbosity === 'sentence') {
+			const { sentences, rest } = extractSentences(block.draft);
+			if (sentences.length > 0) {
+				block.sentences.push(...sentences);
+				block.draft = rest;
+				this.#annunciaFrasi(block);
+			}
+		}
+		if (done) this.#finalize(block);
+	}
+	#finalize(block: StreamingBlock): void {
+		if (block.draft.trim() !== '') block.sentences.push(block.draft);
+		block.draft = '';
+		this.#annunciaFrasi(block);
+	}
+	#flushAll = (): void => {
+		for (const b of this.#streamBlocks.values()) this.#finalize(b);
+		this.version++;
+	};
+	#logActivity(entry: {
+		kind: 'tool_use' | 'tool_result' | 'diff' | 'error';
+		title: string;
+		detail?: string;
+		isError?: boolean;
+	}): void {
+		const chatKey = this.#p.chatKey;
+		if (chatKey) activityLog.push(chatKey, { id: this.#nid() + '-act', ...entry });
+	}
+
+	#apply(e: AgentEvent): void {
+		// dopo la domanda dell'AI il turno non va avanti (#356): quel che la CLI dice ancora non si mostra
+		if (this.#aspettaLaRisposta && e.type !== 'done' && e.type !== 'usage' && e.type !== 'model')
+			return;
+		switch (e.type) {
+			case 'text':
+				this.#feed(this.#ensureStreamBlock('text', e.blockId), e.text, e.done);
+				this.#annusa(e.text);
+				break;
+			case 'thinking':
+				this.#feed(this.#ensureStreamBlock('thinking', e.blockId), e.text, e.done);
+				break;
+			case 'tool_use': {
+				// l'azione tradotta dall'host con la tabella della ricetta (#374): il tipo dell'evento la porta generica
+				const action = e.action as ToolAction | undefined;
+				// la domanda dell'AI, fatta con lo strumento delle domande della sua CLI (#356): non è un'azione, è una domanda
+				if (action?.kind === 'ask') {
+					this.#domandaDallAgente(e, action);
+					break;
+				}
+				// il server che si accende si riconosce dal comando, con qualunque AI (e nelle prove senza host, dai nomi di
+				// Claude)
+				const azione = azioneDi({ toolName: e.toolName, input: e.input, action });
+				if (azione?.kind === 'run-command') this.#annusa(azione.command ?? '');
+				this.#ensureAssistant().blocks.push({
+					kind: 'tool_use',
+					id: e.id,
+					toolName: e.toolName,
+					input: e.input,
+					...(action ? { action } : {}),
+					toolUseId: e.toolUseId,
+					at: Date.now()
+				});
+				this.#logActivity({
+					kind: 'tool_use',
+					title: toolActivityPhrase(
+						{ toolName: e.toolName, input: e.input, action },
+						{ withCommand: true }
+					),
+					detail: toDetail(e.input)
+				});
+				break;
+			}
+			case 'tool_result':
+				if (this.#interrupting && e.isError) break;
+				this.#ensureAssistant().blocks.push({
+					kind: 'tool_result',
+					id: e.id,
+					output: e.output,
+					isError: e.isError,
+					toolUseId: e.toolUseId,
+					at: Date.now()
+				});
+				this.#logActivity({
+					kind: 'tool_result',
+					title: e.isError
+						? m.chat_turno_attivita_risultato_errore()
+						: m.chat_turno_attivita_risultato(),
+					detail: toDetail(e.output),
+					isError: e.isError
+				});
+				break;
+			case 'error':
+				if (this.#interrupting) break;
+				this.#ensureAssistant().blocks.push({
+					kind: 'error',
+					id: e.id,
+					message: e.message,
+					...(e.code ? { code: e.code } : {}),
+					registro: registraErrore(
+						this.#origine,
+						e.code === ACCESSO_PERSO
+							? this.#fraseAccessoPerso()
+							: m.chat_turno_fermato_con_errore({ nome: this.ai.nome }),
+						e.message
+					)
+				});
+				this.#logActivity({ kind: 'error', title: e.message, isError: true });
+				this.#turnHadError = true;
+				playEarcon('error');
+				this.#alSistema(eventoDiErrore(e.code, e.message));
+				if (e.code === ACCESSO_PERSO) {
+					// la CLI ha perso l'accesso (#200): da adesso è «da collegare» anche nel menu e nelle Impostazioni
+					const cli = cliDellaScelta(this.selezione);
+					const account = accountDellaScelta(this.selezione);
+					if (cli && account) {
+						// un account aggiunto (#373): è lui a non avere più l'accesso, non quello di sempre
+						profili.segnaAccessoPerso(cli, account);
+					} else {
+						const sonda = cli ? startupState.clis[cli] : undefined;
+						if (cli && sonda)
+							startupState.setCliProbe({ ...sonda, ready: false, detail: e.message });
+					}
+					this.turnStatus = this.#fraseAccessoPerso();
+				} else this.turnStatus = m.chat_turno_errore_generico();
+				break;
+			case 'diff':
+				this.#ensureAssistant().blocks.push({
+					kind: 'diff',
+					id: e.id,
+					path: e.path,
+					patch: e.patch
+				});
+				this.#logActivity({
+					kind: 'diff',
+					title: m.chat_turno_attivita_modifica({ percorso: e.path }),
+					detail: toDetail(e.patch)
+				});
+				break;
+			case 'permission_request':
+				this.#ensureAssistant().blocks.push({
+					kind: 'permission',
+					id: e.id,
+					toolName: e.toolName,
+					input: e.input,
+					requestId: e.requestId
+				});
+				playEarcon('attention');
+				this.turnStatus = m.chat_turno_chiede_permesso({
+					nome: nomeInterlocutore(this.selezione)
+				});
+				break;
+			case 'usage':
+				if (e.contextTokens != null) this.contextUsed = e.contextTokens;
+				if (e.contextWindow != null) this.contextWindow = e.contextWindow;
+				break;
+			case 'status':
+				break;
+			case 'model':
+				// arriva all'inizio del turno, prima della risposta: la si ricorda e la si mette sulla risposta
+				this.#modelloTurno = e.model;
+				this.modelloInUso = nomeDelModello(e.model);
+				if (this.#turnAssistantIdx >= 0) this.messages[this.#turnAssistantIdx]!.modello = e.model;
+				break;
+			case 'done': {
+				if (this.#interrupting) this.turnStatus = m.chat_turno_interrotto();
+				else if (!this.#turnHadError) {
+					// il testo finito, per vedere se finisce su una domanda (#356): a parole o con lo strumento delle domande
+					for (const b of this.#streamBlocks.values()) this.#finalize(b);
+					const risposta =
+						this.#turnAssistantIdx >= 0 ? this.messages[this.#turnAssistantIdx] : undefined;
+					const domanda = risposta ? domandaDelTurno(risposta.blocks) : null;
+					if (domanda) this.#domandaFatta(domanda);
+					else {
+						playEarcon('complete');
+						this.#alSistema('finito');
+						this.turnStatus = m.chat_turno_risposta_completata();
+						this.#annunciaLaFine();
+					}
+				}
+				this.#finishTurn();
+				if (!this.#interrupting && !this.#turnHadError) this.#autoReadLast();
+				break;
+			}
+		}
+	}
+
+	/**
+	 * L'AI ha fatto una domanda con lo strumento delle domande della sua CLI (#356). Mai una scelta presa al posto della
+	 * persona: se la CLI non le ha dato risposta andrebbe avanti da sola. Allora la domanda si mostra, il turno si
+	 * interrompe (la sessione resta: la risposta della persona sarà il messaggio dopo) e ciò che la CLI dice ancora si butta.
+	 * Senza limite di tempo: nessuna risposta, nessun avanzamento.
+	 */
+	#domandaDallAgente(e: Extract<AgentEvent, { type: 'tool_use' }>, action: ToolAction): void {
+		this.#ensureAssistant().blocks.push({
+			kind: 'question',
+			id: e.id,
+			domande: [...(action.questions ?? [])],
+			opzioni: [...(action.options ?? [])],
+			strumento: e.toolName
+		});
+		this.#logActivity({
+			kind: 'tool_use',
+			title: toolActivityPhrase(
+				{ toolName: e.toolName, input: e.input, action },
+				{ withCommand: true, passato: true }
+			),
+			detail: toDetail(e.input)
+		});
+		this.#aspettaLaRisposta = true;
+		const sessione = this.#lastSessionId;
+		if (sessione) void this.#p.adapter.interrupt(sessione).catch(() => {});
+		else if (this.#avvioInCorso) this.#interrompiPerLaDomanda = true;
+		// se la CLI non risponde all'interruzione il turno si chiude lo stesso, con la domanda
+		clearTimeout(this.#interruptFallback);
+		this.#interruptFallback = setTimeout(() => {
+			if (this.streaming && this.#aspettaLaRisposta) {
+				const risposta =
+					this.#turnAssistantIdx >= 0 ? this.messages[this.#turnAssistantIdx] : undefined;
+				const domanda = risposta ? domandaDelTurno(risposta.blocks) : null;
+				if (domanda) this.#domandaFatta(domanda);
+				this.#finishTurn();
+				this.version++;
+			}
+		}, 5000);
+	}
+	/**
+	 * Il turno è finito su una domanda (#356): un suono d'attenzione, la notifica del sistema («… ti chiede una cosa», mai le
+	 * parole dell'AI) se la finestra è dietro, e la frase per il lettore di schermo. Le parole della domanda a parole sono già
+	 * state dette con la risposta; quelle di un evento no, e si dicono qui.
+	 */
+	#domandaFatta(d: DomandaDelTurno): void {
+		if (this.#haChiesto) return;
+		this.#haChiesto = true;
+		const ai = this.ai.nome;
+		playEarcon('attention');
+		this.#alSistema('domanda');
+		this.turnStatus = m.chat_turno_ti_chiede_una_cosa({ nome: ai });
+		this.annuncia(
+			d.origine === 'evento' && d.domande.length
+				? m.chat_turno_ti_chiede_domanda({ nome: ai, domanda: domandaInFrase(d) })
+				: m.chat_turno_ti_chiede_una_cosa_rispondi({ nome: ai })
+		);
+	}
+
+	#finishTurn(): void {
+		clearTimeout(this.#interruptFallback);
+		for (const b of this.#streamBlocks.values()) this.#finalize(b);
+		// fermato prima che l'AI scrivesse qualcosa: la risposta vuota c'è lo stesso, così il turno dice «Fermato» e che cosa è rimasto
+		const risposta = this.#interrupting
+			? this.#ensureAssistant()
+			: this.#turnAssistantIdx >= 0
+				? this.messages[this.#turnAssistantIdx]
+				: undefined;
+		if (risposta && this.inizioTurno) risposta.durata = Date.now() - this.inizioTurno;
+		if (risposta && this.#interrupting) risposta.fermata = true;
+		if (this.streaming) {
+			turnoFinisce();
+			const s = this.inizioTurno ? Math.round((Date.now() - this.inizioTurno) / 1000) : null;
+			const nome = this.ai.nome;
+			registra(
+				this.#origine,
+				this.#interrupting
+					? m.chat_turno_registro_fermato({ nome })
+					: this.#haChiesto
+						? s !== null
+							? m.chat_turno_registro_domanda_dopo({ nome, s })
+							: m.chat_turno_registro_domanda({ nome })
+						: this.#turnHadError
+							? s !== null
+								? m.chat_turno_registro_finito_errore_in({ nome, s })
+								: m.chat_turno_registro_finito_errore({ nome })
+							: s !== null
+								? m.chat_turno_registro_finito_in({ nome, s })
+								: m.chat_turno_registro_finito({ nome })
+			);
+		}
+		this.streaming = false;
+		this.paused = false;
+		this.#buffer = [];
+		this.#stopInterval();
+		this.#stopPhrases();
+		this.#persisti();
+		const punto = this.#puntoTurno;
+		this.#puntoTurno = undefined;
+		this.puntoInCorso = undefined;
+		const cartella = this.#currentProjectDir;
+		if (punto && risposta && ripristino.siPuo(cartella))
+			void this.#ricordaIlPunto(risposta, cartella, punto);
+	}
+	#persisti(): void {
+		this.#p.onPersist?.($state.snapshot(this.messages));
+	}
+
+	// ---------- #353: «Torna a prima di questa risposta» ----------
+	/** La fotografia dei file prima del turno. Senza, il turno parte lo stesso, e lo si dice. */
+	async #puntoPrimaDelTurno(cartella: string | undefined): Promise<string | undefined> {
+		this.#perchePunto = undefined;
+		if (!ripristino.siPuo(cartella)) return undefined;
+		try {
+			const f = await ripristino.fotografa(cartella);
+			if (f.punto) return f.punto;
+			// la cartella troppo grande si dice nel turno (la prima risposta che parte senza il punto, CONTENUTI D15): la risposta
+			// ricorda il motivo (`ensureAssistant`), e la scheda del punto lo ripete
+			if (f.perche) this.#perchePunto = f.perche;
+		} catch (e) {
+			avvisa(
+				m.chat_turno_punto_non_riuscito_titolo(),
+				m.chat_turno_punto_non_riuscito_motivo({ errore: String(e) }),
+				{ dura: 9000 }
+			);
+		}
+		return undefined;
+	}
+	/**
+	 * A fine turno la risposta ricorda il suo punto (#387: da lì si guarda com'era, anche se non ha cambiato niente); se
+	 * ha cambiato dei file, compare «Torna qui», appena fatto il conto. Finché il conto non c'è la risposta lo dice
+	 * (`senzaConto`): un turno fermato non può dire «nessun file è stato cambiato» su uno zero che è solo «non ancora»
+	 * (`chat/fermato.ts`).
+	 */
+	async #ricordaIlPunto(risposta: UiMessage, cartella: string, punto: string): Promise<void> {
+		risposta.ripristino = { punto, cambiati: 0, senzaConto: true };
+		this.#persisti();
+		try {
+			const cambiati = ripristino.quanti(await ripristino.anteprima(cartella, punto));
+			if (cambiati === 0) {
+				// contato: davvero nessuno
+				delete risposta.ripristino?.senzaConto;
+				this.#persisti();
+				return;
+			}
+			risposta.ripristino = { punto, cambiati };
+			this.#persisti();
+		} catch {
+			// senza il conto, niente pulsante: meglio che uno che promette e non sa (e `senzaConto` resta: niente «nessun file»)
+		}
+	}
+	/**
+	 * Dopo un ritorno, il modello lo sa al messaggio dopo: la nota (in inglese) va davanti al testo. Se la persona annulla
+	 * un ritorno di cui il modello era già stato avvisato, lo sa allo stesso modo (#381).
+	 */
+	#notaDiRitorno(): string {
+		const messages = this.messages;
+		const ultimaDomanda = messages.findLast((m) => m.role === 'user')?.at ?? 0;
+		const domandaDi = (idx: number) => {
+			const d = messages.slice(0, idx).findLast((m) => m.role === 'user');
+			return d ? this.testoDi(d) : '';
+		};
+		// l'ultima cosa successa ai file dopo l'ultima domanda: un ritorno, o l'annullamento di uno già detto al modello
+		let ultima: { quando: number; nota: string } | undefined;
+		messages.forEach((m, idx) => {
+			for (const r of ripristino.ritorniDi(m.ripristino)) {
+				if (!r.annullato && r.at > ultimaDomanda && r.at > (ultima?.quando ?? 0))
+					ultima = { quando: r.at, nota: ripristino.notaPerIlModello(domandaDi(idx)) };
+				if (
+					r.annullato &&
+					r.at < ultimaDomanda &&
+					r.annullato > ultimaDomanda &&
+					r.annullato > (ultima?.quando ?? 0)
+				)
+					ultima = {
+						quando: r.annullato,
+						nota: ripristino.notaRitornoAnnullato(domandaDi(idx))
+					};
+			}
+		});
+		return ultima?.nota ?? '';
+	}
+	chiediDiTornare = async (idx: number): Promise<void> => {
+		const punto = this.messages[idx]?.ripristino?.punto;
+		const cartella = this.#currentProjectDir;
+		if (!punto || !ripristino.siPuo(cartella)) return;
+		const dopo = this.messages
+			.slice(idx + 1)
+			.filter((m) => m.role === 'assistant' && (m.ripristino?.cambiati ?? 0) > 0).length;
+		await this.#chiedi({ idx, piano: null, errore: '', dopo }, cartella, punto);
+	};
+	async #chiedi(di: ConfermaRitorno, cartella: string, punto: string): Promise<void> {
+		this.#agganci.primaDiChiedere?.();
+		this.tornaDi = di;
+		this.tornaAperto = true;
+		const stesso = () => this.tornaDi?.idx === di.idx && this.tornaDi?.annulla?.k === di.annulla?.k;
+		try {
+			const piano = await ripristino.anteprima(cartella, punto);
+			if (stesso() && this.tornaDi) this.tornaDi.piano = piano;
+		} catch (e) {
+			if (stesso() && this.tornaDi) this.tornaDi.errore = String(e);
+		}
+	}
+	tornaDavvero = async (): Promise<void> => {
+		const di = this.tornaDi;
+		this.tornaAperto = false;
+		if (!di) return;
+		if (di.annulla) return void this.annullaIlRitorno(di.idx, di.annulla.k);
+		await this.#tornaAPrima(di.idx);
+	};
+	/**
+	 * Il ritorno a prima della risposta `idx`: i file tornano, e la conversazione lo dice con la sua riga (`righeDiRitorno`),
+	 * senza avvisi sopra il lavoro (percorso, P6). Se non riesce, lo dice una riga d'errore con «Riprova» (P15).
+	 */
+	async #tornaAPrima(idx: number): Promise<void> {
+		const r = this.messages[idx]?.ripristino;
+		const cartella = this.#currentProjectDir;
+		if (!r || !ripristino.siPuo(cartella)) return;
+		try {
+			const fatto = await ripristino.applica(cartella, r.punto);
+			const esito = ripristino.esitoInParole(fatto.piano);
+			ripristino.ricordaIlRitorno(r, {
+				at: Date.now(),
+				annulla: fatto.annulla,
+				esito,
+				file: ripristino.fileDelPiano(fatto.piano)
+			});
+			this.#persisti();
+			const id = this.messages[idx]?.id;
+			if (id) this.#agganci.fuocoDopo?.(id, 'annulla-il-ritorno');
+			const domanda = this.messages.slice(0, idx).findLast((x) => x.role === 'user');
+			this.annuncia(
+				m.chat_turno_ritorno_annuncio({ ora: oraDi(domanda?.at ?? r.ritorni?.at(-1)?.at ?? 0) })
+			);
+		} catch (e) {
+			this.#fallito({ idx, motivo: String(e) });
+		}
+	}
+	/** Un «Annulla il ritorno» sta decidendo se chiedere o agire: il secondo clic non ne fa partire un altro. */
+	#annullando = false;
+	/**
+	 * «Annulla il ritorno», dalla riga della conversazione e dalla riga della storia (la stessa cosa): agisce subito quando il
+	 * ritorno è tutto ciò che cambierebbe; se dopo è cambiato altro (risposte arrivate dopo il ritorno, un file toccato a mano)
+	 * annullare butterebbe via lavoro, e prima la riga dice che cosa tornerebbe (#392; il percorso, v1.8.17). La conferma sta
+	 * dentro la riga, non in una finestra al centro.
+	 */
+	annullaDallaRiga = async (
+		idx: number,
+		k: number,
+		da: 'chat' | 'storia' = 'chat'
+	): Promise<void> => {
+		const r = ripristino.ritorniDi(this.messages[idx]?.ripristino)[k];
+		const cartella = this.#currentProjectDir;
+		if (!r?.annulla || r.annullato || !ripristino.siPuo(cartella) || this.#annullando) return;
+		this.#annullando = true;
+		try {
+			this.#agganci.primaDiChiedere?.();
+			const dopo = this.#risposteDopo(r.at);
+			let piano: ripristino.Piano;
+			try {
+				piano = await ripristino.anteprima(cartella, r.annulla);
+			} catch (e) {
+				// il conto non riesce: la riga lo dice e non si agisce alla cieca
+				this.tornaDi = {
+					idx,
+					annulla: { k, alle: r.at },
+					piano: null,
+					errore: String(e),
+					dopo,
+					da
+				};
+				this.tornaAperto = true;
+				return;
+			}
+			// i ritorni di prima della #392 non ricordano i loro file: lì conta solo se sono arrivate risposte dopo
+			const soloIlRitorno = r.file
+				? ripristino.soloIlRitorno(piano, r.file)
+				: dopo === 0 && ripristino.quanti(piano) > 0;
+			if (soloIlRitorno) return await this.annullaIlRitorno(idx, k);
+			this.tornaDi = { idx, annulla: { k, alle: r.at }, piano, errore: '', dopo, da };
+			this.tornaAperto = true;
+		} finally {
+			this.#annullando = false;
+		}
+	};
+	/** Le risposte arrivate dopo `at` che hanno cambiato dei file: annullare un ritorno ne toglie anche i file. */
+	#risposteDopo(at: number): number {
+		return this.messages.filter(
+			(m) => m.role === 'assistant' && (m.at ?? 0) > at && (m.ripristino?.cambiati ?? 0) > 0
+		).length;
+	}
+	/** Annulla il ritorno `k` della risposta: i file tornano com'erano subito prima, e la sua riga lo dice. */
+	annullaIlRitorno = async (idx: number, k: number): Promise<void> => {
+		const r = ripristino.ritorniDi(this.messages[idx]?.ripristino)[k];
+		const cartella = this.#currentProjectDir;
+		if (!r?.annulla || r.annullato || !ripristino.siPuo(cartella)) return;
+		try {
+			await ripristino.applica(cartella, r.annulla);
+			r.annullato = Date.now();
+			this.#persisti();
+			const id = this.messages[idx]?.id;
+			if (id) this.#agganci.fuocoDopo?.(id, 'torna-prima');
+			this.annuncia(m.chat_turno_ritorno_annullato_annuncio());
+		} catch (e) {
+			this.#fallito({ idx, k, motivo: String(e) });
+		}
+	};
+	// ---------- Il ritorno che non riesce: la riga d'errore con «Riprova» ----------
+	ritorniFalliti = $state<RitornoFallito[]>([]);
+	#nFalliti = 0;
+	#fallito(f: Omit<RitornoFallito, 'id' | 'at'>): void {
+		const id = ++this.#nFalliti;
+		this.ritorniFalliti.push({ ...f, id, at: Date.now() });
+		this.annuncia(
+			f.k === undefined
+				? m.chat_turno_ritorno_fallito_annuncio()
+				: m.chat_turno_annullo_fallito_annuncio()
+		);
+		const risposta = this.messages[f.idx]?.id;
+		if (risposta) this.#agganci.fuocoDopo?.(risposta, 'riprova-il-ritorno');
+	}
+	/** «Riprova» sulla riga d'errore: la riga se ne va, e si rifà la stessa cosa (se non riesce ancora, torna la riga). */
+	riprovaIlRitorno = async (id: number): Promise<void> => {
+		const f = this.ritorniFalliti.find((x) => x.id === id);
+		if (!f) return;
+		this.ritorniFalliti = this.ritorniFalliti.filter((x) => x.id !== id);
+		this.#agganci.primaDiChiedere?.();
+		if (f.k === undefined) await this.#tornaAPrima(f.idx);
+		else await this.annullaIlRitorno(f.idx, f.k);
+	};
+	/**
+	 * I ritorni della chat come righe della conversazione (percorso, `.evento-riga`, P6): ognuno all'ora in cui è successo, con
+	 * «Annulla il ritorno» finché c'è il punto per farlo; annullato, la stessa riga lo dice. Non sono più dentro il turno
+	 * tornato indietro: il ritorno è un fatto della chat, nell'ordine del tempo.
+	 */
+	righeDiRitorno = (): RigaRitorno[] => {
+		const out: RigaRitorno[] = [];
+		this.messages.forEach((msg, idx) => {
+			ripristino.ritorniDi(msg.ripristino).forEach((r, k) => {
+				const domanda = this.messages.slice(0, idx).findLast((x) => x.role === 'user');
+				out.push({
+					chiave: `${msg.id}-r${k}`,
+					id: msg.id,
+					idx,
+					k,
+					at: r.at,
+					punto: domanda?.at,
+					annullato: r.annullato,
+					annullabile: !!r.annulla && !r.annullato && !this.streaming
+				});
+			});
+		});
+		return out.sort((a, b) => a.at - b.at);
+	};
+	/** «Torna a prima di questa risposta» si offre sulle risposte che hanno cambiato dei file, a turno fermo. */
+	puoTornarePrima = (msg: UiMessage): boolean =>
+		!this.streaming && !!msg.ripristino?.cambiati && !ripristino.ritornoInCorso(msg.ripristino);
+
+	// ---------- L'invio ----------
+	invia = async (
+		prompt: string,
+		images: ImageAttachment[] = [],
+		docs: DocAttachment[] = [],
+		opts?: {
+			dettato?: boolean;
+			/** Le parti della pagina indicate con «Indica una parte» (D4): i nomi si vedono nella domanda; il contesto
+			 *  (i selettori, il testo) e le foto delle parti vanno solo all'AI, davanti alla domanda: le foto non entrano
+			 *  nel turno (sono quasi trasparenti: nel turno erano un quadrato vuoto, c P2). */
+			parti?: { nomi: string[]; contesto: string; immagini?: ImageAttachment[] };
+		}
+	): Promise<void> => {
+		const p = this.#p;
+		const messages = this.messages;
+		this.#turnoDettato = opts?.dettato ?? false;
+		const isFirst = messages.length === 0;
+		let chosenFolderName: string | undefined;
+		const chiediNome = this.#agganci.chiediNome;
+		if (
+			isFirst &&
+			!this.#currentProjectDir &&
+			!this.boundFolder &&
+			p.onEnsureProject &&
+			chiediNome
+		) {
+			const name = await chiediNome(prompt);
+			if (name === null) {
+				composerDraft.set(prompt, images);
+				return;
+			}
+			chosenFolderName = name;
+		}
+		this.#agganci.turnoParte?.();
+		const blocks: UiBlock[] = [];
+		if (prompt)
+			blocks.push({ kind: 'text', id: this.#nid(), role: 'user', sentences: [prompt], draft: '' });
+		if (images.length > 0) blocks.push({ kind: 'image', id: this.#nid(), images });
+		if (docs.length > 0)
+			blocks.push({
+				kind: 'file',
+				id: this.#nid(),
+				files: docs.map((d) => ({ name: d.name, mediaType: d.mediaType, size: d.size }))
+			});
+		this.#sceltaTurno = this.selectedModelId || undefined;
+		this.#modelloTurno = undefined;
+		const nota = this.#notaDiRitorno();
+		messages.push({
+			id: this.#nid(),
+			role: 'user',
+			blocks,
+			at: Date.now(),
+			...(opts?.parti?.nomi.length ? { parti: opts.parti.nomi } : {}),
+			...(this.#sceltaTurno ? { scelta: this.#sceltaTurno } : {})
+		});
+		// il nome scelto per una cartella nuova vale per la chat e per la cartella; in una cartella che c'è già la chat si
+		// chiama dal suo primo messaggio: col nome del progetto, tutte le chat del progetto si chiamavano uguali
+		// (trovato dalla suite personas il 05/11/2026), e il progetto la colonna lo mostra già come intestazione
+		if (isFirst) p.onFirstMessage?.(chosenFolderName ?? prompt);
+		this.#persisti();
+		// «Da qui risponde Sonnet»: la riga si vede sopra la domanda, e lo screen reader la sente (#379: la conversazione
+		// non è più una regione viva)
+		const cambio = this.cambioDiModello(messages.length - 1);
+		if (cambio) this.annuncia(cambio.annuncio);
+		this.#turnAssistantIdx = -1;
+		this.#turnHadError = false;
+		this.#aspettaLaRisposta = false;
+		this.#interrompiPerLaDomanda = false;
+		this.#haChiesto = false;
+		this.#avvisatoAlSistema = false;
+		this.turnStatus = '';
+		this.#interrupting = false;
+		this.#streamBlocks.clear();
+		this.#annunciate = {};
+		// gli indirizzi annunciati si contano turno per turno (#286): il server che muore a fine turno e che l'agente riavvia e
+		// riannuncia al turno dopo non è «già visto»
+		this.#urlVisti.clear();
+		this.#buffer = [];
+		this.paused = false;
+		this.streaming = true;
+		turnoInizia(); // il motore audio si sveglia adesso, dentro il gesto dell'invio, per il suono di fine
+		this.inizioTurno = Date.now();
+		this.version++;
+		this.#startPhrases();
+		if (preferences.verbosity === 'interval') this.#startInterval();
+		try {
+			if (!this.#currentProjectDir && p.onEnsureProject)
+				this.#currentProjectDir = await p.onEnsureProject(chosenFolderName ?? prompt);
+			const sel = parseSelection(this.selectedModelId);
+			if (sel) {
+				if (isFirst) {
+					p.onModelSel?.(sel);
+					this.chosenModelId = this.selectedModelId;
+				}
+				if (preferences.ultimaAi !== this.selectedModelId)
+					preferences.setUltimaAi(this.selectedModelId);
+			}
+			// un account che Reasonance non usa (la CLI dice che ha l'accesso, ma è di un altro account, o non è quello di prima: F22, P20, P21;
+			// vale anche per quello di sempre) non fa partire la chat: il suo login è di un altro e la chat userebbe il suo abbonamento. Si dice
+			// come per l'accesso perso (C21), prima che l'AI parta. All'avvio, finché non si è guardato chi sono gli account, si aspetta (poco)
+			const cliBloccata = cliDellaScelta(sel);
+			const contoBloccato = accountDellaScelta(sel);
+			if (cliBloccata && profili.haProfili(cliBloccata)) await profili.controlloFinito(cliBloccata);
+			if (cliBloccata && profili.bloccato(cliBloccata, contoBloccato)) {
+				const r = profili.rifiuto(cliBloccata, contoBloccato);
+				for (const e of eventiAccessoPerso(
+					'account-non-in-uso',
+					r?.tipo === 'diverso'
+						? m.chat_turno_account_non_in_uso_diverso({
+								email: r.email,
+								era: r.era ?? m.transport_profili_un_altro()
+							})
+						: m.chat_turno_account_non_in_uso_doppio({
+								email: r?.email ?? m.transport_profili_un_altro()
+							})
+				))
+					this.#apply(e);
+				this.version++;
+				return;
+			}
+			// Ogni turno porta il suo modello (#350): se è cambiato, il trasporto lo passa alla stessa sessione. Una
+			// chat vecchissima senza modello salvato riprende sull'abbonamento, come ha sempre fatto (#195): la scelta
+			// di adesso potrebbe essere un'altra AI, che non conosce quella sessione.
+			const routing =
+				this.#lastSessionId && !p.modelSel && !this.chosenModelId ? {} : instradamento(sel);
+			const cwd = this.#currentProjectDir;
+			const history = flattenHistory(messages.slice(0, -1));
+			const conDocumenti = foldTextDocuments(
+				opts?.parti?.contesto ? `${opts.parti.contesto}${prompt}` : prompt,
+				docs
+			);
+			const transportPrompt = nota ? `${nota}\n\n${conDocumenti}` : conDocumenti;
+			const pdfs = docs
+				.filter((d): d is Extract<DocAttachment, { kind: 'pdf' }> => d.kind === 'pdf')
+				.map(pdfToDocumentAttachment);
+			this.#avvioInCorso = true;
+			// la fotografia dei file prima che l'AI li tocchi (#353): «Ferma» premuto nel frattempo aspetta l'invio
+			this.#puntoTurno = await this.#puntoPrimaDelTurno(cwd);
+			this.puntoInCorso = this.#puntoTurno;
+			// chi ha cambiato chat prima che l'AI partisse non la fa partire: nessuno ascolterebbe più (#382)
+			if (this.#lasciata) {
+				this.#avvioInCorso = false;
+				return;
+			}
+			const lastSessionId = this.#lastSessionId;
+			this.#lastSessionId = await p.adapter.send({
+				prompt: transportPrompt,
+				...(images.length || opts?.parti?.immagini?.length
+					? { images: [...(opts?.parti?.immagini ?? []), ...images] }
+					: {}),
+				...(pdfs.length ? { documents: pdfs } : {}),
+				...routing,
+				...(lastSessionId ? { sessionId: lastSessionId } : {}),
+				...(cwd ? { cwd } : {}),
+				...(history.length ? { history } : {})
+			});
+			this.#avvioInCorso = false;
+			// cambiata chat mentre partiva: il processo c'è adesso, e si spegne come quello di ogni chat lasciata (#382)
+			if (this.#lasciata) {
+				p.onSessionId?.(this.#lastSessionId);
+				void p.adapter.stop(this.#lastSessionId);
+				return;
+			}
+			registra(
+				this.#origine,
+				cwd
+					? m.chat_turno_registro_avviato_in({
+							nome: this.#origine,
+							cartella: cwd.split(/[\\/]/).filter(Boolean).pop() ?? ''
+						})
+					: m.chat_turno_registro_avviato({ nome: this.#origine }),
+				[
+					cwd ? m.chat_turno_registro_dettaglio_cartella({ percorso: cwd }) : null,
+					this.#lastSessionId
+						? m.chat_turno_registro_dettaglio_sessione({ id: this.#lastSessionId })
+						: null,
+					lastSessionId ? m.chat_turno_registro_dettaglio_riprende() : null
+				]
+					.filter(Boolean)
+					.join('\n')
+			);
+			p.onSessionId?.(this.#lastSessionId);
+			// la domanda dell'AI è arrivata prima che l'invio avesse un id: adesso che c'è, il turno si interrompe (#356)
+			if (this.#interrompiPerLaDomanda && this.#lastSessionId) {
+				this.#interrompiPerLaDomanda = false;
+				void this.#p.adapter.interrupt(this.#lastSessionId).catch(() => {});
+			}
+			// «Ferma» premuto prima che l'invio avesse un id: adesso che c'è, il turno si ferma davvero
+			if (this.#fermaInAttesa) {
+				this.#fermaInAttesa = false;
+				await this.ferma();
+			}
+		} catch (e) {
+			this.#avvioInCorso = false;
+			this.#fermaInAttesa = false;
+			// l'avvio fallito sblocca l'interfaccia invece di restare «al lavoro» per sempre (#98). Il lato Rust rifiuta con
+			// una stringa (`Err(String)`), non con un Error: è l'errore vero, e «Mostra l'errore» lo deve far vedere
+			const vero = e instanceof Error ? e.message : typeof e === 'string' ? e.trim() : '';
+			const message =
+				vero || m.chat_turno_impossibile_avviare({ nome: nomeInterlocutore(this.selezione) });
+			this.#ensureAssistant().blocks.push({
+				kind: 'error',
+				id: this.#nid(),
+				message,
+				registro: registraErrore(
+					this.#origine,
+					m.chat_turno_non_partito({ nome: this.ai.nome }),
+					message
+				)
+			});
+			this.#turnHadError = true;
+			playEarcon('error');
+			this.#alSistema(eventoDiErrore(undefined, message));
+			this.turnStatus = m.chat_turno_errore_generico();
+			this.#finishTurn();
+			this.version++;
+		}
+	};
+
+	pausa = (): void => {
+		this.paused = !this.paused;
+		if (!this.paused) {
+			const queued = this.#buffer;
+			this.#buffer = [];
+			for (const e of queued) this.#apply(e);
+			this.version++;
+		}
+	};
+	ferma = async (): Promise<void> => {
+		if (!this.#lastSessionId && this.#avvioInCorso) {
+			// la chat nuova non ha ancora l'id della sua sessione (le CLI che lo assegnano lo dicono alla prima riga): il
+			// processo sta partendo, e chiudere il turno solo a schermo lo lascerebbe lavorare. Si ferma appena c'è l'id.
+			this.#fermaInAttesa = true;
+			this.#interrupting = true;
+			this.turnStatus = m.chat_turno_interrompo();
+			return;
+		}
+		if (!this.#lastSessionId) {
+			this.#finishTurn();
+			this.version++;
+			return;
+		}
+		// «Ferma» interrompe il turno e lascia viva la sessione (#78)
+		this.#interrupting = true;
+		this.turnStatus = m.chat_turno_interrompo();
+		this.paused = false;
+		const queued = this.#buffer;
+		this.#buffer = [];
+		for (const e of queued) this.#apply(e);
+		await this.#p.adapter.interrupt(this.#lastSessionId);
+		clearTimeout(this.#interruptFallback);
+		this.#interruptFallback = setTimeout(() => {
+			if (this.streaming && this.#interrupting) {
+				this.turnStatus = m.chat_turno_interrotto();
+				this.#finishTurn();
+				this.version++;
+			}
+		}, 5000);
+		this.version++;
+	};
+	/** Rifai: la stessa domanda di nuovo, come turno nuovo (le immagini appena allegate ci sono ancora). */
+	rifai = (): void => {
+		const domanda = this.messages.findLast((m) => m.role === 'user');
+		if (!domanda || this.streaming) return;
+		const testo = domanda.blocks
+			.filter((b) => b.kind === 'text')
+			.map((b) => b.sentences.join(' '))
+			.join('\n')
+			.trim();
+		const immagini = domanda.blocks.flatMap((b) =>
+			b.kind === 'image' ? b.images.filter((i): i is ImageAttachment => !('ref' in i)) : []
+		);
+		if (testo || immagini.length) void this.invia(testo, immagini);
+	};
+
+	#startInterval(): void {
+		this.#stopInterval();
+		this.#intervalTimer = setInterval(this.#flushAll, 1500);
+	}
+	#stopInterval(): void {
+		if (this.#intervalTimer) {
+			clearInterval(this.#intervalTimer);
+			this.#intervalTimer = undefined;
+		}
+	}
+	#fraseDAttesa(): string {
+		const zitta = Date.now() - this.#ultimaNotizia;
+		if (zitta < SILENZIO) return pickWorkingPhrase();
+		const min = Math.floor(zitta / 60_000);
+		return m.chat_turno_nessuna_notizia({ nome: this.ai.nome, min });
+	}
+	#startPhrases(): void {
+		this.#stopPhrases();
+		this.#ultimaNotizia = Date.now();
+		this.workingPhrase = this.#fraseDAttesa();
+		this.#phraseTimer = setInterval(() => (this.workingPhrase = this.#fraseDAttesa()), 3000);
+	}
+	#stopPhrases(): void {
+		if (this.#phraseTimer) {
+			clearInterval(this.#phraseTimer);
+			this.#phraseTimer = undefined;
+		}
+		this.workingPhrase = '';
+	}
+}

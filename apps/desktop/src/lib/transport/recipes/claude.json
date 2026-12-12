@@ -1,0 +1,242 @@
+{
+	"cliId": "claude",
+	"displayName": "Claude",
+	"presentation": {
+		"productName": "Claude Code",
+		"menuLabel": "Claude (abbonamento)",
+		"initial": "C",
+		"tint": "albicocca",
+		"connectedVia": "abbonamento",
+		"settingsLine": "col tuo abbonamento, già collegato lì.",
+		"installUrl": "https://docs.claude.com/en/docs/claude-code/overview",
+		"connect": [
+			{
+				"code": "claude"
+			},
+			" e fai l'accesso con il tuo abbonamento."
+		]
+	},
+	"binary": "claude",
+	"detect": {
+		"args": ["--version"]
+	},
+	"dialect": "claude-stream-json",
+	"turnDelivery": "stdin-stream-json",
+	"interrupt": "control-line",
+	"mcpInject": "argv-mcp-config",
+	"systemInstructions": "argv-append-system-prompt",
+	"media": {
+		"images": "inline",
+		"documents": "inline"
+	},
+	"models": [
+		{
+			"id": "default",
+			"label": "Automatico"
+		},
+		{
+			"id": "opus",
+			"label": "Opus"
+		},
+		{
+			"id": "sonnet",
+			"label": "Sonnet"
+		},
+		{
+			"id": "haiku",
+			"label": "Haiku"
+		}
+	],
+	"modelList": {
+		"args": [
+			"-p",
+			"--input-format",
+			"stream-json",
+			"--output-format",
+			"stream-json",
+			"--verbose",
+			"--strict-mcp-config"
+		],
+		"reader": "claude-initialize"
+	},
+	"modelSwitch": "control-line",
+	"sessionIdOwner": "host",
+	"launch": {
+		"newSession": [
+			"-p",
+			"--input-format",
+			"stream-json",
+			"--output-format",
+			"stream-json",
+			"--verbose",
+			"--include-partial-messages",
+			"--strict-mcp-config",
+			"--tools",
+			"default",
+			"--disallowedTools",
+			"AskUserQuestion",
+			"--dangerously-skip-permissions",
+			"--session-id",
+			"{sessionId}",
+			{
+				"when": "model",
+				"skipIf": ["", "default"],
+				"args": ["--model", "{model}"]
+			}
+		],
+		"resume": [
+			"-p",
+			"--input-format",
+			"stream-json",
+			"--output-format",
+			"stream-json",
+			"--verbose",
+			"--include-partial-messages",
+			"--strict-mcp-config",
+			"--tools",
+			"default",
+			"--disallowedTools",
+			"AskUserQuestion",
+			"--dangerously-skip-permissions",
+			"--resume",
+			"{sessionId}",
+			{
+				"when": "model",
+				"skipIf": ["", "default"],
+				"args": ["--model", "{model}"]
+			}
+		],
+		"placeholders": ["sessionId", "model"]
+	},
+	"access": {
+		"args": ["auth", "status", "--json"],
+		"reader": "json-flag",
+		"field": "loggedIn",
+		"lostSigns": [
+			"Not logged in",
+			"Please run /login",
+			"Invalid API key",
+			"OAuth token (has )?(expired|been revoked)",
+			"authentication_error"
+		]
+	},
+	"constraints": {
+		"rootWithSkipPermissions": "refuse"
+	},
+	"compaction": {
+		"auto": true,
+		"threshold": 0.95
+	},
+	"login": {
+		"methods": [
+			{
+				"id": "abbonamento",
+				"label": "Con il tuo account Claude",
+				"kind": "link-code",
+				"remote": true,
+				"args": ["auth", "login"],
+				"codePrompt": "Paste code here",
+				"hint": ["Si apre nel browser; alla fine ti mostra un codice."]
+			}
+		]
+	},
+	"profiles": {
+		"env": "CLAUDE_CONFIG_DIR"
+	},
+	"account": {
+		"args": ["auth", "status", "--json"],
+		"reader": "json-fields",
+		"fields": {
+			"email": "email",
+			"plan": "subscriptionType",
+			"organization": "orgName"
+		}
+	},
+	"tools": {
+		"names": {
+			"Write": {
+				"action": "write-file",
+				"fields": {
+					"path": "file_path"
+				}
+			},
+			"Edit": {
+				"action": "edit-file",
+				"fields": {
+					"path": "file_path"
+				}
+			},
+			"MultiEdit": {
+				"action": "edit-file",
+				"fields": {
+					"path": "file_path"
+				}
+			},
+			"NotebookEdit": {
+				"action": "edit-file",
+				"fields": {
+					"path": "notebook_path"
+				}
+			},
+			"Read": {
+				"action": "read-file",
+				"fields": {
+					"path": "file_path"
+				}
+			},
+			"Bash": {
+				"action": "run-command",
+				"fields": {
+					"command": "command"
+				}
+			},
+			"Glob": {
+				"action": "find-files",
+				"fields": {
+					"pattern": "pattern"
+				}
+			},
+			"Grep": {
+				"action": "search-text",
+				"fields": {
+					"pattern": "pattern"
+				}
+			},
+			"WebFetch": {
+				"action": "web-fetch",
+				"fields": {
+					"url": "url"
+				}
+			},
+			"WebSearch": {
+				"action": "web-search",
+				"fields": {
+					"query": "query"
+				}
+			},
+			"TodoWrite": {
+				"action": "plan"
+			},
+			"Task": {
+				"action": "delegate",
+				"fields": {
+					"description": "description"
+				}
+			},
+			"Agent": {
+				"action": "delegate",
+				"fields": {
+					"description": "description"
+				}
+			},
+			"AskUserQuestion": {
+				"action": "ask",
+				"fields": {
+					"question": "questions.*.question",
+					"option": "questions.*.options.*.label"
+				}
+			}
+		},
+		"prefixes": ["mcp__reasonance-browser__"]
+	}
+}

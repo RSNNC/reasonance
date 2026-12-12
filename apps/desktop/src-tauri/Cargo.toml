@@ -1,0 +1,157 @@
+# Il crate `preview-server` e' membro del workspace: cosi' `cargo test` gira ANCHE i suoi
+# test (anti-traversal, iniezione del bridge, proxy) — prima restavano fuori dal verde.
+[workspace]
+members = ["crates/static-server"]
+
+[package]
+name = "reasonance"
+version = "2.1.0"
+description = "Reasonance — GUI desktop accessibile attorno alla Claude CLI"
+authors = ["Davide Briani"]
+license-file = "../../../LICENSE"
+edition = "2024"
+rust-version = "1.95"
+
+[lib]
+name = "reasonance_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+# Strumenti di misura della RAM (#235): NON entrano nel binario di produzione.
+# Il binario diagnostico si compila con: cargo build --release --features diagnostica
+diagnostica = []
+
+[dependencies]
+# `unstable`: webview embeddata via `add_child` (anteprima nativa in-finestra, slice 5/B2).
+tauri = { version = "2", features = ["unstable"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Processi figli async + streaming stdout (F1: wrap della CLI `claude`).
+# `time`: timeout nei test di agent.rs (evita che un test su un processo finto penda per sempre).
+tokio = { version = "1", features = ["process", "io-util", "macros", "rt-multi-thread", "sync", "time", "net"] }
+# Server MCP di loopback per i browser tool alle CLI (#249 fetta 3a): JSON-RPC a mano su hyper —
+# lo stesso già usato dal crate `preview-server`, niente dipendenza nuova rispetto al workspace.
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+# OAuth desktop (F2 sub-slice B): loopback callback + apertura browser + HTTP verso il gateway.
+tauri-plugin-opener = "2"
+# il tipo di un file dai primi byte (#376): un programma rinominato non passa per un documento
+infer = "0.22"
+tauri-plugin-http = "2"
+# "Pubblica" (F2 slice 2): dialog nativo di scelta cartella del progetto.
+tauri-plugin-dialog = "2"
+tauri-plugin-clipboard-manager = "2"
+# Notifiche del sistema (#355): un turno finito, fermo per un errore o per il limite d'uso, a finestra non in primo piano.
+# Su Linux passa da D-Bus in Rust puro (notify-rust + zbus, niente libnotify); 2.7+ corregge la chiusura immediata su GNOME.
+tauri-plugin-notification = "2.8"
+# #404: `reasonance <cartella>` con l'app già aperta va alla finestra che c'è (D-Bus su Linux).
+tauri-plugin-single-instance = "2.5.5"
+# Anteprima (F2 slice 5/B3): mini server HTTP statico locale per servire la cartella in anteprima.
+# La logica HTTP/sicurezza è nel crate autonomo `static-server` (testabile in CI senza GTK).
+preview-server = { path = "crates/static-server" }
+# Storage sicuro dei token nel keychain di sistema (modalità `v1`, quella di default: un archivio per
+# piattaforma, scelto dalla libreria). keyring 4 legge le voci scritte dalla 3 e viceversa: provato su
+# un portachiavi GNOME vero (#305); su Windows e macOS il nome della voce è lo stesso per costruzione.
+# Su Linux l'archivio è Secret Service via zbus (Rust puro: la 3 passava da libdbus); la cifratura
+# della sessione D-Bus si accende con la feature del crate dell'archivio, sotto.
+keyring = "4.2"
+regex = "1"
+
+# Decodifica delle immagini allegate (base64 → byte) per scriverle su disco: Codex e Gemini le
+# vogliono come FILE, non nel messaggio (#209).
+base64 = "0.23"
+
+# Guardia anti-root per la modalità autonoma (`geteuid`): la CLI rifiuta
+# --dangerously-skip-permissions come root. Il crate compila ovunque; l'uso è cfg(unix).
+libc = "0.2"
+
+# Lettura ad alta voce (voce #5, Fetta 0): TTS di SISTEMA (speech-dispatcher su Linux,
+# AVSpeech su macOS, WinRT/SAPI su Windows). Zero download: usa le voci già nell'OS.
+tts = "0.26"
+
+# Mini-test hardware del gestore modelli (voce #5): RAM totale, cross-platform.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+# Anteprima: quale processo è in ascolto su quale porta (Windows GetExtendedTcpTable, Linux
+# netlink, macOS proc_pidfdinfo). Insieme a `sysinfo` (PID→cwd) ci dice QUALE dev-server
+# appartiene a QUALE progetto, senza indovinare.
+netstat2 = "0.11"
+# Il confronto cwd↔progetto di `dev_server` non può usare `std::fs::canonicalize`: su Windows dà
+# la forma verbatim (`\\?\C:\…`), mentre la cwd che `sysinfo` legge dal PEB è grezza (`C:\…`) —
+# `Prefix` diversi ⇒ mai uguali ⇒ nessun dev-server riconosciuto (#274). `dunce` normalizza i due
+# lati alla stessa forma. Era già nell'albero come dipendenza di `tauri-utils`: nessun costo nuovo.
+dunce = "1"
+
+# Motore STT locale (voce #5, Fetta 1): sherpa-onnx = runtime UNICO per dettatura Whisper
+# ora e lettura neurale Kokoro poi (voice-spec.md §2). Crate ufficiale k2-fsa; default =
+# build STATICA del C++ (via cmake) → binario singolo, niente .so da distribuire.
+sherpa-onnx = "2.0"
+# Verifica integrità dei modelli scaricati (sha256 pinnato nel manifest, models.rs).
+sha2 = "0.11"
+# Cattura microfono per la dettatura (voce #5): ALSA/PipeWire su Linux, CoreAudio su macOS,
+# WASAPI su Windows. Su Linux richiede libasound2-dev al build.
+cpal = "0.18"
+# Riproduzione audio della voce neurale Kokoro (campioni f32 → uscita); niente decoder
+# (default-features off): suoniamo solo buffer grezzi. Usa cpal sotto.
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
+# Estrazione degli archivi-modello .tar.bz2 (Kokoro è una cartella, non file piatti).
+tar = "0.4"
+bzip2 = "0.6"
+
+# Trasporto API-diretta (#102): client HTTP+SSE verso api.anthropic.com dal backend
+# (nessun SDK Rust ufficiale → reqwest+serde fatti in casa). reqwest 0.13 si unifica
+# con la copia già usata da Tauri core/updater; rustls è il TLS di default in 0.13.
+reqwest = { version = "0.13", features = ["json", "stream"] }
+futures-util = "0.3"
+
+# Updater leggero del binario snello: HTTP (ureq, rustls), verifica firma minisign, semver, self-replace.
+ureq = { version = "3", features = ["json"] }
+minisign-verify = "0.3"
+semver = "1" # anche la versione minima delle CLI (#378, versione.rs)
+self-replace = "1"
+# Le anteprime di fogli, Word, PDF e CSV (#388). calamine legge i VALORI (non le formule) di xls, xlsx, xlsm, xlsb e ods,
+# in sola lettura, senza librerie di sistema; porta 5 crate piccoli (atoi_simd, cfb, codepage, debug_unsafe, fast-float2).
+calamine = { version = "0.39", features = ["dates"] }
+# Le date dei fogli (`NaiveDateTime` di calamine) si scrivono come testo: già nell'albero (calamine, tauri), nessun crate nuovo.
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+# L'ods si legge a pezzi (calamine lo tiene tutto in memoria): un quick-xml che è già nell albero (una sua versione), nessun crate nuovo.
+quick-xml = "0.41"
+# I file di chiunque: uno zip (docx, xlsx, ods) si guarda prima di aprirlo, voci e misura VERA decompressa. È lo stesso
+# `zip` che usa calamine (stessa versione e stesse funzioni), solo dichiarato anche qui.
+zip = { version = "9.1", default-features = false, features = ["deflate"] }
+# Un CSV che non è UTF-8 (Windows-1252 di Excel, UTF-16): già nell'albero (calamine, tauri), nessun crate nuovo.
+encoding_rs = "0.8"
+
+# Auto-update su Windows/macOS: usiamo l'updater INTEGRATO di Tauri (i bundle NSIS/dmg non fanno
+# self-replace come il binario nudo Linux). Stessa chiave minisign. Su Linux NON si compilano:
+# lì l'aggiornamento è il nostro updater custom (updater.rs).
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+
+# Cattura nativa della webview per gli "occhi" dell'agente (#249, fetta 2). Solo Linux: qui la
+# `PlatformWebview::inner()` di Tauri restituisce una `webkit2gtk::WebView`, e le versioni DEVONO
+# combaciare con quelle che Tauri usa (2.0.x / cairo 0.18 / glib 0.18) o i tipi non si unificano.
+[target.'cfg(target_os = "linux")'.dependencies]
+# Solo per accendere la cifratura della sessione con il Secret Service (keyring 4 non la sceglie da sé).
+zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
+webkit2gtk = "=2.0.2"
+cairo-rs = { version = "0.18", features = ["png"] }
+glib = "0.18"
+gio = "0.18"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+
+# L'impronta dei file del punto di ripristino (#353) è SHA-256: senza ottimizzazioni, nelle build di sviluppo e nelle
+# prove dell'app vera, la prima fotografia di un progetto da 300 MB durava 10 s invece di uno.
+[profile.dev.package.sha2]
+opt-level = 3

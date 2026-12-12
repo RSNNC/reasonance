@@ -1,0 +1,101 @@
+{
+	"$commento": "La scelta del modello di dettatura in base alla lingua: UNA tabella, letta da due prove, così le due funzioni (Rust: src-tauri/src/stt.rs, `model_for_language` e `pick_model`; TypeScript: src/lib/chat/dictation.ts, `dictationModelForLanguage` e `pickDictationModel`) non possono dire cose diverse. Decisione del 08/12/2026 (RSNNC/reasonance#352): Parakeet TDT 0.6B v3 per le 25 lingue europee, Qwen3-ASR 0.6B per tutte le altre (anche per le lingue che nessuno dei due ha); se il modello della lingua non c'è ma un Whisper di prima sì, si usa il Whisper (small prima di tiny).",
+	"parakeet": "parakeet-tdt-v3-int8",
+	"qwen3": "qwen3-asr-0.6b-int8",
+	"whisperDiPrima": ["whisper-small-int8", "whisper-tiny-int8"],
+	"lingueParakeet": [
+		"bg",
+		"hr",
+		"cs",
+		"da",
+		"nl",
+		"en",
+		"et",
+		"fi",
+		"fr",
+		"de",
+		"el",
+		"hu",
+		"it",
+		"lv",
+		"lt",
+		"mt",
+		"pl",
+		"pt",
+		"ro",
+		"sk",
+		"sl",
+		"es",
+		"sv",
+		"ru",
+		"uk"
+	],
+	"perLingua": [
+		["it", "parakeet-tdt-v3-int8"],
+		["en", "parakeet-tdt-v3-int8"],
+		["it-IT", "parakeet-tdt-v3-int8"],
+		["IT", "parakeet-tdt-v3-int8"],
+		["pt_BR", "parakeet-tdt-v3-int8"],
+		["pt-br", "parakeet-tdt-v3-int8"],
+		[" de ", "parakeet-tdt-v3-int8"],
+		["uk", "parakeet-tdt-v3-int8"],
+		["bg", "parakeet-tdt-v3-int8"],
+		["mt", "parakeet-tdt-v3-int8"],
+		["sv", "parakeet-tdt-v3-int8"],
+		["zh", "qwen3-asr-0.6b-int8"],
+		["zh-Hans", "qwen3-asr-0.6b-int8"],
+		["ja", "qwen3-asr-0.6b-int8"],
+		["ko", "qwen3-asr-0.6b-int8"],
+		["vi", "qwen3-asr-0.6b-int8"],
+		["ar", "qwen3-asr-0.6b-int8"],
+		["hi", "qwen3-asr-0.6b-int8"],
+		["tr", "qwen3-asr-0.6b-int8"],
+		["no", "qwen3-asr-0.6b-int8"],
+		["ca", "qwen3-asr-0.6b-int8"],
+		["sr", "qwen3-asr-0.6b-int8"],
+		["xx", "qwen3-asr-0.6b-int8"],
+		["", "parakeet-tdt-v3-int8"]
+	],
+	"scelta": [
+		{ "lingua": "it", "installati": ["parakeet-tdt-v3-int8"], "atteso": "parakeet-tdt-v3-int8" },
+		{
+			"lingua": "it",
+			"installati": ["whisper-small-int8", "parakeet-tdt-v3-int8", "whisper-tiny-int8"],
+			"atteso": "parakeet-tdt-v3-int8"
+		},
+		{
+			"lingua": "it",
+			"installati": ["whisper-small-int8", "supertonic-3-int8"],
+			"atteso": "whisper-small-int8"
+		},
+		{
+			"lingua": "it",
+			"installati": ["whisper-tiny-int8", "whisper-small-int8"],
+			"atteso": "whisper-small-int8"
+		},
+		{ "lingua": "it", "installati": ["whisper-tiny-int8"], "atteso": "whisper-tiny-int8" },
+		{ "lingua": "it", "installati": [], "atteso": null },
+		{ "lingua": "it", "installati": ["qwen3-asr-0.6b-int8"], "atteso": null },
+		{ "lingua": "it", "installati": ["supertonic-3-int8"], "atteso": null },
+		{ "lingua": "en", "installati": ["kokoro-tts"], "atteso": null },
+		{
+			"lingua": "en",
+			"installati": ["modello-che-non-esiste", "whisper-tiny-int8"],
+			"atteso": "whisper-tiny-int8"
+		},
+		{
+			"lingua": "zh",
+			"installati": ["parakeet-tdt-v3-int8", "qwen3-asr-0.6b-int8"],
+			"atteso": "qwen3-asr-0.6b-int8"
+		},
+		{ "lingua": "zh", "installati": ["parakeet-tdt-v3-int8"], "atteso": null },
+		{
+			"lingua": "zh",
+			"installati": ["parakeet-tdt-v3-int8", "whisper-tiny-int8"],
+			"atteso": "whisper-tiny-int8"
+		},
+		{ "lingua": "xx", "installati": ["qwen3-asr-0.6b-int8"], "atteso": "qwen3-asr-0.6b-int8" },
+		{ "lingua": "", "installati": ["parakeet-tdt-v3-int8"], "atteso": "parakeet-tdt-v3-int8" },
+		{ "lingua": "", "installati": ["whisper-small-int8"], "atteso": "whisper-small-int8" }
+	]
+}

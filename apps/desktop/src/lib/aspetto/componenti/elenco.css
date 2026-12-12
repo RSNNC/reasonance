@@ -1,0 +1,168 @@
+/* Progetti e chat, la storia, gli errori del turno, i casi della linea — .elenco, .storia, .errore-scheda (luoghi 12-14)
+   Regola: «Progetti e chat» sale dal nome del progetto sopra la colonna della conversazione (al telefono a tutto
+   schermo): la ricerca in alto, «Nuova chat», poi i progetti con le loro chat; la chat che lavora lo dice, la bozza si
+   legge, la chat di un'AI ritirata resta da leggere. Le azioni (rinomina, elimina) stanno nel menu di ogni chat;
+   eliminare chiede prima che cosa fare della cartella. La storia è la terza vista del risultato: il registro della chat,
+   diviso per giorno, con le ore del dispositivo, le azioni, i ritorni e gli annullamenti, e «Torna a prima» su ogni
+   richiesta. Un turno che finisce con un errore ha la sua scheda al posto dell'esito: la frase, «Riprova la stessa
+   domanda», l'errore vero a richiesta; il suo punto sulla linea prende l'anello rosso.
+   Fonte: P9, P10, P11 e P5 del progetto; la scheda d'errore con l'errore vero a richiesta dal prodotto
+   (MessaggioAgente.svelte); l'elenco con la ricerca in alto è il tratto comune delle app di chat (R37, concorrente, come
+   convenzione). Movimento: l'elenco entra come i menu (500 ms) ed esce sfumando (300 ms lineare). */
+
+.elenco {
+  position: fixed; z-index: 44; top: calc(var(--barra-titolo) + var(--s-2)); left: var(--s-3); bottom: var(--s-3); /* P2: un passo sotto i menu (45): il menu «…» di una chat si apriva sotto l'elenco che lo ha aperto */
+  width: min(var(--elenco-larghezza), calc(var(--larghezza-finestra) - var(--s-6)));
+  display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr) auto; gap: var(--s-2); padding: var(--s-3);
+  background: var(--c-superficie-sopra); border-radius: var(--r-finestra); box-shadow: var(--ombra-sopra); font-size: var(--testo-piccolo);
+}
+.elenco__testa { display: flex; align-items: center; justify-content: space-between; padding-inline-start: var(--s-2); }
+.elenco__titolo { font-size: var(--testo-base); font-weight: var(--peso-forte); }
+.elenco__cerca { width: 100%; min-width: 0; min-height: var(--comando-altezza); padding: 0 var(--s-3); border: var(--filetto) solid var(--c-linea-forte); border-radius: var(--r-comando); background: var(--c-superficie-alta); color: var(--c-testo); }
+.elenco__cerca-campo { position: relative; display: grid; }
+.elenco__cerca::-webkit-search-cancel-button { appearance: none; }
+.elenco__cerca-campo .elenco__cerca { padding-inline-end: var(--comando-altezza); }
+.elenco__svuota { position: absolute; inset-inline-end: 0; inset-block: 0; margin-block: auto; }
+.elenco__cerca:focus { outline: 0; border-color: var(--c-accento); box-shadow: 0 0 0 var(--s-1) var(--c-accento-velo); }
+.elenco__nuova { display: flex; align-items: center; gap: var(--s-2); min-height: var(--comando-altezza); padding: 0 var(--s-2); border-radius: var(--r-comando); color: var(--c-testo); text-decoration: none; }
+.elenco__nuova:hover { background: var(--c-fondo); }
+.elenco__nuova kbd { margin-inline-start: auto; font: inherit; color: var(--c-testo-3); font-size: var(--testo-minimo); }
+.elenco__archivio { padding: var(--s-2) var(--s-3); border-radius: var(--r-comando); box-shadow: inset 0 0 0 var(--filetto) var(--c-errore); color: var(--c-testo-2); }
+.elenco__archivio b { color: var(--c-errore); font-weight: var(--peso-medio); }
+.elenco__lista { padding: calc(var(--anello) + var(--anello-scarto)); margin: calc(-1 * (var(--anello) + var(--anello-scarto))); /* P4-costruzione: la lista scorre e taglia ai lati: lo spazio per l'anello del fuoco, senza spostare niente */ overflow-y: auto; display: grid; align-content: start; gap: var(--s-3); scrollbar-width: thin; scrollbar-color: var(--c-linea-forte) transparent; }
+.elenco__progetto h3 { padding: var(--s-1) var(--s-2); font-size: var(--testo-minimo); font-weight: var(--peso-medio); color: var(--c-testo-3); }
+.elenco__chat { display: flex; align-items: center; border-radius: var(--r-comando); transition: background-color var(--t-rapido) var(--curva-standard); }
+.elenco__chat:hover, .elenco__chat[aria-current="true"] { background: var(--c-fondo); }
+.elenco__chat a { flex: 1; min-width: 0; display: grid; padding: var(--s-2); color: var(--c-testo); text-decoration: none; }
+.elenco__nome { font-weight: var(--peso-medio); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.elenco__stato { color: var(--c-testo-3); font-size: var(--testo-minimo); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.elenco__lavora { color: var(--c-accento-su-foglio); } /* P8: l'elenco è un foglio: il blu dei testi sui fogli (token.css) */
+.elenco__lavora::before { content: ""; display: inline-block; width: var(--s-2); height: var(--s-2); margin-inline-end: var(--s-1); border-radius: var(--r-tondo); background: currentColor; animation: comando-respiro var(--t-respiro) var(--curva-respiro) infinite; }
+.elenco__chat .comando { opacity: 0; } .elenco__chat:hover .comando, .elenco__chat:focus-within .comando { opacity: 1; }
+@media (hover: none) { .elenco__chat .comando { opacity: 1; } }
+.elenco__rinomina { flex: 1; min-height: var(--comando-altezza); margin: var(--s-1); padding: 0 var(--s-2); border: var(--filetto) solid var(--c-accento); border-radius: var(--r-comando); background: var(--c-superficie-alta); color: var(--c-testo); }
+.elenco__vuoto { padding: var(--s-4) var(--s-2); color: var(--c-testo-3); }
+.conferma__scelta { display: flex; align-items: center; gap: var(--s-2); color: var(--c-testo); }
+.conferma__scelta input { min-inline-size: 0; min-block-size: 0; } /* P13: la casella ha la misura del sistema e si prende con tutta la riga, che è la sua etichetta: la misura minima dei comandi (base.css) non serve */
+.conferma__attenzione { color: var(--c-errore); font-size: var(--testo-piccolo); }
+
+/* la storia */
+.storia { position: absolute; inset: 0; z-index: 2; overflow-y: auto; background: var(--c-superficie-alta); color: var(--c-testo); scrollbar-width: thin; scrollbar-color: var(--c-linea-forte) transparent; }
+.storia__testo { display: grid; gap: var(--s-4); max-width: var(--misura-testo); padding: var(--s-6) var(--s-8) var(--s-12); }
+.storia__giorno { position: sticky; top: 0; padding: var(--s-2) 0; background: var(--c-superficie-alta); font-size: var(--testo-piccolo); font-weight: var(--peso-medio); color: var(--c-testo-2); }
+.storia__turno, .storia__evento { display: grid; grid-template-columns: var(--colonna-ora) minmax(0, 1fr); gap: var(--s-3); }
+.storia time { font-size: var(--testo-minimo); color: var(--c-testo-3); font-variant-numeric: tabular-nums; padding-top: var(--s-1); }
+.storia__turno > div { display: grid; gap: var(--s-2); justify-items: start; }
+.storia__domanda { font-weight: var(--peso-medio); }
+.storia__azioni { display: grid; gap: var(--s-1); font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+.storia__azioni li { display: grid; grid-template-columns: var(--s-10) 1fr; gap: var(--s-2); }
+.storia__azioni code { color: var(--c-testo-2); }
+.storia__esito { font-size: var(--testo-piccolo); color: var(--c-esito); }
+.storia__evento span { padding: var(--s-1) var(--s-2); border-radius: var(--r-chip); background: var(--c-ritorno-velo); color: var(--c-ritorno); font-size: var(--testo-piccolo); justify-self: start; }
+
+/* l'errore del turno, il ritorno non riuscito, ciò che non torna */
+.errore-scheda { display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-carta); box-shadow: inset 0 0 0 var(--filetto) var(--c-errore); }
+.errore-scheda b { color: var(--c-errore); font-weight: var(--peso-medio); }
+.errore-scheda__comandi { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+/* P7 (difetto 2): nella colonna più stretta della conversazione (800×600: 17 rem) la scheda nella colonna del testo aveva 130 px
+   di riga e cresceva oltre la lista (320 px su 300): il messaggio usciva in alto mentre «Riprova» restava in vista. Lì la scheda
+   prende anche la colonna dell'ora e un margine più stretto: la riga raddoppia quasi, la scheda sta con il suo messaggio e i
+   suoi comandi nella lista. La misura guarda la lista, non la finestra (la colonna cambia con il testo grande e con lo zoom). */
+.conversazione__turni { container: turni / inline-size; }
+@container turni (max-width: 20rem) {
+  .turno > .errore-scheda { grid-column: 1 / -1; padding: var(--s-3); }
+}
+.errore-scheda__vero { margin: 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-chip); background: var(--c-fondo); font-family: var(--font-file); font-size: var(--testo-minimo); white-space: pre-wrap; color: var(--c-testo-2); }
+.evento-riga--errore { background: transparent; box-shadow: inset 0 0 0 var(--filetto) var(--c-errore); color: var(--c-testo); }
+.evento-riga--errore .ora { color: var(--c-testo-3); }
+.scheda__fuori { display: block; margin-top: var(--s-2); color: var(--c-testo-3); font-size: var(--testo-minimo); }
+.segno[data-errore]::after { box-shadow: inset 0 0 0 var(--filetto-forte) var(--c-errore); }
+.segno[data-senza-punto] { opacity: 0.55; }
+.segno[data-senza-punto]::after { box-shadow: inset 0 0 0 var(--filetto) var(--c-testo-3); outline: var(--filetto) dashed var(--c-testo-3); outline-offset: var(--filetto-forte); }
+/* P10 (aggiunta per il porting): il punto fermato ha un segno suo, un quadratino pieno (il segno di «Ferma»), che si vede anche nella
+   forma compatta dove l'etichetta non c'è: distinto da «in errore» (l'anello rosso) e da «senza punto di ripristino» (il filetto a
+   tratti, sbiadito). Nella figurina sta nell'angolo in basso a destra, su un dischetto del fondo; nel punto compatto sta al centro.
+   Il nome per il lettore di schermo lo dice l'etichetta del comando («…, fermato»). */
+.segno[data-fermato]::before {
+  content: ""; position: absolute; z-index: 1; right: var(--s-1); bottom: var(--s-1); width: var(--s-2); height: var(--s-2);
+  border-radius: var(--filetto); background: var(--sito-testo); box-shadow: 0 0 0 var(--filetto-forte) var(--sito-fondo); pointer-events: none; /* il colore del testo della pagina sul suo fondo: il punto è un pezzo di pagina, chiaro nei due temi */
+}
+@media (max-width: 48rem) and (max-height: 40rem), (max-width: 24rem), (max-height: 28rem) and (pointer: coarse) {
+  .segno[data-fermato]::before { right: auto; bottom: auto; left: 50%; top: 50%; translate: -50% -50%; width: calc(var(--segno) / 2); height: calc(var(--segno) / 2); box-shadow: none; }
+}
+:where(:root[data-linea-compatta]) .segno[data-fermato]::before { right: auto; bottom: auto; left: 50%; top: 50%; translate: -50% -50%; width: calc(var(--segno) / 2); height: calc(var(--segno) / 2); box-shadow: none; } /* P12: lo stesso con la misura vera ([data-linea-compatta]) */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .segno[data-fermato]::before { right: auto; bottom: auto; left: 50%; top: 50%; translate: -50% -50%; width: calc(var(--segno) / 2); height: calc(var(--segno) / 2); box-shadow: none; }
+}
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .segno[data-fermato]::before { right: auto; bottom: auto; left: 50%; top: 50%; translate: -50% -50%; width: calc(var(--segno) / 2); height: calc(var(--segno) / 2); box-shadow: none; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+.linea[data-compatta] .segno[data-fermato]::before { right: auto; bottom: auto; left: 50%; top: 50%; translate: -50% -50%; width: calc(var(--segno) / 2); height: calc(var(--segno) / 2); box-shadow: none; }
+.turno__nota { font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+/* più giorni: la linea salta il tempo fra ieri e oggi */
+/* giro 5 (debole del giro 4): il salto più largo, con le due barre più lunghe, e la parola che si legge */
+.linea__salto { position: absolute; top: calc(var(--asse-y) - var(--s-6)); left: var(--pos); height: var(--s-12); width: var(--s-6); margin-left: calc(var(--s-6) / -2); background: var(--c-fondo); }
+.linea__salto::before, .linea__salto::after { content: ""; position: absolute; top: 0; bottom: 0; width: var(--filetto-forte); background: var(--c-testo-3); transform: skewX(-12deg); }
+.linea__salto::before { left: var(--s-1); } .linea__salto::after { right: var(--s-1); }
+.linea__salto span { position: absolute; top: calc(-1 * var(--s-5)); left: 50%; transform: translateX(-50%); font-size: var(--testo-piccolo); font-weight: var(--peso-medio); color: var(--c-testo-2); white-space: nowrap; }
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) { /* al telefono la linea è corta: il salto resta stretto e senza parola (le ore di ieri dicono già «ieri»), così non copre l'ora del punto accanto */
+  .linea__salto { top: calc(var(--asse-y) - var(--s-4)); height: var(--s-8); width: var(--s-3); margin-left: calc(var(--s-3) / -2); }
+  .linea__salto span { display: none; }
+}
+:where(:root[data-stretta]) .linea__salto { top: calc(var(--asse-y) - var(--s-4)); height: var(--s-8); width: var(--s-3); margin-left: calc(var(--s-3) / -2); }
+:where(:root[data-stretta]) .linea__salto span { display: none; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+.giorno-riga { padding-inline-start: calc(var(--s-4) + var(--colonna-ora) + var(--s-3)); font-size: var(--testo-piccolo); font-weight: var(--peso-medio); color: var(--c-testo-3); }
+
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  .elenco { inset: 0; width: auto; border-radius: 0; }
+  .storia__testo { padding: var(--s-4) var(--s-5) var(--s-8); }
+}
+:where(:root[data-stretta]) .elenco { inset: 0; width: auto; border-radius: 0; }
+:where(:root[data-stretta]) .storia__testo { padding: var(--s-4) var(--s-5) var(--s-8); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+/* al tocco le scorciatoie da tastiera non si scrivono */
+@media (hover: none) and (pointer: coarse) { .elenco kbd, .menu kbd { display: none; } }
+.storia:focus-visible { outline-offset: calc(-1 * var(--anello)); } /* P4-costruzione: la regione ha il fuoco da tastiera e il riquadro del risultato la taglia: l'anello sta dentro */
+.elenco__lista { scroll-padding-block: calc(var(--anello) + var(--anello-scarto)); } /* P4-costruzione */
+/* M2-correzioni (matrice, famiglia G): col testo grande al telefono i comandi del recupero prendono la larghezza della scheda, uno sotto l'altro
+   (prima restavano di 150 px e l'etichetta andava su tre righe) */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .errore-scheda__comandi { display: grid; }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .errore-scheda .comando { justify-content: flex-start; }
+}
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .errore-scheda__comandi { display: grid; }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .errore-scheda .comando { justify-content: flex-start; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+
+/* P10 (aggiunta per il porting): i dettagli di un'azione nella storia, a richiesta (D10, P11). «Dettagli» sta in fondo alla riga
+   dell'azione, con il filetto puntinato delle scelte della testata; il dettaglio si apre sotto la riga come «Che cosa ha fatto»
+   (l'altezza da zero, --t-medio, curva standard). Dentro, etichette in parole; il ragionamento in prosa con il filetto a sinistra,
+   come nel turno; i dati e il risultato nel carattere dei file su una carta del fondo alto, che va a capo e scorre oltre dieci righe;
+   «Copia» per portarli via. Nessun rosso: non è un errore. */
+.storia__azioni li { align-items: start; }
+.azione__apri {
+  padding: 0; border: 0; background: transparent; color: var(--c-testo-2); font: inherit; font-size: var(--testo-minimo);
+  text-decoration: underline dotted var(--c-linea-forte); text-underline-offset: var(--s-1); text-decoration-thickness: var(--filetto);
+  transition: color var(--t-rapido) var(--curva-standard);
+}
+.azione__apri:hover, .azione__apri[aria-expanded="true"] { color: var(--c-testo); text-decoration-style: solid; text-decoration-color: currentColor; }
+.azione__dettaglio { grid-column: 2; display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--t-medio) var(--curva-standard), visibility 0s linear var(--t-medio); }
+.azione__dettaglio[data-aperto] { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows var(--t-medio) var(--curva-standard), visibility 0s linear 0s; }
+.azione__dentro { overflow: hidden; display: grid; gap: var(--s-1); justify-items: start; min-width: 0; min-height: 0; } /* senza imbottitura: chiuso è alto zero */
+.azione__etichetta { margin-top: var(--s-1); font-size: var(--testo-minimo); font-weight: var(--peso-medio); color: var(--c-testo-2); }
+.azione__etichetta span { font-weight: var(--peso-normale); color: var(--c-testo-3); }
+.azione__ragionamento { padding-inline-start: var(--s-3); box-shadow: inset var(--filetto-forte) 0 0 var(--c-linea-forte); color: var(--c-testo-2); font-size: var(--testo-piccolo); text-wrap: pretty; }
+.azione__dati {
+  justify-self: stretch; margin: 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-comando);
+  background: var(--c-superficie-alta); box-shadow: inset 0 0 0 var(--filetto) var(--c-linea);
+  font-family: var(--font-file); font-size: var(--testo-minimo); line-height: var(--interlinea); color: var(--c-testo);
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: calc(var(--testo-minimo) * var(--interlinea) * 10); overflow-y: auto;
+}
+.azione__copia { margin-inline-start: calc(-1 * var(--s-2)); }
+.azione__dati { font-variant-ligatures: none; } /* P10: come gli altri testi nel carattere dei file (I7) */
+/* P10: aperto il dettaglio, la riga va in cima alla storia sotto la data, che resta ferma in alto: lo spazio della data
+   (il suo testo e la sua imbottitura) più un respiro */
+.storia__azioni li { scroll-margin-block-start: calc(var(--testo-piccolo) * var(--interlinea) + var(--s-2) * 2 + var(--s-2)); }
+
+/* Colori forzati (revisione estetica, stesso difetto di d10): la chat aperta nell'elenco aveva solo il fondo; si riempie del colore d'evidenza
+   (menu.css). */
+@media (forced-colors: active) {
+  .elenco__chat[aria-current="true"] { forced-color-adjust: none; background: var(--fc-evidenza); color: var(--fc-testo-evidenza); }
+  .elenco__chat[aria-current="true"] a, .elenco__chat[aria-current="true"] a * { color: inherit; }
+}

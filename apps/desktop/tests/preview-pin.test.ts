@@ -1,0 +1,173 @@
+import { test, expect, beforeAll, beforeEach } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { previewBridgeSource, PREVIEW_CMD, readPreviewTheme } from '../src/lib/preview';
+
+/**
+ * Il bridge dell'anteprima ESEGUITO DAVVERO nella pagina (qui i test girano in chromium vero, non in jsdom): è l'unico
+ * modo per misurare dove finisce la cornice sulla parte indicata, di che colore è e se allarga la pagina.
+ *
+ * Revisione estetica del 07/12/2026 (c P1, bloccante): scelta una parte, dentro il sito compariva un fumetto «Commento» con un
+ * campo suo (due posti per scrivere la stessa cosa) e la pagina scorreva di lato. Il percorso (`#indica`) ha solo la cornice
+ * piena nell'accento con il nome della parte in una linguetta; la domanda si scrive nel campo dell'app. Il file si chiama
+ * ancora `preview-pin`: prima di questa correzione provava il fumetto, il suo cavo e il suo trascinamento.
+ */
+
+const CMD = PREVIEW_CMD;
+
+/** Aspetta un giro di event-loop: il bridge lavora su listener, non su promesse. */
+const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+const cornici = (): HTMLElement[] => [
+	...document.querySelectorAll<HTMLElement>('[data-reasonance-cornici] .rzp-cornice')
+];
+
+beforeAll(() => {
+	// La pagina di prova ignora il puntatore vero (#409). `el.click()` e `dispatchEvent`, con cui si prova il bridge, hanno
+	// `isTrusted` falso e passano; gli eventi del puntatore vero (`isTrusted` vero) si fermano alla finestra, prima dei
+	// listener del bridge. Il puntatore vero, nella pagina di vitest, non è di questo file: è uno solo per tutta la pagina, lo
+	// muovono i `click()` dei file che girano accanto (ognuno in un suo iframe), e il browser, quando la pagina cambia, manda
+	// «mouseover» a ciò che gli sta sotto: nel giro intero, a macchina carica, ne è capitato uno che ha messo una cornice del
+	// passaggio in più («la settima non entra»: 7 cornici invece di 6; «uscendo se ne va»: 1 invece di 0). Non basta
+	// `pointer-events:none` sulla radice o sulle parti: nel giro intero la prova col puntatore vero ha messo lo stesso la cornice.
+	for (const tipo of ['mouseover', 'mouseout', 'click'])
+		window.addEventListener(tipo, (e) => e.isTrusted && e.stopImmediatePropagation(), true);
+	// Il bridge si installa una volta sola (registra listener globali), come nella pagina vera.
+	const s = document.createElement('script');
+	s.textContent = previewBridgeSource;
+	document.body.appendChild(s);
+});
+
+beforeEach(async () => {
+	window.postMessage({ source: CMD, type: 'preview:clear' }, '*');
+	window.postMessage({ source: CMD, type: 'preview:setMode', mode: 'select' }, '*');
+	await tick();
+	document.querySelectorAll('[data-test-target]').forEach((e) => e.remove());
+});
+
+function bersaglio(tag: string, css: string, testo = 'bersaglio'): HTMLElement {
+	const el = document.createElement(tag);
+	el.setAttribute('data-test-target', '');
+	el.textContent = testo;
+	el.style.cssText = `position:absolute;background:#888;${css}`;
+	document.body.appendChild(el);
+	return el;
+}
+
+test('scelta una parte, dentro la pagina non c’è nessun fumetto, nessun campo, nessun «Commento»', async () => {
+	const el = bersaglio('div', 'left:20px;top:60px;width:200px;height:40px;');
+	el.click();
+	await tick();
+	expect(document.querySelector('[data-reasonance-pin]')).toBeNull();
+	expect(document.querySelector('[data-reasonance-cornici] textarea')).toBeNull();
+	expect(document.body.textContent).not.toContain('Commento');
+	expect(cornici()).toHaveLength(1);
+});
+
+test('la cornice è piena, nell’accento del design system, con il nome della parte in parole', async () => {
+	const theme = { ...readPreviewTheme(), accent: 'rgb(0, 128, 0)' };
+	window.postMessage({ source: CMD, type: 'preview:theme', theme }, '*');
+	await tick();
+	const el = bersaglio('h1', 'left:20px;top:60px;width:300px;height:40px;', 'Benvenuto');
+	el.click();
+	await tick();
+	const [c] = cornici();
+	expect(c, 'nessuna cornice').toBeDefined();
+	const stile = getComputedStyle(c!);
+	expect(stile.borderTopStyle).toBe('solid');
+	expect(stile.borderTopColor).toBe('rgb(0, 128, 0)');
+	// la linguetta: il tipo di parte in parole, con la maiuscola («Il titolo»), mai il tag né il testo
+	const nome = c!.querySelector<HTMLElement>('.rzp-nome')!;
+	expect(nome.textContent).toBe('Il titolo');
+	expect(getComputedStyle(nome).backgroundColor).toBe('rgb(0, 128, 0)');
+	// sta addosso alla parte
+	const r = el.getBoundingClientRect();
+	const rc = c!.getBoundingClientRect();
+	expect(Math.abs(rc.left - r.left)).toBeLessThanOrEqual(1);
+	expect(Math.abs(rc.top - r.top)).toBeLessThanOrEqual(1);
+	expect(Math.abs(rc.width - r.width)).toBeLessThanOrEqual(1);
+});
+
+test('al passaggio la parte ha già la sua cornice con il nome; uscendo se ne va', async () => {
+	const el = bersaglio('button', 'left:20px;top:60px;width:120px;height:32px;', 'Acquista');
+	el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+	await tick();
+	expect(cornici()).toHaveLength(1);
+	expect(cornici()[0]!.querySelector('.rzp-nome')!.textContent).toBe('Il pulsante');
+	expect(getComputedStyle(cornici()[0]!).borderTopStyle, 'al passaggio la cornice è piena').toBe(
+		'solid'
+	);
+	el.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+	await tick();
+	expect(cornici()).toHaveLength(0);
+});
+
+test('niente che allarghi la pagina: una parte larga come la pagina, o di più, non crea lo scorrimento di lato', async () => {
+	const prima = document.documentElement.scrollWidth;
+	const el = bersaglio('div', 'left:0;top:60px;width:9000px;height:40px;overflow:hidden;');
+	// l'elemento largo di suo allarga la pagina; la cornice non deve aggiungere altro
+	const conElemento = document.documentElement.scrollWidth;
+	el.click();
+	await tick();
+	expect(document.documentElement.scrollWidth, 'la cornice ha allargato la pagina').toBe(
+		conElemento
+	);
+	expect(conElemento).toBeGreaterThanOrEqual(prima);
+	el.remove();
+	await tick();
+	// una parte che arriva al bordo destro, con la cornice intera: nessuno scorrimento in più
+	const vicino = bersaglio(
+		'p',
+		`left:${document.documentElement.clientWidth - 80}px;top:60px;width:80px;height:24px;`
+	);
+	const base = document.documentElement.scrollWidth;
+	vicino.click();
+	await tick();
+	expect(document.documentElement.scrollWidth).toBe(base);
+	expect(cornici().at(-1)!.getBoundingClientRect().right).toBeLessThanOrEqual(
+		document.documentElement.clientWidth + 1
+	);
+});
+
+test('una parte in cima alla pagina: la linguetta sta dentro la cornice, non fuori dallo schermo', async () => {
+	const el = bersaglio('h1', 'left:20px;top:2px;width:300px;height:40px;');
+	el.click();
+	await tick();
+	const c = cornici()[0]!;
+	expect(c.hasAttribute('data-dentro')).toBe(true);
+	const nome = c.querySelector<HTMLElement>('.rzp-nome')!.getBoundingClientRect();
+	expect(nome.top).toBeGreaterThanOrEqual(0);
+});
+
+test('la parte tolta dal campo dell’app perde la sua cornice; fino a sei parti insieme', async () => {
+	const els = Array.from({ length: 7 }, (_, i) =>
+		bersaglio('p', `left:20px;top:${60 + i * 30}px;width:100px;height:20px;`, `parte ${i}`)
+	);
+	els.forEach((e, i) => e.setAttribute('id', `parte-${i}`));
+	for (const e of els) e.click();
+	await tick();
+	expect(cornici(), 'la settima non entra').toHaveLength(6);
+	window.postMessage({ source: CMD, type: 'preview:deselect', selector: '#parte-0' }, '*');
+	await tick();
+	expect(cornici()).toHaveLength(5);
+});
+
+test('fuori da «Indica una parte» le cornici delle scelte non si vedono', async () => {
+	const el = bersaglio('div', 'left:20px;top:60px;width:200px;height:40px;');
+	el.click();
+	await tick();
+	expect(cornici()[0]!.style.display).toBe('');
+	window.postMessage({ source: CMD, type: 'preview:setMode', mode: 'browse' }, '*');
+	await tick();
+	expect(cornici()[0]!.style.display).toBe('none');
+});
+
+test('la barra di scorrimento della pagina in anteprima è sottile, non la barra grigia del sistema (c P13)', async () => {
+	expect(getComputedStyle(document.documentElement).scrollbarWidth).toBe('thin');
+});
+
+test('il puntatore vero che passa sulla pagina non mette nessuna cornice al passaggio: la pagina di prova non lo riceve', async () => {
+	const el = bersaglio('div', 'left:20px;top:60px;width:200px;height:40px;');
+	await userEvent.hover(el, { force: true });
+	await tick();
+	expect(cornici(), 'il puntatore vero è arrivato alla pagina').toHaveLength(0);
+});

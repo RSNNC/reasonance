@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Chiavi macOS aggiuntive (Tauri le fonde nell'Info.plist del bundle .app).
+     Senza NSMicrophoneUsageDescription il sistema NEGA il microfono alla dettatura
+     (voce #5) — su macOS l'accesso al mic richiede la dichiarazione del motivo. -->
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Reasonance usa il microfono per la dettatura a voce: il parlato viene trascritto in locale, sul tuo computer, e non lascia mai il dispositivo.</string>
+</dict>
+</plist>

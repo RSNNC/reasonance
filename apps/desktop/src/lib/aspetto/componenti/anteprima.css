@@ -1,0 +1,102 @@
+/* Anteprima — .anteprima (testata, finestra, stato «com'era»)
+   Regola: il risultato vero sta qui e occupa il posto più grande del primo schermo al computer: si vede crescere
+   mentre l'AI lavora (P3). La testata dice che cosa si guarda («La pagina, com'è adesso»; l'indirizzo locale sta nel dettaglio)
+   e porta i comandi del risultato (Indica una parte, In una finestra). Quando si guarda com'era in un punto della linea, la finestra prende un anello nel
+   colore del ritorno e la testata lo dice in parole («Com'era alle 18:36»): non si confonde mai il passato con adesso.
+   Il sito dentro è della persona: i suoi colori non sono quelli del sistema (--sito-*).
+   Al telefono non sta accanto alla conversazione: si apre a tutto schermo da «Guarda l'anteprima» (P3, P14). */
+
+.anteprima { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; gap: var(--s-3); min-height: 0; padding: var(--s-4) var(--s-6) var(--s-4); }
+.anteprima__testa { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); min-height: var(--comando-altezza); font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+.anteprima__titolo { color: var(--c-testo-2); font-weight: var(--peso-medio); }
+.anteprima__indirizzo { display: inline-flex; align-items: center; gap: var(--s-2); }
+.anteprima__indirizzo::before { content: ""; width: var(--s-2); height: var(--s-2); border-radius: var(--r-tondo); background: var(--c-esito); }
+.anteprima__comandi { margin-inline-start: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; gap: var(--s-1); } /* M2-correzioni (matrice, famiglia H): i comandi vanno a capo invece di uscire dalla testata */
+.anteprima__quando {
+  display: inline-flex; max-width: 100%; align-items: center; gap: var(--s-2);
+  padding: var(--s-1) var(--s-2); border-radius: var(--r-chip);
+  background: var(--c-ritorno-velo); color: var(--c-ritorno); font-weight: var(--peso-medio);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.anteprima__finestra {
+  position: relative; min-height: 0; border-radius: var(--r-finestra); overflow: hidden;
+  background: var(--sito-fondo);
+  box-shadow: var(--ombra-finestra);
+  transition: box-shadow var(--t-medio) var(--curva-standard);
+}
+.anteprima[data-passato] .anteprima__finestra { box-shadow: 0 0 0 var(--filetto-forte) var(--c-ritorno-forte), var(--ombra-finestra); }
+.anteprima__strato { position: absolute; inset: 0; pointer-events: none; }
+.anteprima__chiudi { display: none; }
+/* alla finestra più piccola dell'app la testata resta su una riga: «In una finestra» tiene solo l'icona (il nome resta
+   per il lettore e nel suggerimento) e «com'è adesso» si tace; il passato resta detto dal chip «Com'era alle…» */
+@media (max-width: 64rem) and (not ((max-width: 48rem) or ((max-height: 28rem) and (pointer: coarse)))) {
+  :where(:root:not([data-stretta])) .anteprima__comandi [data-stacca] { width: var(--comando-altezza); padding: 0; }
+  :where(:root:not([data-stretta])) .anteprima__comandi [data-stacca] .comando__nome { display: none; }
+  :where(:root:not([data-stretta])) .anteprima .anteprima__titolo[data-anteprima-titolo] { display: none; }
+}
+:where(:root[data-media]:not([data-stretta])) .anteprima__comandi [data-stacca] { width: var(--comando-altezza); padding: 0; }
+:where(:root[data-media]:not([data-stretta])) .anteprima__comandi [data-stacca] .comando__nome { display: none; }
+:where(:root[data-media]:not([data-stretta])) .anteprima .anteprima__titolo[data-anteprima-titolo] { display: none; } /* P12: lo stesso con la misura vera ([data-media]:not([data-stretta])) */
+.anteprima__titolo[data-anteprima-titolo] { display: inline-flex; align-items: center; gap: var(--s-3); color: var(--c-testo-3); font-weight: var(--peso-normale); }
+/* «com'è adesso» non è una vista: sta dopo un filetto, e diventa «Com'era alle…» quando si guarda il passato */
+.anteprima__titolo[data-anteprima-titolo]::before { content: ""; width: var(--filetto); height: var(--s-4); background: var(--c-linea-forte); }
+
+/* Il sito spento (D2, D3): che cosa si può fare senza chiedere all'AI; il comando e l'indirizzo a un clic (D10) */
+.spento {
+  position: absolute; inset: 0; z-index: 3; display: grid; align-content: safe center; justify-items: start; gap: var(--s-3); overflow-y: auto;
+  padding: var(--s-8); background: var(--c-superficie-alta); color: var(--c-testo);
+}
+.spento__titolo { font-size: var(--testo-grande); font-weight: var(--peso-forte); letter-spacing: var(--spaziatura-titolo); }
+.spento__frase { color: var(--c-testo-2); }
+.spento__scelte { display: grid; gap: var(--s-2); width: min(100%, var(--misura-frase)); margin-top: var(--s-2); }
+/* P4, I1: senza sito il lanciatore resta chiuso finché non lo si chiede */
+/* P17 (giudizio di «Guarda com'era», importante 5): la pagina di allora viene dall'archivio dei punti, non dal server di adesso: mentre
+   si guarda com'era il riquadro del sito spento non la copre (chip e anello giallo dicono già che è il passato). Torna, com'era, con
+   «Torna ad adesso» o Esc. Il cambio è un taglio, come ogni cambio di versione (N2). */
+.anteprima[data-passato] .spento { display: none; }
+.spento[data-senza-sito] .spento__scelte { display: none; }
+.spento[data-senza-sito][data-aperto] .spento__scelte { display: grid; }
+.spento[data-senza-sito] [data-spento-altri] { justify-self: start; }
+.spento__scelta {
+  display: grid; gap: 0; width: 100%; padding: var(--s-3) var(--s-4); border: 0; border-radius: var(--r-comando);
+  background: transparent; color: inherit; text-align: start; box-shadow: inset 0 0 0 var(--filetto) var(--c-linea-forte);
+  transition: background-color var(--t-rapido) var(--curva-standard), box-shadow var(--t-rapido) var(--curva-standard);
+}
+.spento__scelta b { font-weight: var(--peso-medio); }
+.spento__scelta span { font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+.spento__scelta:not([aria-disabled="true"]):hover { background: var(--c-fondo); box-shadow: inset 0 0 0 var(--filetto) var(--c-testo-3); }
+.spento__scelta[aria-disabled="true"] { cursor: default; }
+.spento__scelta[aria-busy="true"] b::after { content: " · lo avvio…"; color: var(--c-testo-3); font-weight: var(--peso-normale); }
+.spento__dettaglio { margin: var(--s-1) var(--s-4) 0; font-size: var(--testo-minimo); color: var(--c-testo-3); }
+.spento__dettaglio summary { cursor: pointer; }
+
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  .anteprima { position: fixed; inset: 0; z-index: 30; background: var(--c-fondo); padding: var(--s-3); visibility: hidden; }
+  .anteprima[data-aperta] { visibility: visible; }
+  .anteprima__chiudi { display: inline-flex; }
+  .anteprima__comandi [data-stacca], .anteprima__comandi [data-adesso] { display: none; }
+  .anteprima__testa { row-gap: var(--s-1); background: var(--c-fondo); } /* N3: la testata è opaca mentre la pagina sale e scende */
+  .viste { order: 3; flex-basis: 100%; }
+  .anteprima .anteprima__titolo[data-anteprima-titolo] { display: none; }
+  .spento { padding: var(--s-5); }
+}
+:where(:root[data-stretta]) .anteprima { position: fixed; inset: 0; z-index: 30; background: var(--c-fondo); padding: var(--s-3); visibility: hidden; }
+:where(:root[data-stretta]) .anteprima[data-aperta] { visibility: visible; }
+:where(:root[data-stretta]) .anteprima__chiudi { display: inline-flex; }
+:where(:root[data-stretta]) .anteprima__comandi [data-stacca], :where(:root[data-stretta]) .anteprima__comandi [data-adesso] { display: none; }
+:where(:root[data-stretta]) .anteprima__testa { row-gap: var(--s-1); background: var(--c-fondo); }
+:where(:root[data-stretta]) .viste { order: 3; flex-basis: 100%; }
+:where(:root[data-stretta]) .anteprima .anteprima__titolo[data-anteprima-titolo] { display: none; }
+:where(:root[data-stretta]) .spento { padding: var(--s-5); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+
+/* N4, al telefono: la barra di «Indica una parte» dice che cosa si è indicato e come prendere la parte che la contiene */
+.indica-barra {
+  position: absolute; z-index: 6; left: var(--s-2); right: var(--s-2); bottom: var(--s-2);
+  display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4);
+  border-radius: var(--r-carta); background: var(--c-superficie-sopra); color: var(--c-testo); box-shadow: var(--ombra-sopra);
+  font-size: var(--testo-piccolo);
+}
+.indica-barra p { flex: 1; }
+@media not ((max-width: 48rem) or ((max-height: 28rem) and (pointer: coarse))) { :where(:root:not([data-stretta])) .indica-barra { display: none; } }
+/* P4, I3: «Com'era alle …» è una funzione da fare (D14): l'etichetta sta nel chip del passato */
+.anteprima__quando .da-fare { margin-inline-start: var(--s-2); background: var(--c-superficie-alta); }

@@ -1,0 +1,156 @@
+import type { RicordoRipristino } from '../file/ripristino.svelte';
+import type { ToolAction } from '@reasonance/addon-contract';
+import type { ImageAttachment } from '@reasonance/transport-contract';
+
+/** Quanto spesso lo screen reader riceve gli annunci dello streaming. */
+export type Verbosity = 'sentence' | 'response' | 'interval';
+
+/** Blocco di testo in streaming: `sentences` è annunciato, `draft` è la coda aria-hidden. */
+export interface TextUiBlock {
+	kind: 'text';
+	id: string;
+	role: 'assistant' | 'user';
+	sentences: string[];
+	draft: string;
+}
+
+export interface ThinkingUiBlock {
+	kind: 'thinking';
+	id: string;
+	sentences: string[];
+	draft: string;
+}
+
+export interface ToolUseUiBlock {
+	kind: 'tool_use';
+	id: string;
+	/** Il nome dello strumento come l'ha dato la CLI. */
+	toolName: string;
+	input: unknown;
+	/** L'azione nel linguaggio comune (#374), tradotta all'arrivo con la tabella della ricetta. Assente nelle chat di
+	 *  prima e per gli strumenti che la tabella non conosce. */
+	action?: ToolAction;
+	/** L'id dell'uso dello strumento: lega il risultato alla sua azione anche quando sono più d'una in parallelo. */
+	toolUseId?: string;
+	/** Quando è partita (ms epoch): con l'ora del risultato dice quanto ci ha messo. Assente nelle chat vecchie. */
+	at?: number;
+}
+
+export interface ToolResultUiBlock {
+	kind: 'tool_result';
+	id: string;
+	output: unknown;
+	isError: boolean;
+	toolUseId?: string;
+	/** Quando è arrivato (ms epoch). */
+	at?: number;
+}
+
+export interface ErrorUiBlock {
+	kind: 'error';
+	id: string;
+	message: string;
+	/** `access_lost`: la CLI ha perso l'accesso (#200), la chat offre «Collega». */
+	code?: string;
+	/** La riga del registro con l'errore vero (D23): «Vedi i dettagli» la apre. Solo in memoria. */
+	registro?: number;
+}
+
+export interface DiffUiBlock {
+	kind: 'diff';
+	id: string;
+	path: string;
+	patch: string;
+}
+
+export interface PermissionUiBlock {
+	kind: 'permission';
+	id: string;
+	toolName: string;
+	input: unknown;
+	requestId: string;
+}
+
+/**
+ * L'AI ha fatto una domanda con lo strumento delle domande della sua CLI (#356): la ricetta dice quale strumento è
+ * (azione `ask`), il turno lo ferma lì e la chat mostra la domanda. Si risponde scrivendo; le scelte sono parole, mai
+ * pulsanti. Le domande che arrivano a parole non hanno un blocco: stanno nel testo (`domanda.ts`).
+ */
+export interface QuestionUiBlock {
+	kind: 'question';
+	id: string;
+	/** Le domande, come le ha scritte l'AI. Vuoto se l'evento non le portava in una forma che la ricetta conosce. */
+	domande: string[];
+	/** Le scelte che l'AI ha offerto, a parole. */
+	opzioni: string[];
+	/** Il nome dello strumento come l'ha dato la CLI (nei dettagli). */
+	strumento?: string;
+}
+
+/** Un'immagine già nell'archivio su disco (#308 P-03): al posto del base64, il riferimento al file
+ *  (`<id chat>/<sha256>.<ext>`), che la UI legge solo quando la mostra. */
+export interface ImmagineArchiviata {
+	readonly mediaType: string;
+	readonly ref: string;
+}
+
+/** Immagini allegate dall'utente a un messaggio (FR1.9 · #58). Appena allegate portano i byte in
+ *  base64; ricaricate dall'archivio, il riferimento al file. */
+export interface ImageUiBlock {
+	kind: 'image';
+	id: string;
+	images: (ImageAttachment | ImmagineArchiviata)[];
+}
+
+/** File allegati non-immagine (PDF / testo · #58): mostrati come "chip" col nome e la
+ *  dimensione. Il contenuto viaggia nel prompt (testo) o come blocco documento (PDF);
+ *  qui teniamo solo i metadati per il rendering del messaggio utente. */
+export interface FileUiBlock {
+	kind: 'file';
+	id: string;
+	files: { name: string; mediaType: string; size: number }[];
+}
+
+export type UiBlock =
+	| TextUiBlock
+	| ThinkingUiBlock
+	| ToolUseUiBlock
+	| ToolResultUiBlock
+	| ErrorUiBlock
+	| DiffUiBlock
+	| PermissionUiBlock
+	| QuestionUiBlock
+	| ImageUiBlock
+	| FileUiBlock;
+
+export interface UiMessage {
+	id: string;
+	role: 'user' | 'assistant';
+	blocks: UiBlock[];
+	/** Timestamp (ms epoch) di creazione del messaggio; assente nelle trascrizioni pre-v0.0.4. */
+	at?: number;
+	/** Quanto è durato il turno dell'agente (ms), dalla domanda alla fine. Assente nelle chat vecchie. */
+	durata?: number;
+	/** Solo sulle risposte: il turno l'ha fermato la persona con «Ferma» (il turno dice «Fermato», non «Fatto»). Assente
+	 *  nelle chat di prima del passo 2 del porting: lì la fermata non si salvava. */
+	fermata?: boolean;
+	/** Solo sulle risposte: la persona ha cambiato chat mentre l'AI lavorava, e il lavoro si è fermato lì (#382). Con
+	 *  `fermata`: la risposta a metà si è salvata, e al ritorno dice «Fermato quando hai cambiato chat». */
+	lasciata?: boolean;
+	/** Le parti della pagina indicate con la domanda, in parole («il titolo «Benvenuto»»): si vedono nella domanda (D4). */
+	parti?: string[];
+	/** La scelta del modello con cui è partito il turno (`sub:sonnet`, `api:groq:llama…`), sulla domanda e sulla
+	 *  risposta: il modello si cambia nella chat (#350), quindi ogni messaggio ricorda il suo. */
+	scelta?: string;
+	/** Solo sulle risposte: il modello che ha risposto davvero, come lo dice la CLI (`claude-sonnet-5-5`). Con
+	 *  «Automatico» è l'unico modo di saperlo. Assente se la CLI non lo dice. */
+	modello?: string;
+	/** Solo sulle risposte che hanno cambiato dei file: il punto di ripristino di prima del turno (#353). */
+	ripristino?: RicordoRipristino;
+	/** Solo sulle risposte partite senza il punto di ripristino perché la cartella era troppo grande: il motivo, come lo dice il lato
+	 *  Rust («la cartella ha più di 100.000 file»). La prima risposta della chat che lo ha lo dice nel turno (CONTENUTI D15). */
+	senzaPunto?: string;
+}
+
+/** Blocchi che accumulano testo in streaming. */
+export type StreamingBlock = TextUiBlock | ThinkingUiBlock;
