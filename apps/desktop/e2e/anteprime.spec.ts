@@ -360,7 +360,7 @@ test('un documento Word: il testo nella cornice isolata, con la frase del percor
 	await expect(dentro.getByText('Inglese, buono')).toBeVisible();
 	await expect(dentro.getByRole('link')).toHaveCount(0);
 	// la didascalia e la pagina bianca del percorso
-	await expect(anteprima(page).locator('figcaption')).toContainText('Anteprima da guardare');
+	await expect(anteprima(page).locator('figcaption')).toContainText('Questa è un’anteprima');
 	await expect(anteprima(page).locator('.fuori__pagina')).toHaveCSS(
 		'background-color',
 		'rgb(255, 255, 255)'

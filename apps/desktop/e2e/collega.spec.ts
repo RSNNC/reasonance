@@ -256,7 +256,7 @@ test.describe('Collega', () => {
 		await expect(registro(page)).toContainText('terminale opencode terminale');
 		await expect(f.getByText(/Ricontrollo ogni 3 secondi/)).toBeVisible();
 		await f.getByRole('button', { name: 'Ho finito: ricontrolla' }).click();
-		await expect(f.getByText("Non riesco ancora a verificare l'accesso.")).toBeVisible();
+		await expect(f.getByText("Non vedo ancora l'accesso.")).toBeVisible();
 		await expect
 			.poll(() => stati(page), { timeout: 15_000 })
 			.toEqual(['fatto', 'fatto', 'fatto', 'collegata']);

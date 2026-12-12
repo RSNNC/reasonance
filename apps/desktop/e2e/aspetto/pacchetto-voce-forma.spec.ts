@@ -281,8 +281,7 @@ test.describe('1440×900 con i colori forzati', () => {
  *
  * Qui si guarda ogni fotogramma di uno scaricamento fatto a un centesimo alla volta (cento numeri diversi, da «0» a «587»), a molte larghezze
  * e nelle due lingue: quali pezzi della riga stanno sulla stessa riga non cambia mai, la barra non si muove di lato né cambia lunghezza, e
- * la riga non esce dalla colonna. E si guarda che sia quella del disegno: a 390 px (italiano) la barra sta accanto al testo e «Annulla» a capo,
- * a 320 px il testo sta solo e la barra con «Annulla» sotto. E (`percorso-v1.8.16`, giudizio della v1.8.15) il vuoto che manca quando il numero ha meno cifre
+ * la riga non esce dalla colonna. E si guarda che sia quella del disegno: a 390 e a 320 px (italiano) il testo sta solo e la barra con «Annulla» sotto. E (`percorso-v1.8.16`, giudizio della v1.8.15) il vuoto che manca quando il numero ha meno cifre
  * non sta in mezzo alla frase, fra «Scarico il pacchetto voce:» e il numero (nella v1.8.15 fino a 20 px: sembrava un errore): fra il testo e il numero c'è uno spazio di parola.
  */
 type Fotogramma = {
@@ -477,11 +476,12 @@ for (const lingua of ['it', 'en'] as const) {
 						).toBeLessThanOrEqual(f.corpo * 0.45);
 
 				// 4. è la composizione del disegno
+				// dal 12/12/2026 la frase è «Scarico il pacchetto voce:», più lunga: a 390 px ha la composizione dei 320 px
 				if (lingua === 'it' && !v.testo && v.w === 390)
 					expect(
 						composizione(primo),
-						'a 390 px la barra sta accanto al testo, «Annulla» a capo'
-					).toBe('001');
+						'a 390 px il testo sta solo, la barra con «Annulla» sotto'
+					).toBe('011');
 				if (lingua === 'it' && !v.testo && v.w === 320)
 					expect(
 						composizione(primo),
