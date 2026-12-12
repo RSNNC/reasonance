@@ -109,7 +109,7 @@ test('un CSV: la tabella sotto «Apri con il programma del computer», con la fr
 	).toBeVisible();
 	// l'anteprima: didascalia e tabella (la prima riga è l'intestazione)
 	await expect(anteprima(page).locator('figcaption')).toHaveText(
-		'Anteprima da guardare: si guarda soltanto, per lavorarci si apre con il programma del computer'
+		'Questa è un’anteprima. Per lavorare sul file, aprilo con il programma del computer.'
 	);
 	await expect(anteprima(page).getByRole('columnheader')).toHaveText([
 		'mese',

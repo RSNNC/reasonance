@@ -150,7 +150,7 @@ test('#308 P-03 archivio: salvataggio fallito e avviso d’avvio si DICONO, a no
 	await expect
 		.element(
 			screen.getByText(
-				"Finché l'app resta aperta le modifiche ci sono, ma chiudendola andrebbero perse. Riprovo da solo."
+				"Finché l'app resta aperta le modifiche ci sono, ma chiudendola andrebbero perse. Riprovo automaticamente."
 			)
 		)
 		.toBeInTheDocument();

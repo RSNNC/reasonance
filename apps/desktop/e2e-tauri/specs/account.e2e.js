@@ -150,7 +150,7 @@ async function linkDelLogin(cli, metodo, profile) {
 			expect(await rifiuta('cli_access', { cli: 'codex', profile: b.id })).toContain("non c'è più");
 			// le altre CLI non hanno account: la loro cartella non è verificata
 			for (const cli of ['antigravity', 'qwen', 'opencode', 'qoder'])
-				expect(await rifiuta('cli_profilo_nuovo', { cli })).toContain('non ha più account');
+				expect(await rifiuta('cli_profilo_nuovo', { cli })).toContain('puoi usare un solo account');
 			expect(await rifiuta('cli_profilo_togli', { cli: 'claude', profile: '../x' })).toContain(
 				'non valido'
 			);

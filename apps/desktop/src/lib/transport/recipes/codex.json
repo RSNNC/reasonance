@@ -7,7 +7,7 @@
 		"initial": "X",
 		"tint": "menta",
 		"connectedVia": "account ChatGPT",
-		"settingsLine": "col login ChatGPT (o chiave OpenAI) già fatto lì.",
+		"settingsLine": "con l’account ChatGPT o la chiave OpenAI già in uso in Codex.",
 		"installUrl": "https://github.com/openai/codex",
 		"connect": [
 			{

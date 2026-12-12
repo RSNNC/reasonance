@@ -97,7 +97,7 @@ test('#389 un errore vero resta: lo ritrova anche chi riapre il pannello dopo', 
 	const r = await fatto;
 	expect(r.esito).toBe('errore');
 	// D23: la frase è breve; l'errore vero (404, il file) sta nel registro
-	expect(r.testo).toBe('Non sono riuscito a scaricare la voce.');
+	expect(r.testo).toBe('Non sono riuscito a scaricare il pacchetto voce.');
 	expect(scaricoVoce.risultato?.testo).toBe(r.testo);
 	expect(scaricoVoce.risultato?.visto, 'nessun pannello l’ha ancora mostrato').toBe(false);
 	expect(frasi()).toEqual([r.testo]);

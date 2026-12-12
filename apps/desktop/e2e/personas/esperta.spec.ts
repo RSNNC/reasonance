@@ -471,7 +471,7 @@ test('guarda com’era la cartella: i file di allora, e un punto potato lo dice'
 	await expect(corpo).toContainText('<h1>Trattoria da Marta</h1>');
 	await expect(corpo).not.toContainText('rosso');
 	// il testo copiato è quello di allora
-	await expect(palco.getByRole('button', { name: 'Copia il file' })).toBeVisible();
+	await expect(palco.getByRole('button', { name: 'Copia il contenuto del file' })).toBeVisible();
 	await foto(page, 'esperta', '40-cartella-com-era');
 
 	// il primo punto era la cartella vuota: l'albero è vuoto e il file aperto non c'era

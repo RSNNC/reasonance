@@ -92,9 +92,9 @@ test('benvenuto: «Benvenuto · Reasonance» e i pezzi salgono uno dopo l’altr
 		p.some((x) => x.classe.includes('primo__linea')),
 		'la riga in fondo sfuma'
 	).toBe(true);
-	// la riga in fondo dice «con la figurina di com'era» (a P4): l'app qui è «vera» (Tauri finto)
+	// la riga in fondo dice «con una miniatura di com'era il lavoro» (a P4): l'app qui è «vera» (Tauri finto)
 	await expect(page.locator('.primo__linea')).toContainText(
-		'con la figurina di com’era'.replace('’', "'")
+		'con una miniatura di com’era il lavoro'.replace('’', "'")
 	);
 });
 

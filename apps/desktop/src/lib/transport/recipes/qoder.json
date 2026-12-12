@@ -7,7 +7,7 @@
 		"initial": "Q",
 		"tint": "menta",
 		"connectedVia": "account Alibaba",
-		"settingsLine": "col login Qoder (o il token personale) già fatto lì.",
+		"settingsLine": "con l’account Qoder o il token personale già in uso in Qoder.",
 		"installUrl": "https://qoder.com",
 		"connect": [
 			{

@@ -134,7 +134,7 @@ test('il disco non scrive: l’avviso resta anche se le bozze si salvano, e se n
 	await expect(avviso).toContainText('Le chat non si salvano sul disco');
 	// l'app riprova già da sola (#390): l'avviso lo dice, così chi legge non va a cercare un comando che non c'è
 	await expect(avviso).toContainText(
-		"Finché l'app resta aperta le modifiche ci sono, ma chiudendola andrebbero perse. Riprovo da solo."
+		"Finché l'app resta aperta le modifiche ci sono, ma chiudendola andrebbero perse. Riprovo automaticamente."
 	);
 
 	// scrive: la bozza va sul disco (un altro file), le chat no. L'avviso non sparisce, nemmeno dopo una pausa
@@ -200,9 +200,7 @@ test('il giorno dopo: il registro tiene ieri e i giorni prima, divisi per giorno
 	const primo = await apriRegistro();
 	const imp = primo.imp;
 	let reg = primo.reg;
-	await expect(
-		imp.getByText('Che cosa è successo negli ultimi 7 giorni', { exact: false })
-	).toBeVisible();
+	await expect(imp.getByText('Gli errori degli ultimi 7 giorni', { exact: false })).toBeVisible();
 	const date = reg.locator('.registro__data');
 	await expect(date).toHaveCount(3);
 	await expect(date.nth(0)).toHaveText(/^Oggi · /);

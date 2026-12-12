@@ -126,7 +126,7 @@ test.describe('al computer', () => {
 		await apri(page);
 		await SCARICA(page).click();
 		await expect(AVANZAMENTO(page)).toBeVisible();
-		await expect(page.getByText(/Scarico la voce: [1-9]\d* di/)).toBeVisible();
+		await expect(page.getByText(/Scarico il pacchetto voce: [1-9]\d* di/)).toBeVisible();
 		// «Annulla» è accanto all'avanzamento, nella stessa riga di stato (e il pacchetto è uno solo: nessuna scheda da scegliere)
 		await expect(ANNULLA(page)).toBeVisible();
 		await expect(ANNULLA(page)).toHaveText('Annulla');
@@ -204,7 +204,7 @@ test.describe('al computer', () => {
 		await expect(finestra).toBeHidden();
 		await impostazioni(page, 'Voce e lettura');
 		await expect(AVANZAMENTO(page)).toBeVisible();
-		await expect(page.getByText(/Scarico la voce: [1-9]\d* di/)).toBeVisible();
+		await expect(page.getByText(/Scarico il pacchetto voce: [1-9]\d* di/)).toBeVisible();
 		await ANNULLA(page).click();
 		await expect(SCARICA(page)).toBeEnabled();
 		expect(await voceAnnullata(page)).toBe(1);
@@ -238,12 +238,12 @@ test.describe('al computer', () => {
 		await expect(page.getByRole('dialog', { name: 'Impostazioni' })).toBeHidden();
 		await expect
 			.poll(() => annunci(page), { timeout: 10_000 })
-			.toContain('Non sono riuscito a scaricare la voce.');
+			.toContain('Non sono riuscito a scaricare il pacchetto voce.');
 		await impostazioni(page, 'Voce e lettura');
 		// D23: nella finestra la frase breve (nella riga di stato, come il disegno: `percorso-v1.8.11`, d12), il codice del server
 		// solo nel registro
 		const errore = page.locator('.pacchetto .pacchetto__frase');
-		await expect(errore).toHaveText('Non sono riuscito a scaricare la voce.');
+		await expect(errore).toHaveText('Non sono riuscito a scaricare il pacchetto voce.');
 		await expect(errore).not.toContainText('404');
 		await expect(page.locator('.pacchetto .imp-errore')).toHaveCount(0);
 		await expect(RIPROVA(page)).toBeVisible();
@@ -337,7 +337,7 @@ test.describe('al telefono', () => {
 
 /**
  * Lo scaricamento che non riesce (revisione estetica del 07/12/2026, d12 → `percorso-v1.8.11`, B4 del porto; `#imp-voce-non-scarica`).
- * Nella riga di stato: la frase breve su una riga sua («Non sono riuscito a scaricare la voce.»), «Riprova» (primo) e «Vedi i
+ * Nella riga di stato: la frase breve su una riga sua («Non sono riuscito a scaricare il pacchetto voce.»), «Riprova» (primo) e «Vedi i
  * dettagli» (discreto); il perché vero («HTTP 404 Not Found») sta nel Registro, e «Vedi i dettagli» apre quella riga. Il fuoco
  * segue il comando che prende il posto di quello premuto, ma solo se era nella riga di stato (chi era altrove non lo perde); il
  * messaggio sta per intero nella finestra, vicino al comando; lo dice una regione viva sola, una volta.
@@ -390,14 +390,14 @@ test.describe('lo scaricamento non riesce, al computer', () => {
 		await expect(RIPROVA(page)).toBeVisible({ timeout: 10_000 });
 		// la frase è breve e generica: niente codice del server dentro la finestra (D23), niente riga rossa sotto
 		await expect(page.locator('.pacchetto .pacchetto__frase')).toHaveText(
-			'Non sono riuscito a scaricare la voce.'
+			'Non sono riuscito a scaricare il pacchetto voce.'
 		);
 		await expect(page.locator('.pacchetto')).not.toContainText('404');
 		await expect(page.locator('.pacchetto .imp-errore')).toHaveCount(0);
 		// la frase su una riga sua, poi i due comandi, nell'ordine del disegno; «Scarica» non c'è più
 		const v = await inVista(page);
 		expect(v.ordine).toEqual([
-			'Non sono riuscito a scaricare la voce.',
+			'Non sono riuscito a scaricare il pacchetto voce.',
 			'Riprova',
 			'Vedi i dettagli'
 		]);
@@ -414,7 +414,7 @@ test.describe('lo scaricamento non riesce, al computer', () => {
 		// il fuoco: «Annulla» (preso al posto di «Scarica») è sparito e il fuoco è passato a «Riprova», non nel vuoto
 		await expect(RIPROVA(page)).toBeFocused();
 		// la frase la dice una regione viva sola, una volta
-		expect(await quanteLaDicono(page, 'Non sono riuscito a scaricare la voce.')).toBe(1);
+		expect(await quanteLaDicono(page, 'Non sono riuscito a scaricare il pacchetto voce.')).toBe(1);
 		await expectNoPageA11yViolations(page);
 		expect(errori, 'errori della pagina').toEqual([]);
 	});
@@ -460,7 +460,7 @@ test.describe('lo scaricamento non riesce, al computer', () => {
 		await expect(RIPROVA(page)).toBeVisible({ timeout: 10_000 });
 		await expect(RIPROVA(page)).toBeFocused();
 		await expect(page.locator('.pacchetto .pacchetto__frase')).toHaveText(
-			'Non sono riuscito a scaricare la voce.'
+			'Non sono riuscito a scaricare il pacchetto voce.'
 		);
 	});
 
@@ -548,7 +548,7 @@ test.describe('lo scaricamento non riesce, al computer', () => {
 		await SCARICA(page).click();
 		await expect(RIPROVA(page)).toBeVisible({ timeout: 10_000 });
 		await expect(page.locator('.pacchetto .pacchetto__frase')).toHaveText(
-			'Non sono riuscito a scaricare la voce.'
+			'Non sono riuscito a scaricare il pacchetto voce.'
 		);
 		await expect(DETTAGLI(page)).toBeVisible();
 	});
@@ -720,7 +720,7 @@ test.describe('un pacchetto solo, per la lingua dell’app', () => {
 		await expect(riprova).toBeVisible({ timeout: 15_000 });
 		// una frase sola: quella dell'errore (la riga del limite non c'è mentre c'è l'errore)
 		await expect(frasi).toHaveCount(1);
-		await expect(frasi).toHaveText('Non sono riuscito a scaricare la voce.');
+		await expect(frasi).toHaveText('Non sono riuscito a scaricare il pacchetto voce.');
 		await expect(page.getByText(AL_LIMITE)).toHaveCount(0);
 		// riprovando si ricomincia a scaricare, e la riga del computer torna
 		await riprova.click();

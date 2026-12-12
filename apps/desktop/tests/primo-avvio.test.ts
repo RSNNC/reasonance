@@ -158,7 +158,7 @@ test('Claude pronta: «Usa Claude» è il primario ed entra; Codex da collegare 
 	await expect
 		.element(
 			screen.getByText(
-				/Puoi sempre tornare a prima di ogni risposta\.\s+Le chat e i file restano sul tuo\s+computer\./
+				/Quando c'è un punto di ripristino, puoi tornare a prima della risposta\.\s+Le chat e i file restano sul tuo\s+computer\./
 			)
 		)
 		.toBeVisible();

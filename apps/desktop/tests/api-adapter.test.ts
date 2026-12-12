@@ -339,6 +339,6 @@ test('#209 switching: channel cli → trasporto della CLI per id; id ignoto = er
 
 	// CLI sconosciuta: MAI ripiegare in silenzio su claude (chat sul trasporto sbagliato).
 	await expect(sw.send({ prompt: 'x', channel: 'cli', cli: 'boh' })).rejects.toThrow(
-		/Trasporto CLI non disponibile/
+		/Collegamento al programma non disponibile/
 	);
 });

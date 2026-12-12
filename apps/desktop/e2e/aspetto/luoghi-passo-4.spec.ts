@@ -240,7 +240,7 @@ for (const tema of TEMI)
 			await expect(
 				imp.getByRole('progressbar', { name: 'Scaricamento del pacchetto voce' })
 			).toBeVisible();
-			await expect(imp.getByText(/Scarico la voce: [1-9]\d* di/)).toBeVisible();
+			await expect(imp.getByText(/Scarico il pacchetto voce: [1-9]\d* di/)).toBeVisible();
 			await guarda(page, 'imp-voce-scarica', tema, m);
 
 			await sezione('Aggiornamenti').click();

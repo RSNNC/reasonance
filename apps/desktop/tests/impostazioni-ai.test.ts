@@ -88,7 +88,9 @@ test('struttura: le AI del computer una per riga con lo stato in parole, le chia
 	await expect.element(screen.getByRole('button', { name: 'Aggiungi una chiave' })).toBeVisible();
 	// la frase dei patti in fondo, come nel disegno
 	await expect
-		.element(screen.getByText(/Puoi sempre tornare a prima di ogni risposta/))
+		.element(
+			screen.getByText(/Quando c’è un punto di ripristino, puoi tornare a prima della risposta/)
+		)
 		.toBeVisible();
 	await expectNoA11yViolations(document.body);
 });
@@ -150,10 +152,10 @@ test("Qwen installata senza accesso: «Serve l'accesso», la risposta della CLI,
 test('niente di acceso (Claude spenta, zero chiavi) → avviso «menu vuoto»; riaccendendo sparisce', async () => {
 	preferences.setChannel('subscription', false);
 	const screen = await render(ImpAi, { client: client() });
-	await expect.element(screen.getByText(/Nessuna sorgente attiva/)).toBeVisible();
+	await expect.element(screen.getByText(/Nessuna AI attiva/)).toBeVisible();
 	await screen.getByRole('switch', { name: 'Claude Code nel menu «Chi lavora con te»' }).click();
 	expect(preferences.channels.subscription).toBe(true);
-	await expect.element(screen.getByText(/Nessuna sorgente attiva/)).not.toBeInTheDocument();
+	await expect.element(screen.getByText(/Nessuna AI attiva/)).not.toBeInTheDocument();
 });
 
 // #303: dopo #296 una AI del computer accesa e collegata è una sorgente come l'abbonamento o una chiave. Il caso visto in
@@ -165,7 +167,7 @@ function collegata(cli: 'codex' | 'antigravity' | 'qwen' | 'opencode' | 'qoder',
 		ready
 	});
 }
-const MENU_VUOTO = /Nessuna sorgente attiva/;
+const MENU_VUOTO = /Nessuna AI attiva/;
 const modelliNelMenu = () =>
 	buildModelOptions({
 		subscription: false,
@@ -488,5 +490,5 @@ test('a prova di distrazione: una chiave con zero modelli accesi e Claude spenta
 	await expect
 		.element(riga(screen, 'Anthropic (Claude)').getByText(/0 modelli di 2/))
 		.toBeVisible();
-	await expect.element(screen.getByText(/Nessuna sorgente attiva/)).toBeVisible();
+	await expect.element(screen.getByText(/Nessuna AI attiva/)).toBeVisible();
 });

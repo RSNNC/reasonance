@@ -318,7 +318,7 @@ test('la sezione divide per giorno: «Oggi», «Ieri» e il giorno della settima
 	const p = screen.getByRole('region', { name: 'Registro' });
 	await expect.element(p).toBeVisible();
 	await expect
-		.element(screen.getByText(/Che cosa è successo negli ultimi 7 giorni, con l'ora/))
+		.element(screen.getByText(/Gli errori degli ultimi 7 giorni con i loro dettagli/))
 		.toBeVisible();
 	const date = () =>
 		[...document.querySelectorAll('.registro__data')].map((x) => x.textContent?.trim());

@@ -275,7 +275,7 @@ mod tests {
 		assert!(outside.exists(), "niente eliminazioni fuori radice");
 
 		// La radice stessa è protetta.
-		assert!(delete_project_dir(&root, &root).unwrap_err().contains("radice"));
+		assert!(delete_project_dir(&root, &root).unwrap_err().contains("non posso eliminare la cartella dei progetti"));
 
 		std::fs::remove_dir_all(&outside).ok();
 		std::fs::remove_dir_all(&root).ok();

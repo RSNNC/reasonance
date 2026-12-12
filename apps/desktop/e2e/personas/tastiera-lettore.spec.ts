@@ -555,7 +555,7 @@ test('«Reasonance fra gli autori dei commit» da tastiera: Tab, il nome e la no
 	const interruttore = imp.getByRole('switch', { name: 'Reasonance fra gli autori dei commit' });
 	await expect(interruttore).toHaveAttribute('aria-checked', 'true');
 	await expect(interruttore).toHaveAccessibleDescription(
-		"Quando l'AI salva il lavoro con git, Reasonance compare come coautore accanto a te. Vale per le chat che cominci da ora."
+		"Quando l'AI salva il lavoro con Git, Reasonance compare come coautore accanto a te. Vale per le chat che cominci da ora."
 	);
 	await expectNoPageA11yViolations(page);
 	await foto(page, PERSONA, '13-coautore-interruttore');

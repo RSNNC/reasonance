@@ -141,7 +141,7 @@ test('#199 «Copia il file» copia tutto il file, non solo le righe già disegna
 		await screen.getByRole('treeitem', { name: 'dati.json' }).click();
 		await vi.waitFor(() => expect(righeNelDom()).toBeGreaterThan(0), { timeout: 5000 });
 		expect(righeNelDom()).toBeLessThan(n);
-		await screen.getByRole('button', { name: /Copia il file/ }).click();
+		await screen.getByRole('button', { name: /Copia il contenuto del file/ }).click();
 		await vi.waitFor(() => expect(scritti.length).toBe(1));
 		expect(scritti[0]).toBe(FILE['dati.json']);
 	} finally {

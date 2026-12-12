@@ -238,7 +238,7 @@ for (const v of MISURE) {
 
 /**
  * La barra dello scaricamento in colori forzati (09/12/2026, `percorso-v1.8.14`; RG22): il sistema toglie i fondi, e la pista e il
- * riempito sparivano (restava il vuoto fra «Scarico la voce: …» e «Annulla»). Ora la pista ha un contorno e il riempito prende il
+ * riempito sparivano (restava il vuoto fra «Scarico il pacchetto voce: …» e «Annulla»). Ora la pista ha un contorno e il riempito prende il
  * colore d'evidenza del sistema.
  */
 test.describe('1440×900 con i colori forzati', () => {
@@ -274,7 +274,7 @@ test.describe('1440×900 con i colori forzati', () => {
 
 /**
  * La riga di scaricamento non cambia composizione mentre i numeri crescono (09/12/2026, `percorso-v1.8.15`; RG25). Nel disegno di prima il
- * testo («Scarico la voce: 235 di 587 MB»), la barra e «Annulla» stavano in una riga flessibile che andava a capo secondo la larghezza
+ * testo («Scarico il pacchetto voce: 235 di 587 MB»), la barra e «Annulla» stavano in una riga flessibile che andava a capo secondo la larghezza
  * del testo, e il testo cambiava larghezza a ogni numero perché le cifre di DM Sans sono proporzionali («1» 4,4 px, «0» 8,5 px a 13 px; il
  * `tabular-nums` della v1.8.14 non faceva niente, il font non ha `tnum`). A 390 px il testo e la barra stavano in 350 px con 3 px di margine:
  * in WebKit la barra andava a capo e tornava mentre si scaricava, e con altre larghezze (360, 375, 414, 430, in inglese anche 768) lo stesso.
@@ -283,14 +283,14 @@ test.describe('1440×900 con i colori forzati', () => {
  * e nelle due lingue: quali pezzi della riga stanno sulla stessa riga non cambia mai, la barra non si muove di lato né cambia lunghezza, e
  * la riga non esce dalla colonna. E si guarda che sia quella del disegno: a 390 px (italiano) la barra sta accanto al testo e «Annulla» a capo,
  * a 320 px il testo sta solo e la barra con «Annulla» sotto. E (`percorso-v1.8.16`, giudizio della v1.8.15) il vuoto che manca quando il numero ha meno cifre
- * non sta in mezzo alla frase, fra «Scarico la voce:» e il numero (nella v1.8.15 fino a 20 px: sembrava un errore): fra il testo e il numero c'è uno spazio di parola.
+ * non sta in mezzo alla frase, fra «Scarico il pacchetto voce:» e il numero (nella v1.8.15 fino a 20 px: sembrava un errore): fra il testo e il numero c'è uno spazio di parola.
  */
 type Fotogramma = {
 	/** Quello che si vede (`innerText`: il fantasma di larghezza è nascosto). */
 	testo: string;
 	pezzi: { x: number; y: number; w: number; h: number }[];
 	destra: number;
-	/** Il vuoto, in px, fra il testo («Scarico la voce:») e il pezzo che cambia («N di 587 MB») se stanno sulla stessa riga; altrimenti `null`. */
+	/** Il vuoto, in px, fra il testo («Scarico il pacchetto voce:») e il pezzo che cambia («N di 587 MB») se stanno sulla stessa riga; altrimenti `null`. */
 	spazio: number | null;
 	/** La grandezza del carattere in px (13 al 100%, 26 al 200%): lo spazio di una parola è circa un quarto. */
 	corpo: number;

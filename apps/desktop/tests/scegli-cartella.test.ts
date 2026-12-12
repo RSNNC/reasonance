@@ -34,7 +34,7 @@ test('#349 il selettore non si apre: la persona lo legge in un avviso, con il pe
 	const scelta = await finestra.scegliCartella();
 	expect(scelta).toBeUndefined();
 	expect(avvisi.length, 'un avviso, non il silenzio').toBe(1);
-	expect(avvisi[0]!.titolo).toBe('Non riesco ad aprire la scelta della cartella');
+	expect(avvisi[0]!.titolo).toBe('Non riesco ad aprire la finestra per scegliere la cartella');
 	expect(avvisi[0]!.dettaglio).toContain('nessun selettore di cartelle sul sistema');
 });
 
@@ -45,7 +45,9 @@ test('#349 «Apri una cartella…» in chat con il selettore rotto: l’avviso c
 	const prima = finestra.store.chats.find((c) => c.id === id)?.projectDir;
 	expect(await finestra.legaCartella(id)).toBeUndefined();
 	expect(finestra.store.chats.find((c) => c.id === id)?.projectDir).toBe(prima);
-	expect(avvisi.map((a) => a.titolo)).toEqual(['Non riesco ad aprire la scelta della cartella']);
+	expect(avvisi.map((a) => a.titolo)).toEqual([
+		'Non riesco ad aprire la finestra per scegliere la cartella'
+	]);
 });
 
 test('#349 la scelta nel Codice con il selettore rotto: avviso, e il Codice resta dov’era', async () => {

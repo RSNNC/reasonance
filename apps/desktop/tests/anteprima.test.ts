@@ -102,7 +102,7 @@ test('la tabella: la prima riga è l’intestazione, le righe corte si completan
 	await expect
 		.element(
 			s.getByText(
-				'Anteprima da guardare: si guarda soltanto, per lavorarci si apre con il programma del computer'
+				'Questa è un’anteprima. Per lavorare sul file, aprilo con il programma del computer.'
 			)
 		)
 		.toBeVisible();

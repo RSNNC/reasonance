@@ -496,7 +496,7 @@ test.describe('computer', () => {
 		// «Accedi di nuovo» riporta al passo «Accedi» dello stesso account; alla seconda volta (browser cambiato) è collegato
 		await f.getByRole('button', { name: 'Accedi di nuovo' }).click();
 		await expect(f).toContainText(
-			'Accedi di nuovo con lavoro@studio.it. Se il browser è già collegato a un altro, cambialo prima.'
+			'Accedi di nuovo con lavoro@studio.it. Se nel browser hai già effettuato l’accesso con un altro account, cambia account prima di continuare.'
 		);
 		await accedi(f);
 		await expect(f.locator('.passo-c[data-stato="collegata"]')).toContainText(
@@ -1156,7 +1156,7 @@ test.describe('computer', () => {
 		await conti.getByRole('button', { name: 'Collega marta@casa.it' }).click();
 		const f = page.getByRole('dialog', { name: 'Collega marta@casa.it' });
 		await expect(f).toContainText(
-			'Accedi di nuovo con marta@casa.it. Se il browser è già collegato a un altro, cambialo prima.'
+			'Accedi di nuovo con marta@casa.it. Se nel browser hai già effettuato l’accesso con un altro account, cambia account prima di continuare.'
 		);
 		await accedi(f);
 		const errore = f.locator('.passo-c[data-stato="errore"]');

@@ -17,7 +17,7 @@
 			{
 				"code": "/auth"
 			},
-			", e metti una chiave (il Coding Plan di Alibaba Cloud, OpenRouter o un'altra compatibile): dal 15 aprile 2026 l'accesso gratuito di Qwen non c'è più."
+			". Inserisci una chiave del Coding Plan di Alibaba Cloud, di OpenRouter o un'altra chiave compatibile. Dal 15 aprile 2026 l'accesso gratuito di Qwen non c'è più."
 		]
 	},
 	"binary": "qwen",

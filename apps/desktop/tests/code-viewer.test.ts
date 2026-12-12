@@ -157,7 +157,7 @@ test('il file toccato nella conversazione si apre qui, con le righe nuove di que
 	const screen = await render(PalcoCodice, { base: '/proj' });
 	await expect.element(screen.getByRole('treeitem', { name: /stile\.css/ })).toBeVisible();
 	ui.fileScelto = { percorso: '/proj/stile.css' };
-	await expect.element(screen.getByText('+3 righe nuove')).toBeVisible();
+	await expect.element(screen.getByText('Righe nuove: +3')).toBeVisible();
 	await expect
 		.element(screen.getByRole('treeitem', { name: /stile\.css/ }))
 		.toHaveAttribute('aria-current', 'true');

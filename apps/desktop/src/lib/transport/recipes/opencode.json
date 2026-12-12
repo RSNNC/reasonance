@@ -7,7 +7,7 @@
 		"initial": "O",
 		"tint": "lilla",
 		"connectedVia": "sul computer",
-		"settingsLine": "col provider e modello di default configurati lì (75+ provider, anche OpenRouter).",
+		"settingsLine": "con il fornitore e il modello predefiniti configurati in opencode (almeno 75 fornitori, tra cui OpenRouter).",
 		"installUrl": "https://opencode.ai",
 		"connect": [
 			{

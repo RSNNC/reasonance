@@ -52,7 +52,7 @@ test('la tua AI: le AI del computer accese, le chiavi solo-desktop, e il menu de
 	await impostazioni(page, 'La tua AI');
 	for (const s of await finestra.getByRole('switch').all())
 		if (await s.isChecked()) await s.uncheck();
-	await expect(finestra.getByText(/Nessuna sorgente attiva/)).toBeVisible();
+	await expect(finestra.getByText(/Nessuna AI attiva/)).toBeVisible();
 	await chiudiImpostazioni(page);
 	// senza nessuna AI la frase non deve promettere Claude: dice che manca
 	await expect(pillolaAi(page)).toHaveText(/un'AI da collegare/);

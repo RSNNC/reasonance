@@ -16,7 +16,7 @@ const FOTO = resolve(import.meta.dirname, '../../../screenshot-app-test/coautore
 const CHIAVE = 'reasonance-coautore';
 const TITOLO = 'Reasonance fra gli autori dei commit';
 const NOTA =
-	"Quando l'AI salva il lavoro con git, Reasonance compare come coautore accanto a te. Vale per le chat che cominci da ora.";
+	"Quando l'AI salva il lavoro con Git, Reasonance compare come coautore accanto a te. Vale per le chat che cominci da ora.";
 
 async function foto(page: Page, nome: string): Promise<void> {
 	mkdirSync(FOTO, { recursive: true });

@@ -80,7 +80,7 @@ test('la domanda: senza la voce il microfono NON è morto — al tocco spiega do
 	await expect.element(mic).toBeEnabled();
 
 	await mic.click();
-	const guida = 'Per dettare scarica la voce: Impostazioni → Voce e lettura.';
+	const guida = 'Per dettare scarica il pacchetto voce: Impostazioni → Voce e lettura.';
 	const stato = screen.getByRole('status');
 	await expect.element(stato).toHaveTextContent(guida);
 	// in vista per chi vede: lo stesso nodo, non un gemello nascosto
