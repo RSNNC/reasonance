@@ -199,7 +199,8 @@ function descrivi(uso: UsoStrumento, dettagli: boolean): Omit<Passo, 'id' | 'err
 			};
 		case 'preview': {
 			const anteprima = ANTEPRIMA[a.tool ?? ''] ?? ANTEPRIMA.browser_snapshot!;
-			return { cosa: anteprima.cosa(), icona: anteprima.icona, file: '' };
+			// il sito aperto nel browser della persona (RSNNC/reasonance#3) dice quale, come una pagina letta
+			return { cosa: anteprima.cosa(), icona: anteprima.icona, file: accorcia(str(a.url)) };
 		}
 		default:
 			return {
@@ -218,7 +219,8 @@ const ANTEPRIMA: Record<string, { cosa: () => string; icona: SegnoPasso }> = {
 	browser_type: { cosa: m.chat_lavoro_scrivo_anteprima, icona: 'pencil' },
 	browser_read: { cosa: m.chat_lavoro_leggo_anteprima, icona: 'book' },
 	browser_wait: { cosa: m.chat_lavoro_aspetto_anteprima, icona: 'clock' },
-	browser_upload: { cosa: m.chat_lavoro_carico_file_anteprima, icona: 'paperclip' }
+	browser_upload: { cosa: m.chat_lavoro_carico_file_anteprima, icona: 'paperclip' },
+	open_in_system_browser: { cosa: m.chat_lavoro_apro_nel_browser, icona: 'globe' }
 };
 
 /** I passi di un messaggio: ogni azione con il suo risultato (subito dopo, o con lo stesso id). */

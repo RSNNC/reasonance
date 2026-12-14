@@ -178,3 +178,52 @@ test('«Come il computer»: se il computer chiede più contrasto ad app aperta, 
 		)
 	);
 });
+
+// RSNNC/reasonance#3, il proprietario 14/12/2026: «i siti esterni si aprono con il browser di sistema. Ovunque». Un link
+// verso un sito su internet, cliccato nella pagina, non cambia l'anteprima: va al browser della persona (nel banco,
+// `openExternal` apre una scheda nuova con `window.open`). Le pagine del progetto restano nell'anteprima.
+test('un sito su internet cliccato nella pagina si apre nel browser della persona, non nell’anteprima', async ({
+	page
+}) => {
+	await page.addInitScript(() => {
+		const w = window as unknown as { __aperti: string[] };
+		w.__aperti = [];
+		window.open = ((url?: string | URL) => {
+			w.__aperti.push(String(url));
+			return null;
+		}) as typeof window.open;
+	});
+	await page.goto('/dev/preview');
+	const pagina = page.frameLocator(FRAME);
+	await expect(pagina.getByRole('heading', { name: 'Benvenuto nel sito' })).toBeVisible();
+	const cornice = page.frame({ url: /preview-fixture/ })!;
+	await cornice.evaluate(() => {
+		const a = document.createElement('a');
+		a.href = 'https://example.com/prezzi';
+		a.id = 'fuori';
+		a.textContent = 'I prezzi del fornitore';
+		document.body.append(a);
+	});
+	await pagina.locator('#fuori').click();
+	await expect
+		.poll(() => page.evaluate(() => (window as unknown as { __aperti: string[] }).__aperti))
+		.toEqual(['https://example.com/prezzi']);
+	// l'anteprima è rimasta sulla pagina del progetto
+	await expect(pagina.getByRole('heading', { name: 'Benvenuto nel sito' })).toBeVisible();
+
+	// anche un `window.open` della pagina verso un sito esterno
+	await cornice.evaluate(() => window.open('https://example.org/', '_blank'));
+	await expect
+		.poll(() => page.evaluate(() => (window as unknown as { __aperti: string[] }).__aperti))
+		.toEqual(['https://example.com/prezzi', 'https://example.org/']);
+
+	// mentre si indica una parte, il clic indica e non apre niente
+	await page.getByRole('button', { name: 'Indica una parte' }).click();
+	await pagina.locator('#fuori').click();
+	await expect(
+		page.getByRole('list', { name: 'Parti nel campo' }).getByRole('listitem')
+	).toHaveCount(1);
+	expect(
+		await page.evaluate(() => (window as unknown as { __aperti: string[] }).__aperti)
+	).toHaveLength(2);
+});

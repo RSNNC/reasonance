@@ -295,6 +295,36 @@ function bridgeRuntime(
 			sopra = null;
 		}
 	}
+	// Un sito su internet si apre nel browser della persona, mai dentro l'anteprima (il proprietario, 14/12/2026,
+	// RSNNC/reasonance#3). Esterno = un altro sito che non è questo computer: le pagine del progetto (la stessa origine,
+	// o un server di sviluppo su localhost) restano qui.
+	function esterno(href: string): string | null {
+		let u: URL;
+		try {
+			u = new URL(href, location.href);
+		} catch {
+			return null;
+		}
+		if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+		if (u.origin === location.origin) return null;
+		if (/^(localhost|127(\.\d+){3}|\[::1\])$/i.test(u.hostname)) return null;
+		return u.href;
+	}
+	function apriFuori(e: Event): void {
+		if (mode === 'select' || e.defaultPrevented) return;
+		const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+		const url = a ? esterno(a.href) : null;
+		if (!url) return;
+		e.preventDefault();
+		post({ type: 'preview:external', url });
+	}
+	const apriOriginale = window.open.bind(window);
+	window.open = (url?: string | URL, ...resto: [string?, string?]) => {
+		const fuori = url === undefined ? null : esterno(String(url));
+		if (!fuori) return apriOriginale(url, ...resto);
+		post({ type: 'preview:external', url: fuori });
+		return null;
+	};
 	function onClick(e: Event): void {
 		if (mode !== 'select') return;
 		const el = e.target as Element;
@@ -365,6 +395,8 @@ function bridgeRuntime(
 	document.addEventListener('mouseover', onOver, true);
 	document.addEventListener('mouseout', onOut, true);
 	document.addEventListener('click', onClick, true);
+	// in bolla: un sito che gestisce da sé il clic (preventDefault) non viene scavalcato
+	document.addEventListener('click', apriFuori);
 	// Scalda la cache immagini/font (SnapDOM preCache) così il PRIMO screenshot è già pronto e
 	// completo, senza pagarne il costo sincrono al primo clic. Best-effort, non blocca.
 	if (w.preCache && document.body) {

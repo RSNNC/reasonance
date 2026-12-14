@@ -62,7 +62,47 @@ pub fn is_pilot_tool(name: &str) -> bool {
             | "browser_wait"
             | "browser_see"
             | "browser_upload"
+            | APRI_NEL_BROWSER
     )
+}
+
+/// Il comando che apre un sito nel browser della persona (RSNNC/reasonance#3). Il proprietario, 14/12/2026: «i siti
+/// esterni si aprono con il browser di sistema. Ovunque». Non passa dall'anteprima: lo esegue Rust con l'opener del
+/// sistema, su Windows, macOS e Linux.
+const APRI_NEL_BROWSER: &str = "open_in_system_browser";
+
+/// Solo indirizzi web completi (`http://`, `https://`), con un host: niente `file:`, niente `javascript:`, niente
+/// programmi del sistema aperti per altre vie.
+fn indirizzo_web(url: &str) -> Result<String, String> {
+    let url = url.trim();
+    let minuscolo = url.to_ascii_lowercase();
+    let schema = ["https://", "http://"]
+        .into_iter()
+        .find(|p| minuscolo.starts_with(p))
+        .ok_or_else(|| "only web addresses (http:// or https://) can be opened in the user's browser".to_string())?;
+    let host = url[schema.len()..].split(['/', '?', '#']).next().unwrap_or("");
+    if host.is_empty() || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(format!("not a valid web address: {url}"));
+    }
+    Ok(url.to_string())
+}
+
+fn apri_nel_browser(input: &Value) -> ToolResult {
+    let url = match input.get("url").and_then(Value::as_str) {
+        Some(u) => u,
+        None => return ToolResult::err("missing argument: url".into()),
+    };
+    let url = match indirizzo_web(url) {
+        Ok(u) => u,
+        Err(e) => return ToolResult::err(e),
+    };
+    match tauri_plugin_opener::open_url(&url, None::<&str>) {
+        Ok(()) => ToolResult::ok(format!(
+            "Opened {url} in the user's own web browser, outside Reasonance. You cannot see or drive that window; \
+             to read the content of the site, use a web fetch or search tool if you have one."
+        )),
+        Err(e) => ToolResult::err(format!("the user's browser could not be opened: {e}")),
+    }
 }
 
 /// Traduce (nome tool del modello, argomenti) → azione per il pilota nell'iframe. Il frontend la
@@ -179,6 +219,19 @@ pub fn specs() -> Vec<ToolSpec> {
             input_schema: json!({ "type": "object", "properties": {} }),
         },
         ToolSpec {
+            name: APRI_NEL_BROWSER,
+            description: "Open a website on the internet in the user's own web browser, outside Reasonance. This is \
+                how external sites are opened; the live preview shows only the user's project. You cannot see or \
+                drive that browser afterwards.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "url": { "type": "string", "description": "The full web address, starting with https:// or http://." }
+                },
+                "required": ["url"]
+            }),
+        },
+        ToolSpec {
             name: "browser_upload",
             description: "Upload a file into a file field (input type=file) identified by its @eN reference. The \
                 content is text, or base64 with base64=true for binary files.",
@@ -198,6 +251,9 @@ pub fn specs() -> Vec<ToolSpec> {
 
 /// Esegue un tool del browser: emette l'azione verso l'iframe e attende l'esito dal frontend.
 pub async fn dispatch(name: &str, input: &Value) -> ToolResult {
+    if name == APRI_NEL_BROWSER {
+        return apri_nel_browser(input);
+    }
     let azione = match azione(name, input) {
         Ok(a) => a,
         Err(e) => return ToolResult::err(e),
@@ -266,6 +322,28 @@ mod tests {
         assert!(is_pilot_tool("browser_snapshot"));
         assert!(!is_pilot_tool("read_file"));
         assert!(!is_pilot_tool("bash"));
+    }
+
+    #[test]
+    fn apre_nel_browser_solo_indirizzi_web() {
+        assert!(is_pilot_tool("open_in_system_browser"));
+        assert_eq!(indirizzo_web(" https://example.com/a?b#c ").unwrap(), "https://example.com/a?b#c");
+        assert_eq!(indirizzo_web("HTTP://Example.com").unwrap(), "HTTP://Example.com");
+        for cattivo in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "example.com",
+            "https://",
+            "https:///x",
+            "https://a b.it",
+            "C:\\Windows\\notepad.exe",
+            "ftp://a.it",
+        ] {
+            assert!(indirizzo_web(cattivo).is_err(), "{cattivo} non doveva passare");
+        }
+        // senza indirizzo, o con uno sbagliato, si dice al modello che cosa non va: niente si apre
+        assert!(apri_nel_browser(&json!({})).is_error);
+        assert!(apri_nel_browser(&json!({ "url": "file:///x" })).is_error);
     }
 
     #[test]

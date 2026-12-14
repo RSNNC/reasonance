@@ -155,4 +155,24 @@ describe('il racconto del lavoro e il conto dei file, per ogni AI', () => {
 			tool: 'browser_click'
 		});
 	});
+
+	test('un sito aperto nel browser della persona si racconta col suo indirizzo (RSNNC/reasonance#3)', () => {
+		const blocchi: UiBlock[] = [
+			{
+				kind: 'tool_use',
+				id: 'w',
+				toolName: 'mcp__reasonance-browser__open_in_system_browser',
+				input: { url: 'https://example.com/prezzi' }
+			}
+		];
+		const [passo] = passi(blocchi);
+		expect(passo!.cosa).toBe('Apro un sito nel tuo browser');
+		expect(passo!.file).toContain('example.com');
+		expect(passo!.icona).toBe('globe');
+		const uso = { toolName: 'open_in_system_browser', input: { url: 'https://example.com' } };
+		expect(toolActivityPhrase(uso as never)).toBe('Reasonance sta aprendo un sito nel tuo browser');
+		expect(toolActivityPhrase(uso as never, { passato: true })).toBe(
+			'Reasonance ha aperto un sito nel tuo browser'
+		);
+	});
 });

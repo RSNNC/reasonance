@@ -110,6 +110,8 @@ function frasiAnteprima(
 			return dici(m.chat_azione_anteprima_aspetta_ora, m.chat_azione_anteprima_aspetta_fatto, {});
 		case 'browser_upload':
 			return dici(m.chat_azione_anteprima_carica_ora, m.chat_azione_anteprima_carica_fatto, {});
+		case 'open_in_system_browser':
+			return dici(m.chat_azione_apre_nel_browser_ora, m.chat_azione_apre_nel_browser_fatto, {});
 		default:
 			return dici(m.chat_azione_anteprima_guarda_ora, m.chat_azione_anteprima_guarda_fatto, {});
 	}

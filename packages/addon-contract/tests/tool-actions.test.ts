@@ -74,6 +74,25 @@ describe('translateTool', () => {
 		for (const t of PREVIEW_TOOLS) expect(translateTool(undefined, t, {})?.kind).toBe('preview');
 	});
 
+	it('aprire un sito nel browser della persona porta con sé l’indirizzo (RSNNC/reasonance#3)', () => {
+		expect(
+			translateTool(CODEX, 'mcp_tool_call', {
+				tool: 'open_in_system_browser',
+				arguments: { url: 'https://example.com' }
+			})
+		).toEqual({ kind: 'preview', tool: 'open_in_system_browser', url: 'https://example.com' });
+		expect(
+			translateTool(CLAUDE, 'mcp__reasonance-browser__open_in_system_browser', {
+				url: 'https://a.it'
+			})
+		).toEqual({ kind: 'preview', tool: 'open_in_system_browser', url: 'https://a.it' });
+		// senza indirizzo resta riconosciuto, senza inventarne uno
+		expect(translateTool(undefined, 'open_in_system_browser', {})).toEqual({
+			kind: 'preview',
+			tool: 'open_in_system_browser'
+		});
+	});
+
 	it('ciò che la tabella non conosce resta com’è: niente si indovina', () => {
 		expect(translateTool(AGY, 'manage_subagents', {})).toBeUndefined();
 		expect(translateTool(undefined, 'Write', { file_path: 'a' })).toBeUndefined();

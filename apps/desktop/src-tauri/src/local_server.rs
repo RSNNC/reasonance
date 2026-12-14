@@ -69,7 +69,9 @@ pub fn preview_serve_stop(state: tauri::State<'_, LocalServerState>) -> Result<(
 /// allora). Il fuoco dentro una pagina non arriva alla finestra: senza questo Esc non tornerebbe ad adesso. Non è il ponte di
 /// «Indica una parte»: nel passato non si indica niente, non si presta la finestra ai comandi del browser, non si legge
 /// niente. Una pagina che gestisce Esc da sé (`defaultPrevented`) la si lascia fare.
-pub const PONTE_PASSATO: &str = "(function(){if(window.parent===window)return;addEventListener('keydown',function(e){if(e.key==='Escape'&&!e.defaultPrevented)window.parent.postMessage({type:'reasonance:passato-esc'},'*');});})();";
+/// Dice anche un link verso un sito su internet (`reasonance:passato-esterno`): si apre nel browser della persona, mai
+/// dentro la pagina di allora (RSNNC/reasonance#3).
+pub const PONTE_PASSATO: &str = "(function(){if(window.parent===window)return;addEventListener('keydown',function(e){if(e.key==='Escape'&&!e.defaultPrevented)window.parent.postMessage({type:'reasonance:passato-esc'},'*');});addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a||e.defaultPrevented)return;var u;try{u=new URL(a.href,location.href);}catch(x){return;}if(!/^https?:$/.test(u.protocol)||u.origin===location.origin||/^(localhost|127(\\.\\d+){3}|\\[::1\\])$/i.test(u.hostname))return;e.preventDefault();window.parent.postMessage({type:'reasonance:passato-esterno',url:u.href},'*');});})();";
 
 /// Serve com'era la pagina in un punto di ripristino (#387): i file vengono dall'archivio, in sola lettura, mai dalla
 /// cartella della persona. Un punto senza `index.html`, o con `package.json` (un sito da costruire), non si serve e lo
@@ -108,10 +110,12 @@ mod tests {
 
     /// Nella pagina di allora entra una riga sola, e dice solo «Esc»: niente rete, niente lettura della pagina, niente comandi.
     #[test]
-    fn il_ponte_della_pagina_di_allora_dice_solo_esc() {
+    fn il_ponte_della_pagina_di_allora_dice_solo_esc_e_i_siti_esterni() {
         assert!(PONTE_PASSATO.contains("reasonance:passato-esc"));
         assert!(PONTE_PASSATO.contains("'Escape'"));
         assert!(PONTE_PASSATO.contains("window.parent.postMessage"));
+        // un sito su internet cliccato nella pagina di allora va al browser della persona (RSNNC/reasonance#3)
+        assert!(PONTE_PASSATO.contains("reasonance:passato-esterno"));
         for vietato in ["fetch", "XMLHttpRequest", "WebSocket", "eval", "document.", "localStorage", "cookie"] {
             assert!(!PONTE_PASSATO.contains(vietato), "il ponte del passato non deve usare {vietato}");
         }

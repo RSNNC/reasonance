@@ -45,7 +45,9 @@ export const TOOL_ACTION_FIELDS = {
 export type ToolActionField =
 	'path' | 'command' | 'pattern' | 'url' | 'query' | 'description' | 'question' | 'option';
 
-/** The preview tools Reasonance offers to every model (its MCP server and the API channel). */
+/** The preview tools Reasonance offers to every model (its MCP server and the API channel), with
+ *  `open_in_system_browser`: a website on the internet opens in the person's own browser, never in the preview
+ *  (the owner, 14/12/2026, RSNNC/reasonance#3). */
 export const PREVIEW_TOOLS = [
 	'browser_snapshot',
 	'browser_click',
@@ -53,7 +55,8 @@ export const PREVIEW_TOOLS = [
 	'browser_read',
 	'browser_wait',
 	'browser_see',
-	'browser_upload'
+	'browser_upload',
+	'open_in_system_browser'
 ] as const;
 export type PreviewTool = (typeof PREVIEW_TOOLS)[number];
 
@@ -149,8 +152,12 @@ export function translateTool(
 			break;
 		}
 	}
-	if ((PREVIEW_TOOLS as readonly string[]).includes(tool))
-		return { kind: 'preview', tool: tool as PreviewTool };
+	if ((PREVIEW_TOOLS as readonly string[]).includes(tool)) {
+		const url = tool === 'open_in_system_browser' ? text(at(args, 'url')[0]) : undefined;
+		return url
+			? { kind: 'preview', tool: tool as PreviewTool, url }
+			: { kind: 'preview', tool: tool as PreviewTool };
+	}
 	const mapping = vocabulary?.names[tool];
 	if (!mapping) return undefined;
 	const action: { -readonly [K in keyof ToolAction]: ToolAction[K] } = { kind: mapping.action };

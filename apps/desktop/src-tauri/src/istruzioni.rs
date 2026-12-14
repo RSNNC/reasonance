@@ -57,15 +57,23 @@ interactive (error messages, banners, content) there is `browser_read`. After an
 
 If the preview is not open, the tools say so: that is a normal condition, not a failure.
 
+Reasonance puts the project's page in the Preview by itself: a static `index.html` in the folder is served as it is, \
+with no server to start for it.
+
 A browser you start on your own (Playwright, curl, a headless one) would not be this page: the user would see nothing \
-happen, and what you observed would not match their screen.";
+happen, and what you observed would not match their screen.
+
+The Preview shows only the user's project. A website on the internet opens in the user's own web browser, outside \
+Reasonance: `open_in_system_browser` opens it there. That window is the user's; to read a site's content, a web fetch \
+or search tool is the way, if you have one.";
 
 /// L'anteprima quando gli strumenti NON ci sono (una CLI che non li riceve ancora, #262): meglio dirlo che lasciare
 /// che il modello si apra un browser suo credendo di guardare la pagina della persona.
 const ANTEPRIMA_SENZA_STRUMENTI: &str = "Next to the chat, Reasonance has a Preview panel that can show the user's \
 application running. In this session there are no tools to look at that page or drive it: the user is the one who \
 sees it, so when a change needs checking there, the useful thing is to say what to look at. A browser you start on \
-your own would not be that page.";
+your own would not be that page. Reasonance shows a static `index.html` in the folder by itself, with no server to \
+start for it. A website on the internet opens in the user's own web browser: a link in your reply opens it there.";
 
 /// Le istruzioni di sistema per una CLI (dalla porta della sua ricetta) e per il canale API.
 pub(crate) fn per_il_modello(c: &Contesto<'_>) -> String {
@@ -294,11 +302,18 @@ mod tests {
 		let con = per_il_modello(&Contesto { cartella: Some("/home/a/sito"), anteprima: true });
 		assert!(con.contains("inside Reasonance"));
 		assert!(con.contains("`/home/a/sito`"));
-		for strumento in ["browser_snapshot", "browser_click", "browser_type", "browser_upload", "browser_read", "browser_wait", "browser_see"] {
+		for strumento in ["browser_snapshot", "browser_click", "browser_type", "browser_upload", "browser_read", "browser_wait", "browser_see", "open_in_system_browser"] {
 			assert!(con.contains(strumento), "manca {strumento}");
 			assert!(crate::pilot_bridge::is_pilot_tool(strumento), "{strumento} non è uno strumento vero");
 		}
 		assert!(con.contains("network_idle"));
+		// RSNNC/reasonance#3: i siti esterni nel browser della persona, e la pagina della cartella senza un server
+		for c in [con.as_str(), del_server_mcp().as_str()] {
+			assert!(c.contains("user's own web browser"), "manca dove si aprono i siti esterni");
+			assert!(c.contains("no server to start"), "manca che la cartella si serve da sola");
+		}
+		let senza = per_il_modello(&Contesto { cartella: None, anteprima: false });
+		assert!(senza.contains("user's own web browser") && senza.contains("no server to start"));
 	}
 
 	/// #356: la domanda a parole, in fondo alla risposta, e il turno finisce lì. Sta con e senza anteprima, con e senza

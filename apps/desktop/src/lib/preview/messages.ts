@@ -149,7 +149,13 @@ export interface EscEvt {
 	source: typeof PREVIEW_EVT;
 	type: 'preview:esc';
 }
-export type PreviewEvent = ReadyEvt | SelectedEvt | EscEvt;
+/** Un link verso un sito su internet, cliccato nella pagina: si apre nel browser della persona (RSNNC/reasonance#3). */
+export interface ExternalEvt {
+	source: typeof PREVIEW_EVT;
+	type: 'preview:external';
+	url: string;
+}
+export type PreviewEvent = ReadyEvt | SelectedEvt | EscEvt | ExternalEvt;
 
 /** Type-guard: messaggio proveniente dall'anteprima (filtra il rumore di altri postMessage). */
 export function isPreviewEvent(d: unknown): d is PreviewEvent {

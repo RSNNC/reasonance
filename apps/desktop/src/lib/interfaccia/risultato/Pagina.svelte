@@ -33,6 +33,7 @@
 	import * as comEra from '../../file/comEra.svelte';
 	import { fileCambiati } from '../../file/ripristino.svelte';
 	import { ora as oraDi } from '../../chat/ore';
+	import { openExternal } from '../../chat/markdown';
 	import { untrack } from 'svelte';
 	import { m } from '../../paraglide/messages.js';
 
@@ -213,6 +214,11 @@
 		if (origine && e.origin !== origine) return;
 		if (!isPreviewEvent(e.data)) return;
 		const d = e.data;
+		// un sito su internet: nel browser della persona, da qualunque cornice venga (RSNNC/reasonance#3)
+		if (d.type === 'preview:external') {
+			void openExternal(d.url);
+			return;
+		}
 		if (d.type === 'preview:ready') {
 			passaDavanti(i);
 			store.setReady();
@@ -332,9 +338,12 @@
 	 */
 	function dalPassato(e: MessageEvent): boolean {
 		if (!cornicePassata || e.source !== cornicePassata.contentWindow) return false;
-		const d = e.data as { type?: unknown } | null;
-		if (origineDelPassato && e.origin === origineDelPassato && d?.type === 'reasonance:passato-esc')
-			passato.torna();
+		const d = e.data as { type?: unknown; url?: unknown } | null;
+		if (!origineDelPassato || e.origin !== origineDelPassato) return true;
+		if (d?.type === 'reasonance:passato-esc') passato.torna();
+		// un sito su internet, dalla pagina di allora: nel browser della persona (RSNNC/reasonance#3)
+		else if (d?.type === 'reasonance:passato-esterno' && typeof d.url === 'string')
+			void openExternal(d.url);
 		return true;
 	}
 
