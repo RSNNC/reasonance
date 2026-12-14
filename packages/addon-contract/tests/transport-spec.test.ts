@@ -657,6 +657,24 @@ describe('0.4.0 — i modelli: l’elenco della CLI e come si cambia nella chat'
 			'modelList.reader'
 		);
 		rifiuta({ ...CODEX, modelList: { args: ['{model}'], reader: 'lines' } }, 'modelList.args[0]');
+		// «Automatico» (RSNNC/reasonance#2): la CLI decide, o il primo modello del suo elenco
+		for (const automatic of ['cli', 'first-listed'] as const)
+			expect(() =>
+				validateTransportRecipe(
+					{
+						...CODEX,
+						modelList: { args: ['debug', 'models'], reader: 'codex-models-json', automatic }
+					},
+					FIRST_PARTY
+				)
+			).not.toThrow();
+		rifiuta(
+			{
+				...CODEX,
+				modelList: { args: ['debug', 'models'], reader: 'codex-models-json', automatic: 'ultimo' }
+			},
+			'modelList.automatic'
+		);
 	});
 	it('un modello che si sceglie deve poter arrivare alla CLI', () => {
 		const senzaModello: TransportRecipe = {

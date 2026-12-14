@@ -7,6 +7,7 @@ import type {
 } from '@reasonance/transport-contract';
 import { Turno } from '../src/lib/chat/turno.svelte';
 import { ui } from '../src/lib/lavoro/stato.svelte';
+import { startupState } from '../src/lib/transport/startupState.svelte';
 import type { UiMessage } from '../src/lib/chat/types';
 
 // Il turno della conversazione, provato senza la schermata (porting, passo 0): la logica uscita da `Conversazione.svelte`
@@ -339,6 +340,40 @@ test('Automatico: il modello che risponde si sa appena la CLI lo dice, prima del
 	await turno.invia('E adesso?');
 	trasporto.manda(modello('claude-sonnet-5-5'));
 	expect(turno.modelloAutomatico).toBe('Sonnet 5.5');
+});
+
+// RSNNC/reasonance#2, il proprietario 14/12/2026: con Codex «Automatico» è il primo modello del suo elenco (la ricetta dice
+// `automatic: "first-listed"`), passato col flag, e la chat dice subito chi risponde: Codex non lo dice nei suoi eventi, e un
+// Codex vecchio o un `model =` nelle sue impostazioni faceva rispondere un modello vecchio.
+test('Codex, Automatico: passa il primo modello del suo elenco e la chat lo dice', async () => {
+	startupState.setModelli('codex', [
+		{ id: 'gpt-6.3-astra', nome: 'GPT-6.3 Astra', descrizione: null },
+		{ id: 'gpt-6.2-sol', nome: 'GPT-6.2 Sol', descrizione: null }
+	]);
+	const { turno, trasporto } = conLaScelta({ channel: 'cli', cli: 'codex', model: 'default' });
+	await turno.invia('Chi mi risponde?');
+	expect(trasporto.inviati.at(-1)!.model).toBe('gpt-6.3-astra');
+	expect(turno.modelloAutomatico).toBe('GPT-6.3 Astra');
+	trasporto.manda(testo('Ecco.'));
+	trasporto.manda(fine());
+	expect(turno.messages.at(-1)!.modello).toBe('gpt-6.3-astra');
+	// un modello scelto a mano passa com'è
+	const a_mano = conLaScelta({ channel: 'cli', cli: 'codex', model: 'gpt-6.2-sol' });
+	await a_mano.turno.invia('ciao');
+	expect(a_mano.trasporto.inviati.at(-1)!.model).toBe('gpt-6.2-sol');
+	// senza elenco (la CLI non l'ha ancora detto) decide Codex, come prima
+	startupState.setModelli('codex', []);
+	const senza = conLaScelta({ channel: 'cli', cli: 'codex', model: 'default' });
+	await senza.turno.invia('ciao');
+	expect(senza.trasporto.inviati.at(-1)!.model ?? 'default').toBe('default');
+	expect(senza.turno.modelloAutomatico).toBe('');
+});
+
+test('Claude, Automatico: nessun flag, decide la CLI come prima', async () => {
+	startupState.setModelli('claude', [{ id: 'opus', nome: 'Opus 5.5', descrizione: null }]);
+	const { turno, trasporto } = conLaScelta({ channel: 'subscription', model: 'default' });
+	await turno.invia('ciao');
+	expect(trasporto.inviati.at(-1)!.model ?? 'default').toBe('default');
 });
 
 test('un modello scelto a mano non si ripete: «ora risponde» è solo di Automatico', async () => {

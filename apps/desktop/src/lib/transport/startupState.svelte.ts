@@ -9,6 +9,7 @@
  * Dentro Tauri è StartupGate a riempire la mappa con le sonde vere.
  */
 import type { ApiProviderId } from '../preferences.svelte';
+import { RICETTE } from './recipes';
 import {
 	browserDevProbe,
 	chiaveModelli,
@@ -139,6 +140,24 @@ class StartupState {
 				.then((m) => this.setModelli(chiaveModelli(cli, account), m))
 				.catch(() => {})
 		);
+	}
+
+	/**
+	 * Il modello che «Automatico» passa a una CLI la cui ricetta dice `automatic: "first-listed"` (Codex, RSNNC/reasonance#2):
+	 * il primo dell'elenco che la CLI ha detto, per quell'account. `undefined` = nessun flag, decide la CLI (anche quando
+	 * il suo elenco non è ancora arrivato).
+	 */
+	modelloDiAutomatico(cli: CliId, account?: string | null): ModelloCli | undefined {
+		const r = RICETTE.find((x) => x.cliId === cli);
+		if (r?.modelList?.automatic !== 'first-listed') return undefined;
+		return this.modelli[chiaveModelli(cli, account)]?.[0];
+	}
+
+	/** Il nome che la CLI dà a un suo modello («GPT-6.3 Astra»), se è in uno degli elenchi; se no, `undefined`. */
+	nomeDalleCli(id: string): string | undefined {
+		for (const lista of Object.values(this.modelli))
+			for (const m of lista ?? []) if (m.id === id) return m.nome;
+		return undefined;
 	}
 
 	setModelli(cli: CliId | string, modelli: readonly ModelloCli[]): void {

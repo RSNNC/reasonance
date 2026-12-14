@@ -378,6 +378,12 @@ export interface ModelListProbe {
 	/** Static argv, no placeholders. */
 	readonly args: readonly string[];
 	readonly reader: ModelListReader;
+	/**
+	 * What «Automatico» means for this CLI. `cli` (the default): no model flag, the CLI decides by its own version and
+	 * settings. `first-listed`: the first model of the CLI's own list, passed with the model flag, so an old pinned
+	 * setting or an old default does not answer in its place (the owner, 14/12/2026, RSNNC/reasonance#2).
+	 */
+	readonly automatic?: 'cli' | 'first-listed';
 }
 
 export interface TransportRecipe {
@@ -1113,6 +1119,8 @@ export function validateTransportRecipe(
 			['claude-initialize', 'codex-models-json', 'lines'],
 			'modelList.reader'
 		);
+		if (spec.modelList.automatic !== undefined)
+			oneOf(spec.modelList.automatic, ['cli', 'first-listed'], 'modelList.automatic');
 		if (reader === 'claude-initialize' && dialect !== 'claude-stream-json') {
 			throw new TransportSpecError(
 				'the initialize request exists only in the claude stream-json protocol',

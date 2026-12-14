@@ -38,7 +38,8 @@
 	],
 	"modelList": {
 		"args": ["debug", "models"],
-		"reader": "codex-models-json"
+		"reader": "codex-models-json",
+		"automatic": "first-listed"
 	},
 	"modelSwitch": "per-turn",
 	"sessionIdOwner": "cli",

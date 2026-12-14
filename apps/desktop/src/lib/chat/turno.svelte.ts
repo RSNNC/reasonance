@@ -272,7 +272,7 @@ export class Turno {
 		this.chosenModelId = sceltaDiPrima ?? '';
 		// il modello che ha risposto per ultimo, nelle chat riprese (#202)
 		const ultimo = this.messages.findLast((m) => m.role === 'assistant' && m.modello)?.modello;
-		if (ultimo) this.modelloInUso = nomeDelModello(ultimo);
+		if (ultimo) this.modelloInUso = startupState.nomeDalleCli(ultimo) ?? nomeDelModello(ultimo);
 	}
 
 	// ---------- Chi lavora: il menu dai canali attivi; fisso dopo il primo messaggio ----------
@@ -1026,7 +1026,7 @@ export class Turno {
 			case 'model':
 				// arriva all'inizio del turno, prima della risposta: la si ricorda e la si mette sulla risposta
 				this.#modelloTurno = e.model;
-				this.modelloInUso = nomeDelModello(e.model);
+				this.modelloInUso = startupState.nomeDalleCli(e.model) ?? nomeDelModello(e.model);
 				if (this.#turnAssistantIdx >= 0) this.messages[this.#turnAssistantIdx]!.modello = e.model;
 				break;
 			case 'done': {
@@ -1532,8 +1532,20 @@ export class Turno {
 			// Ogni turno porta il suo modello (#350): se è cambiato, il trasporto lo passa alla stessa sessione. Una
 			// chat vecchissima senza modello salvato riprende sull'abbonamento, come ha sempre fatto (#195): la scelta
 			// di adesso potrebbe essere un'altra AI, che non conosce quella sessione.
-			const routing =
+			let routing: ReturnType<typeof instradamento> =
 				this.#lastSessionId && !p.modelSel && !this.chosenModelId ? {} : instradamento(sel);
+			// «Automatico» con una CLI che lo dice «il primo del suo elenco» (Codex, RSNNC/reasonance#2): il modello si passa
+			// e si sa già chi risponde, anche se la CLI non lo dice nei suoi eventi
+			if (routing.channel === 'cli' && routing.cli && (routing.model ?? 'default') === 'default') {
+				const scelto = startupState.modelloDiAutomatico(routing.cli as CliTutte, routing.profile);
+				if (scelto) {
+					routing = { ...routing, model: scelto.id };
+					this.#modelloTurno = scelto.id;
+					this.modelloInUso = scelto.nome;
+					if (this.#turnAssistantIdx >= 0)
+						this.messages[this.#turnAssistantIdx]!.modello = scelto.id;
+				}
+			}
 			const cwd = this.#currentProjectDir;
 			const history = flattenHistory(messages.slice(0, -1));
 			const conDocumenti = foldTextDocuments(
