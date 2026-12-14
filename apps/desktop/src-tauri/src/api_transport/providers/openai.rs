@@ -8,7 +8,7 @@
 //! niente `temperature`/`top_p` (errore sui modelli reasoning).
 //!
 //! `/v1/models` NON espone metadati di capacità → filtriamo la lista per famiglia
-//! (gpt-5*/o3*/o4*, tutte chat-capable con tetto output ≥64k) e usiamo un
+//! (gpt-5 e successive, o3*, o4*: tutte chat-capable con tetto output ≥64k) e usiamo un
 //! `max_output_tokens` prudente ma ampio (il tetto conta anche i token di reasoning).
 
 use serde_json::Value;
@@ -27,7 +27,7 @@ impl ProviderOps for OpenAiOps {
 	}
 
 	/// La lista OpenAI è piatta (id/owned_by, senza capacità): teniamo le famiglie
-	/// chat attuali (gpt-5*, o3*, o4*) ed escludiamo i modelli non-chat per suffisso.
+	/// chat attuali (gpt-5 e successive, o3*, o4*) ed escludiamo i modelli non-chat per suffisso.
 	fn parse_models(&self, body: &str) -> Vec<ProviderModel> {
 		let Ok(v) = serde_json::from_str::<Value>(body) else {
 			return Vec::new();
@@ -52,12 +52,14 @@ impl ProviderOps for OpenAiOps {
 		models
 	}
 
-	/// "Automatico" = il flagship gpt-5.x "liscio" più recente, altrimenti il primo.
+	/// "Automatico" = il modello di punta della versione più recente (`gpt-6.3-astra`, `gpt-5.5`),
+	/// altrimenti il primo dell'elenco.
 	fn default_model<'a>(&self, models: &'a [ProviderModel]) -> Option<&'a ProviderModel> {
 		models
 			.iter()
-			.filter(|m| is_plain_flagship(&m.id))
-			.max_by(|a, b| a.id.cmp(&b.id))
+			.filter_map(|m| versione_di_punta(&m.id).map(|v| (v, m)))
+			.max_by_key(|(v, _)| *v)
+			.map(|(_, m)| m)
 			.or_else(|| models.first())
 	}
 
@@ -230,8 +232,28 @@ impl ProviderOps for OpenAiOps {
 	}
 }
 
+/// La versione di un id `gpt-<maggiore>[.<minore>]…`: `gpt-6.3-astra` → (6, 3), `gpt-5` → (5, 0).
+fn versione_gpt(id: &str) -> Option<((u32, u32), &str)> {
+	let rest = id.strip_prefix("gpt-")?;
+	let fine = rest.find(|c: char| !c.is_ascii_digit() && c != '.').unwrap_or(rest.len());
+	let (numero, resto) = rest.split_at(fine);
+	let mut parti = numero.split('.');
+	let maggiore = parti.next()?.parse().ok()?;
+	let minore = match parti.next() {
+		None => 0,
+		Some(m) => m.parse().ok()?,
+	};
+	if parti.next().is_some() {
+		return None;
+	}
+	Some(((maggiore, minore), resto))
+}
+
 fn is_chat_model(id: &str) -> bool {
-	let family = id.starts_with("gpt-5") || id.starts_with("o3") || id.starts_with("o4");
+	// dalla 5 in poi: la serie 6 (`gpt-6.3-astra`, dicembre 2026) e quelle che verranno (RSNNC/reasonance#2)
+	let family = versione_gpt(id).is_some_and(|((maggiore, _), _)| maggiore >= 5)
+		|| id.starts_with("o3")
+		|| id.starts_with("o4");
 	const NON_CHAT: [&str; 9] = [
 		"embedding",
 		"moderation",
@@ -246,12 +268,12 @@ fn is_chat_model(id: &str) -> bool {
 	family && !NON_CHAT.iter().any(|s| id.contains(s))
 }
 
-/// `gpt-5`, `gpt-5.4`, `gpt-5.5`… senza suffissi (-pro/-mini/-nano/-codex).
-fn is_plain_flagship(id: &str) -> bool {
-	let Some(rest) = id.strip_prefix("gpt-5") else {
-		return false;
-	};
-	rest.is_empty() || (rest.starts_with('.') && rest[1..].chars().all(|c| c.is_ascii_digit()))
+/// La versione di un modello di punta: `gpt-5`, `gpt-5.5` senza suffissi (-pro/-mini/-nano/-codex), e dalla serie
+/// 6 il livello `-astra`, che OpenAI chiama «flagship» (Sol, Terra e Luna sono i livelli più economici; docs dei
+/// modelli, letti il 14/12/2026). `None` per tutti gli altri.
+fn versione_di_punta(id: &str) -> Option<(u32, u32)> {
+	let (versione, resto) = versione_gpt(id)?;
+	matches!(resto, "" | "-astra").then_some(versione)
 }
 
 /// Ricostruisce il turno assistant per la cronologia catturando l'ARRAY di output
@@ -333,6 +355,25 @@ mod tests {
 		]}"#;
 		let models = OpenAiOps.parse_models(body);
 		assert_eq!(OpenAiOps.default_model(&models).unwrap().id, "gpt-5.5");
+	}
+
+	#[test]
+	fn la_serie_6_c_e_e_automatico_sceglie_l_astra_piu_recente() {
+		// gli id della serie 6 come li dà OpenAI (dicembre 2026, RSNNC/reasonance#2): prima sparivano tutti dal menu
+		let body = r#"{"data":[
+			{"id":"gpt-5.5"},{"id":"gpt-6-astra"},{"id":"gpt-6.2-astra"},{"id":"gpt-6.3-astra"},{"id":"gpt-6.2-sol"},
+			{"id":"gpt-6.1-terra"},{"id":"gpt-6-luna"},{"id":"gpt-6.10-sol"},{"id":"gpt-4.1"},{"id":"gpt-image-2"}
+		]}"#;
+		let models = OpenAiOps.parse_models(body);
+		let ids: Vec<&str> = models.iter().map(|m| m.id.as_str()).collect();
+		for id in ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-astra", "gpt-5.5"] {
+			assert!(ids.contains(&id), "{id} manca nel menu");
+		}
+		assert!(!ids.contains(&"gpt-4.1") && !ids.contains(&"gpt-image-2"));
+		// la versione si confronta come numero (6.10 > 6.3), ma Sol non è il modello di punta
+		assert_eq!(OpenAiOps.default_model(&models).unwrap().id, "gpt-6.3-astra");
+		assert_eq!(versione_gpt("gpt-6.10-sol"), Some(((6, 10), "-sol")));
+		assert_eq!(versione_gpt("gpt-image-2"), None);
 	}
 
 	#[test]
