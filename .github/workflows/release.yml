@@ -6,9 +6,10 @@ name: Release
 # tenere fuori le intermedie (prima, dal 2026-10-30, uscivano solo le maggiori). Si pubblicano solo
 # versioni pulite `X.Y.Z`: niente tag di prova (`v2.1.0-prova.1`), che il filtro e `create-release` scartano. Linux = binario nudo + manifest custom `latest.json` (piatto, retrocompatibile con
 # le v0.0.x già installate). Windows (NSIS) = bundle + updater Tauri → `latest-tauri.json`.
-# ⏸️ macOS SOSPESO dal 2026-10-29 (decisione dell'utente: le prime prove sono su Linux e Windows;
-# i minuti macOS costano 10 volte quelli Linux). Il job resta qui spento: per riattivarlo, togli
-# `if: false` dal job `macos` e rimetti `macos` e `darwin-aarch64` nel job `manifest` (#331).
+# 🍎 macOS (Apple Silicon) RIACCESO il 2026-12-15 (il proprietario): con la repo pubblica i minuti macOS non costano più.
+# Esce SOLO il .dmg, senza certificato Apple (si installa togliendo la quarantena dal Terminale; l'account Apple si
+# vedrà dopo) e senza aggiornamento automatico: `manifest` non aspetta `macos`, così un Mac che fallisce non ferma
+# Linux, Windows né il loro aggiornamento. Quando il Mac è provato: `macos` e `darwin-aarch64` nel job `manifest` (#331).
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -195,9 +196,8 @@ jobs:
       pubblica: true
     secrets: inherit
 
-  # 4) macOS Apple Silicon: .app.tar.gz (updater) + .dmg (primo install). ⏸️ SOSPESO (vedi in cima).
+  # 4) macOS Apple Silicon: .dmg (+ .app.tar.gz firmato per l'aggiornamento, non ancora nel manifest). Vedi in cima.
   macos:
-    if: false
     needs: create-release
     runs-on: macos-14
     defaults:
@@ -256,8 +256,8 @@ jobs:
           { echo "sig<<EOF"; echo "$SIGV"; echo "EOF"; } >> "$GITHUB_OUTPUT"
           echo "url=https://github.com/$BUILD_REPO/releases/download/v$V/$name" >> "$GITHUB_OUTPUT"
 
-  # 5) Manifest Tauri → latest-tauri.json. Solo Windows finché macOS è sospeso: con `macos` fra i
-  #    `needs`, un job saltato farebbe saltare anche questo, e il manifest non uscirebbe mai (#331).
+  # 5) Manifest Tauri → latest-tauri.json. Solo Windows finché il Mac non è provato: con `macos` fra i
+  #    `needs`, un Mac che fallisce farebbe saltare anche questo, e Windows resterebbe senza aggiornamento (#331).
   manifest:
     needs: [create-release, windows]
     runs-on: ubuntu-latest
