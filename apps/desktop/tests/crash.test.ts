@@ -69,7 +69,7 @@ test('«Segnala»: issues/new con titolo e corpo già scritti, le righe di prima
 	expect(`${u.origin}${u.pathname}`).toBe('https://github.com/RSNNC/reasonance/issues/new');
 	expect(u.searchParams.get('labels')).toBe('crash');
 	expect(u.searchParams.get('title')).toBe(
-		'Errore di Reasonance 2.1.0: there is no reactor running, must be called from the context of a Tokio 1.x…'
+		'Crash di Reasonance 2.1.0: there is no reactor running, must be called from the context of a Tokio 1.x…'
 	);
 	const corpo = u.searchParams.get('body')!;
 	expect(corpo).toContain('there is no reactor running');

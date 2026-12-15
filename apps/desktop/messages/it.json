@@ -1378,7 +1378,7 @@
 	"conversazione_turno_fermo_molti_punto": "Prima del fermo erano già cambiati {elenco}: con il punto sulla linea torni a com'era.",
 	"crash_registro_chiusa": "Reasonance si è chiusa per un errore.",
 	"crash_registro_errore": "Reasonance ha avuto un errore interno ed è rimasta aperta.",
-	"crash_segnala_titolo": "Errore di Reasonance {versione}: {messaggio}",
+	"crash_segnala_titolo": "Crash di Reasonance {versione}: {messaggio}",
 	"crash_segnala_corpo": "## Che cosa si stava facendo\n\n<!-- Qui si può scrivere che cosa si stava facendo quando è comparso l’errore. Prima di inviare, controllare il testo: la segnalazione può essere letta da altri. Il registro qui sotto può contenere titoli di chat, percorsi di cartelle e nomi di file. Reasonance ha già tolto chiavi e token. -->\n\n## L’errore\n\n```\n{dettaglio}\n```\n\n## Il registro prima dell’errore\n\n```\n{registro}\n```\n",
 	"crash_avviso_chiusa_titolo": "L'ultima volta Reasonance si è chiusa per un errore",
 	"crash_avviso_errore_titolo": "L'ultima volta Reasonance ha avuto un errore interno",
