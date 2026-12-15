@@ -73,6 +73,7 @@
 		"allow-registro-salva",
 		"allow-registro-carica",
 		"allow-registro-aggiungi",
+		"allow-crash-precedente",
 		"allow-read-project-files",
 		"allow-project-create",
 		"allow-project-rename",

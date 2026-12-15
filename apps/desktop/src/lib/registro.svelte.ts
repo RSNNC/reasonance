@@ -98,6 +98,8 @@ export interface OpzioniRiga {
 	livello?: LivelloRegistro;
 	/** I valori esatti da togliere (la chiave, il codice): escono anche se non hanno una forma nota. */
 	segreti?: readonly (string | null | undefined)[];
+	/** L'ora della riga, se non è adesso (il crash dell'ultima volta, #414). */
+	quando?: number;
 }
 
 /** Scrive una riga, senza chiavi né token. Ritorna il suo `id` (per «Vedi i dettagli»). */
@@ -105,12 +107,12 @@ export function registra(
 	area: string,
 	testo: string,
 	dettaglio?: string | null,
-	{ livello = 'info', segreti = [] }: OpzioniRiga = {}
+	{ livello = 'info', segreti = [], quando = Date.now() }: OpzioniRiga = {}
 ): number {
 	const pulito = dettaglio?.trim() ? togliSegreti(dettaglio.trim(), segreti) : undefined;
 	const voce: VoceRegistro = {
 		id: prossimo++,
-		quando: Date.now(),
+		quando,
 		area,
 		livello,
 		testo: togliSegreti(testo, segreti),

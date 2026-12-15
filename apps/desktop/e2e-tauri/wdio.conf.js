@@ -40,6 +40,14 @@ const REGISTRO_NOSTRO = !process.env.REASONANCE_REGISTRO_DIR;
 if (REGISTRO_NOSTRO) {
 	process.env.REASONANCE_REGISTRO_DIR = mkdtempSync(join(tmpdir(), 'reasonance-e2e-registro-'));
 }
+/**
+ * I crash (#414): il file che il gancio dei panici lascia e che la riapertura legge (e segna come letto). Una cartella
+ * sua per ogni giro: mai leggere, né segnare come letto, il crash vero di chi lancia le prove.
+ */
+const CRASH_NOSTRI = !process.env.REASONANCE_CRASH_DIR;
+if (CRASH_NOSTRI) {
+	process.env.REASONANCE_CRASH_DIR = mkdtempSync(join(tmpdir(), 'reasonance-e2e-crash-'));
+}
 
 /**
  * Gli account aggiunti dell'app sotto test (#373, `profili.rs`): una cartella sua per ogni giro, mai quella vera di chi
@@ -206,6 +214,9 @@ export const config = {
 		}
 		if (PROFILI_NOSTRI) {
 			rmSync(process.env.REASONANCE_PROFILI_DIR, { recursive: true, force: true });
+		}
+		if (CRASH_NOSTRI) {
+			rmSync(process.env.REASONANCE_CRASH_DIR, { recursive: true, force: true });
 		}
 	}
 };

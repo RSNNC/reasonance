@@ -73,6 +73,8 @@ fn main() {
             "registro_salva",
             "registro_carica",
             "registro_aggiungi",
+            // il crash dell'ultima volta (#414)
+            "crash_precedente",
             "read_project_files",
             "project_create",
             "project_rename",

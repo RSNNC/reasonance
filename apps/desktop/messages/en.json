@@ -1375,5 +1375,14 @@
 	"conversazione_turno_fermo_uno": "Already changed when work stopped: {elenco}.",
 	"conversazione_turno_fermo_uno_punto": "Already changed when work stopped: {elenco}. Use the restore point on the timeline to undo the change.",
 	"conversazione_turno_fermo_molti": "Already changed when work stopped: {elenco}.",
-	"conversazione_turno_fermo_molti_punto": "Already changed when work stopped: {elenco}. Use the restore point on the timeline to undo the changes."
+	"conversazione_turno_fermo_molti_punto": "Already changed when work stopped: {elenco}. Use the restore point on the timeline to undo the changes.",
+	"crash_registro_chiusa": "Reasonance closed because of an error.",
+	"crash_registro_errore": "Reasonance had an internal error and stayed open.",
+	"crash_segnala_titolo": "Reasonance {versione} error: {messaggio}",
+	"crash_segnala_corpo": "## What I was doing\n\n<!-- You can describe what you were doing when the error appeared. Before submitting, check the text: other people may read this report. The log below may contain chat titles, folder paths and file names. Reasonance has already removed keys and tokens. -->\n\n## The error\n\n```\n{dettaglio}\n```\n\n## The log before the error\n\n```\n{registro}\n```\n",
+	"crash_avviso_chiusa_titolo": "Reasonance closed because of an error last time",
+	"crash_avviso_errore_titolo": "Reasonance had an internal error last time",
+	"crash_avviso_frase": "“Report” opens a pre-filled GitHub issue in your browser to review, edit if needed, and submit from your account.",
+	"crash_segnala": "Report",
+	"crash_vedi_i_dettagli": "See details"
 }

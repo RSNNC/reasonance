@@ -33,6 +33,8 @@
 	import { passato } from '../lavoro/passato.svelte';
 	import { ora as oraDi } from '../chat/ore';
 	import { collegaRegistroAlDisco, registra } from '../registro.svelte';
+	import { avvisaCrash, leggiCrashPrecedente } from '../crash.svelte';
+	import { openExternal } from '../chat/markdown';
 	import { Finestra } from '../lavoro/finestra.svelte';
 	import { ascoltaIClic } from '../notifiche';
 	import { ascoltaLeCartelleDaFuori } from '../lavoro/daFuori';
@@ -49,7 +51,14 @@
 	// il registro (D23): la prima riga dice che Reasonance è partita, con la versione e il sistema; in Tauri resta sul
 	// disco 7 giorni e porta qui le righe dei giorni prima (D25)
 	onMount(() => {
-		if (inTauri()) void collegaRegistroAlDisco();
+		// il crash dell'ultima volta (#414) va nel registro dopo le righe dei giorni prima
+		if (inTauri())
+			void collegaRegistroAlDisco()
+				.then(() => leggiCrashPrecedente())
+				.then(
+					(c) =>
+						c && avvisaCrash(c, { apri: openExternal, apriRegistro: (id) => ui.apriRegistro(id) })
+				);
 		const parti = (v: string | null | undefined) =>
 			registra(
 				'Reasonance',

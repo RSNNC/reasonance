@@ -3,6 +3,7 @@ mod agent_tools;
 mod anteprime;
 mod api_transport;
 mod archivio;
+mod crash;
 mod claude;
 mod da_fuori;
 mod dev_server;
@@ -141,6 +142,11 @@ pub fn run() {
 		// #235: la diagnosi della RAM. NON è nel binario che si installa — vive solo dietro la feature
 		// `diagnostica`, che compila `dist/reasonance-diag`. In produzione questi due hook sono vuoti.
 		.setup(|app| {
+			// I crash (#414): da qui un panico lascia `ultimo-crash.json` prima di chiudere l'app (il registro e
+			// «Segnala» alla riapertura). Il prima possibile, ma dopo l'istanza unica: una seconda chiamata esce prima.
+			if let Some(cartella) = crash::cartella(app.handle()) {
+				crash::installa(cartella);
+			}
 			// Il ponte dei browser tool (#249) emette l'evento verso l'iframe da questo handle.
 			pilot_bridge::init(app.handle().clone());
 			// Il clic su una notifica del sistema (#355): va ascoltato prima che parta la prima.
@@ -278,6 +284,7 @@ pub fn run() {
 			registro::registro_salva,
 			registro::registro_carica,
 			registro::registro_aggiungi,
+			crash::crash_precedente,
 			tts::tts_speak,
 			tts::tts_stop
 		])
