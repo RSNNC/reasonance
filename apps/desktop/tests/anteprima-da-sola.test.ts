@@ -79,6 +79,10 @@ import { cadenzaServer } from '../src/lib/lavoro/finestra.svelte';
 import { preferences } from '../src/lib/preferences.svelte';
 import { startupState } from '../src/lib/transport/startupState.svelte';
 
+// Sotto il collaudo intero la pagina ci mette più dei 5 s di prima ad agganciarsi (15/12/2026): attese da 15 s,
+// e la prova intera ne ha abbastanza per due.
+vi.setConfig({ testTimeout: 40_000 });
+
 const testo = (text: string): AgentEvent =>
 	({
 		type: 'text',
@@ -127,7 +131,7 @@ test('il server dell’agente è già morto: si serve la cartella del progetto e
 	await chiedi(screen);
 
 	await expect
-		.element(screen.getByRole('tab', { name: 'La pagina' }), { timeout: 5000 })
+		.element(screen.getByRole('tab', { name: 'La pagina' }), { timeout: 15_000 })
 		.toHaveAttribute('aria-selected', 'true');
 	const serve = rust.chiamate.filter((c) => c.cmd === 'preview_serve').map((c) => c.args);
 	expect(serve[0]).toMatchObject({ upstream: 'http://127.0.0.1:8000' });
@@ -144,7 +148,7 @@ test('il server dell’agente è vivo: gli si fa da proxy (un progetto vite lo s
 	await chiedi(screen);
 
 	await expect
-		.element(screen.getByTitle("La pagina, com'è adesso"), { timeout: 5000 })
+		.element(screen.getByTitle("La pagina, com'è adesso"), { timeout: 15_000 })
 		.toHaveAttribute('src', 'http://127.0.0.1:7001/');
 	const serve = rust.chiamate.filter((c) => c.cmd === 'preview_serve');
 	expect(serve.length, 'niente cartella servita se il proxy va').toBe(1);
@@ -165,7 +169,7 @@ test('#286 il server riparte e l’agente lo riannuncia al turno dopo: l’antep
 	await chiedi(screen);
 	const cornice = () => screen.getByTitle("La pagina, com'è adesso");
 	await expect
-		.element(cornice(), { timeout: 5000 })
+		.element(cornice(), { timeout: 15_000 })
 		.toHaveAttribute('src', 'http://127.0.0.1:7001/');
 
 	// fine turno: il server è morto. Il turno dopo l'agente lo riavvia e lo riannuncia; il nostro proxy è un altro
@@ -176,7 +180,7 @@ test('#286 il server riparte e l’agente lo riannuncia al turno dopo: l’antep
 	];
 	await domanda(screen, 'riavvialo');
 	await expect
-		.element(cornice(), { timeout: 5000 })
+		.element(cornice(), { timeout: 15_000 })
 		.toHaveAttribute('src', 'http://127.0.0.1:7003/');
 	const serve = rust.chiamate.filter((c) => c.cmd === 'preview_serve' && c.args?.upstream);
 	expect(serve.length, 'il riannuncio è stato ascoltato').toBe(2);
@@ -188,14 +192,14 @@ test('#286 il riannuncio con lo stesso proxy ricarica la pagina: la cornice nuov
 	const screen = await render(App);
 	await chiedi(screen);
 	await expect
-		.element(screen.getByTitle("La pagina, com'è adesso"), { timeout: 5000 })
+		.element(screen.getByTitle("La pagina, com'è adesso"), { timeout: 15_000 })
 		.toHaveAttribute('src', 'http://127.0.0.1:7001/');
 	expect(screen.getByTitle('La pagina nuova, mentre si carica').query()).toBeNull();
 	agente.eventi = [testo('Riavviato: http://localhost:5173'), fine];
 	await domanda(screen, 'riavvialo');
 	// lo stesso indirizzo, ma la pagina si ricarica: la cornice dietro prende lo stesso indirizzo
 	await expect
-		.element(screen.getByTitle('La pagina nuova, mentre si carica'), { timeout: 5000 })
+		.element(screen.getByTitle('La pagina nuova, mentre si carica'), { timeout: 15_000 })
 		.toHaveAttribute('src', 'http://127.0.0.1:7001/');
 });
 
@@ -210,13 +214,13 @@ test('#286 il server del progetto riparte (un altro processo): l’anteprima agg
 	rust.devServer = { pid: 111, port: 5173, url: 'http://127.0.0.1:5173/' };
 	const cornice = () => screen.getByTitle("La pagina, com'è adesso");
 	await expect
-		.element(cornice(), { timeout: 5000 })
+		.element(cornice(), { timeout: 15_000 })
 		.toHaveAttribute('src', 'http://127.0.0.1:7001/');
 	// muore e riparte: un altro processo, e il nostro proxy è un altro
 	rust.upstreamUrl = 'http://127.0.0.1:7004/';
 	rust.devServer = { pid: 222, port: 5173, url: 'http://127.0.0.1:5173/' };
 	await expect
-		.element(cornice(), { timeout: 5000 })
+		.element(cornice(), { timeout: 15_000 })
 		.toHaveAttribute('src', 'http://127.0.0.1:7004/');
 });
 
@@ -230,7 +234,7 @@ test('#286 il server del progetto sparisce: la pagina resta com’è, e non si r
 	rust.devServer = { pid: 111, port: 5173, url: 'http://127.0.0.1:5173/' };
 	const cornice = () => screen.getByTitle("La pagina, com'è adesso");
 	await expect
-		.element(cornice(), { timeout: 5000 })
+		.element(cornice(), { timeout: 15_000 })
 		.toHaveAttribute('src', 'http://127.0.0.1:7001/');
 	const prima = rust.chiamate.filter((c) => c.cmd === 'preview_serve').length;
 	rust.devServer = null;
