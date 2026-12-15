@@ -220,9 +220,10 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: APRI_NEL_BROWSER,
-            description: "Open a website on the internet in the user's own web browser, outside Reasonance. This is \
-                how external sites are opened; the live preview shows only the user's project. You cannot see or \
-                drive that browser afterwards.",
+            description: "Open a website on the internet in the user's own web browser, outside Reasonance, when \
+                the user wants to see it there. The live preview shows only the user's project. Reading, searching or \
+                filling in external sites is work for your own web or browser tools; you cannot see or drive the \
+                user's browser afterwards.",
             input_schema: json!({
                 "type": "object",
                 "properties": {

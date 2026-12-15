@@ -454,6 +454,29 @@ fn set_model_in(sessions: &SessionMap, session_id: &str, model: &str) -> Result<
 	Ok(true)
 }
 
+/// Quanto il processo di prima della stessa sessione ha per uscire da sé, nelle CLI a un turno per processo.
+const ATTESA_DEL_PROCESSO_DI_PRIMA: std::time::Duration = std::time::Duration::from_secs(10);
+/// Quanto si aspetta, dopo averlo abbattuto, che il processo di prima sia uscito davvero.
+const ATTESA_DOPO_L_ARRESTO: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Il turno nuovo riprende una sessione il cui processo c'è ancora: prima che parta il nuovo, il vecchio se ne va.
+///
+/// Nelle CLI a un turno per processo (Codex, Antigravity, opencode) il turno di prima è già finito: il processo sta
+/// solo chiudendo (Codex, dopo `turn.completed`, chiude anche gli aiutanti che ha avviato) e gli si lasciano
+/// `ATTESA_DEL_PROCESSO_DI_PRIMA` per uscire da sé. Poi, o subito per Claude (un processo vivo che si sostituisce), lo si
+/// abbatte e si aspetta che sia uscito. Prima il nuovo partiva e il vecchio si abbatteva dopo: Codex rifiutava la
+/// sessione («thread … already has an active writer») e il turno moriva in un secondo (#3, 15/12/2026).
+async fn lascia_andare_il_processo_di_prima(sessions: &SessionMap, session_id: &str, turn_style: TurnStyle) {
+	let vecchio = sessions.lock().unwrap().remove(session_id);
+	let Some(mut vecchio) = vecchio else { return };
+	if turn_style != TurnStyle::ClaudeStreamJson
+		&& tokio::time::timeout(ATTESA_DEL_PROCESSO_DI_PRIMA, vecchio.child.wait()).await.is_ok()
+	{
+		return;
+	}
+	crate::processi::abbatti_albero_e_attendi(vecchio.child, ATTESA_DOPO_L_ARRESTO).await;
+}
+
 #[tauri::command]
 pub async fn agent_start(
 	webview: tauri::Webview,
@@ -623,6 +646,8 @@ pub async fn agent_start(
 	// nudo non verrebbe trovato (niente PATHEXT). Su Unix = risoluzione via PATH. La CLI parte
 	// così DENTRO la cwd del progetto (sandbox), trovata allo stesso modo della detection.
 	let program = crate::claude::resolve_program(&ricetta.binary).await;
+	let turn_style = TurnStyle::from(ricetta.turn_delivery);
+	lascia_andare_il_processo_di_prima(&state.0, &session_id, turn_style).await;
 	start_agent_process(
 		&program,
 		&args,
@@ -632,7 +657,7 @@ pub async fn agent_start(
 		images,
 		documents,
 		cwd.as_deref(),
-		TurnStyle::from(ricetta.turn_delivery),
+		turn_style,
 		state.0.clone(),
 		{
 			let plugin = Mutex::new(plugin);
@@ -1394,6 +1419,43 @@ mod tests {
 		std::fs::read_to_string(format!("/proc/{pid}/stat"))
 			.map(|s| !s.rsplit(") ").next().unwrap_or("").starts_with('Z'))
 			.unwrap_or(false)
+	}
+
+	/// #3 (15/12/2026): Codex, dopo `turn.completed`, resta vivo qualche istante a chiudere i suoi aiutanti. Il turno
+	/// dopo sulla stessa sessione aspetta che esca da sé, senza abbatterlo, prima di partire: Codex non riprende una
+	/// sessione che ha ancora uno scrittore.
+	#[cfg(unix)]
+	#[tokio::test]
+	async fn il_turno_dopo_lascia_finire_il_processo_di_prima() {
+		let segno = std::env::temp_dir().join(format!("reasonance-processo-di-prima-{}", std::process::id()));
+		let _ = std::fs::remove_file(&segno);
+		let sessions: SessionMap = SessionMap::default();
+		let (on_line, mut rx) = collector();
+		let args = vec!["-c".to_string(), format!("cat >/dev/null; echo fatto; sleep 1; touch '{}'", segno.display())];
+		start_agent_process("sh", &args, &[], "s1", "vai".into(), vec![], vec![], None, TurnStyle::PlainTextOnce, sessions.clone(), on_line)
+			.expect("spawn ok");
+		next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { line } if line == "fatto")).await;
+		lascia_andare_il_processo_di_prima(&sessions, "s1", TurnStyle::PlainTextOnce).await;
+		assert!(segno.exists(), "il processo di prima ha finito da sé, non è stato abbattuto");
+		let _ = std::fs::remove_file(&segno);
+		assert!(!sessions.lock().unwrap().contains_key("s1"), "la sessione è libera per il processo nuovo");
+	}
+
+	/// Claude tiene vivo il processo fra un turno e l'altro: chi lo sostituisce (cambio di modello per riavvio, ripresa)
+	/// lo abbatte, e aspetta che sia uscito prima di partire.
+	#[cfg(unix)]
+	#[tokio::test]
+	async fn il_processo_vivo_di_prima_esce_prima_che_parta_il_nuovo() {
+		let sessions: SessionMap = SessionMap::default();
+		let (on_line, _rx) = collector();
+		let args = vec!["-c".to_string(), "exec cat".to_string()];
+		start_agent_process("sh", &args, &[], "s1", "vai".into(), vec![], vec![], None, TurnStyle::ClaudeStreamJson, sessions.clone(), on_line)
+			.expect("spawn ok");
+		let pid = sessions.lock().unwrap().get("s1").and_then(|p| p.child.id()).expect("pid") as i32;
+		let inizio = std::time::Instant::now();
+		lascia_andare_il_processo_di_prima(&sessions, "s1", TurnStyle::ClaudeStreamJson).await;
+		assert!(!vivo(pid), "il processo di prima non c'è più");
+		assert!(inizio.elapsed() < ATTESA_DEL_PROCESSO_DI_PRIMA, "con Claude non si aspetta che esca da sé");
 	}
 
 	/// #308 P-01: lo `stop` abbatte anche ciò che la CLI ha lanciato. Prima uccideva solo il figlio

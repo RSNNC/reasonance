@@ -100,3 +100,42 @@ test('processo morto PRIMA del thread.started → send() si sblocca e l’errore
 	expect(err?.type === 'error' && err.message).toContain('stdin');
 	expect(events.at(-1)?.type === 'done' && events.at(-1)).toMatchObject({ status: 'error' });
 });
+
+test('#3: il processo di prima esce quando il turno dopo è già partito, e il turno dopo non muore con lui', async () => {
+	const linee: Array<(l: AgentLine) => void> = [];
+	const bridge: TauriBridge = {
+		async start(_args, cb) {
+			linee.push(cb);
+		},
+		async send() {},
+		async setModel() {
+			return false;
+		},
+		async interrupt() {},
+		async stop() {}
+	};
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
+	const events: AgentEvent[] = [];
+	adapter.onEvent((e) => events.push(e));
+
+	// Il terzo turno di una chat: riprende la sessione col thread id, come chiave del processo.
+	const sid = '019f5277-a599-7512-9bb4-808609af998a';
+	void adapter.send({ prompt: 'cambia lo sfondo', sessionId: sid });
+	linee[0]!({ kind: 'stdout', line: THREAD });
+	linee[0]!({ kind: 'stdout', line: MSG });
+	linee[0]!({ kind: 'stdout', line: TURN_DONE });
+	// Codex chiude ancora i suoi aiutanti: il processo non è uscito, e la persona manda già il turno dopo.
+	void adapter.send({ prompt: 'aggiungi la data', sessionId: sid });
+	events.length = 0;
+	// Ora esce il processo di prima (il lato Rust lo abbatte se non esce da sé): non è del turno nuovo.
+	linee[0]!({ kind: 'exit', code: null });
+	expect(events.filter((e) => e.type === 'error' || e.type === 'done')).toEqual([]);
+
+	// Il turno nuovo va avanti con il suo processo e finisce bene.
+	linee[1]!({ kind: 'stdout', line: THREAD });
+	linee[1]!({ kind: 'stdout', line: MSG });
+	linee[1]!({ kind: 'stdout', line: TURN_DONE });
+	linee[1]!({ kind: 'exit', code: 0 });
+	expect(events.some((e) => e.type === 'error')).toBe(false);
+	expect(events.filter((e) => e.type === 'done').map((e) => e.status)).toEqual(['ok']);
+});

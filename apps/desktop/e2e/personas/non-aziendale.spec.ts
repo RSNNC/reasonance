@@ -399,6 +399,40 @@ test('i documenti che l’AI prepara si guardano senza uscire: Word, foglio e PD
 	).toEqual([]);
 });
 
+// #3 (14/12/2026, «i siti esterni si aprono con il browser di sistema»): la persona chiede di aprire un sito su internet.
+// L'AI lo apre nel browser della persona, e la chat dice quale sito ha aperto; l'anteprima resta per il suo progetto.
+test('un sito su internet: l’AI lo apre nel browser della persona e la chat dice quale', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	// righe lente: il passo del lavoro si legge mentre l'AI lavora
+	await computer(page, { cli: { claude: { installata: true, collegata: true } }, ritmo: 1500 });
+	await page.goto('/');
+	await campo(page).fill('Aprimi il sito dei prezzi, https://example.com/prezzi');
+	await premi(page.getByRole('button', { name: 'Invia', exact: true }), 'clic');
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	if (await cartella.isVisible().catch(() => false))
+		await premi(cartella.getByRole('button', { name: 'Crea e comincia' }), 'clic');
+	const turni = page.locator('#turni');
+	// mentre lavora: il passo dice che apre un sito nel browser della persona, e quale
+	const passo = turni.locator('.passo').filter({ hasText: 'Apro un sito nel tuo browser' });
+	await expect(passo).toBeVisible({ timeout: 15_000 });
+	await expect(passo).toContainText('example.com/prezzi');
+	await foto(page, PERSONA, '16-sito-mentre-lavora');
+	await expect(turni.getByText('Ho aperto la pagina dei prezzi nel tuo browser.')).toBeVisible({
+		timeout: 15_000
+	});
+	// nella storia della chat resta l'azione, con l'indirizzo
+	const palco = page.locator('#palco');
+	await palco.getByRole('tab', { name: 'La storia' }).click();
+	await expect(
+		palco.getByText('https://example.com/prezzi', { exact: false }).first()
+	).toBeVisible();
+	await foto(page, PERSONA, '17-sito-nella-storia');
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
 // #373 (D27): la persona che ha due account Claude (quello di casa e quello del lavoro) ne aggiunge uno dalle Impostazioni, senza
 // un terminale: «Aggiungi un account», la pagina d'accesso, il codice; poi sceglie con quale lavora la chat nuova e la frase della
 // testata lo dice. La richiesta parte con l'account scelto.

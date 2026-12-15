@@ -494,6 +494,8 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 			// #376: la scena della prova vera di Antigravity (05/11/2026), un documento, due immagini, un markdown
 			const IMMAGINE = 'immagine:'; // poi i byte di un PNG vero 320×200 (`e2e/fixtures/paesaggio.png`), in base64
 			const chiedeRelazione = (prompt: unknown) => /relazione/i.test(String(prompt ?? ''));
+			// #3: un sito su internet si apre nel browser della persona, con lo strumento di Reasonance
+			const chiedeSito = (prompt: unknown) => /apri(mi)? il sito/i.test(String(prompt ?? ''));
 			// i file che il progetto della persona ha già: la risposta li nomina, non li cambia. Nascono con la cartella, prima
 			// del turno: scritti durante il turno, il punto di ripristino li contava fra i cambiati (#381)
 			const giaNelProgetto = (cwd: string) => {
@@ -646,6 +648,35 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							}
 						]),
 						chiusura(1850)
+					];
+				}
+				if (chiedeSito(prompt)) {
+					return [
+						j({ type: 'system', subtype: 'init', session_id: sid, model: modello }),
+						m('s1', [
+							{
+								type: 'tool_use',
+								id: 'tu-sito',
+								name: 'mcp__reasonance-browser__open_in_system_browser',
+								input: { url: 'https://example.com/prezzi' }
+							}
+						]),
+						j({
+							type: 'user',
+							message: {
+								role: 'user',
+								content: [
+									{
+										type: 'tool_result',
+										tool_use_id: 'tu-sito',
+										content: "Opened https://example.com/prezzi in the user's web browser."
+									}
+								]
+							},
+							session_id: sid
+						}),
+						m('s2', [{ type: 'text', text: 'Ho aperto la pagina dei prezzi nel tuo browser.' }]),
+						chiusura(700)
 					];
 				}
 				if (chiedeAnteprime(prompt)) {

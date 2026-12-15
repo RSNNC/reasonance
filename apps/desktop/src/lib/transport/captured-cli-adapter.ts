@@ -109,7 +109,7 @@ export class CapturedIdCliAdapter implements Adapter {
 				// vera di Antigravity, 05/11/2026)
 				...(options.images?.length ? { images: options.images } : {})
 			},
-			(line) => this.onLine(key, line)
+			(line) => this.onLine(key, state, line)
 		);
 		// «Ferma» arrivato mentre il processo partiva: l'arresto di allora può aver trovato il lato Rust ancora senza
 		// il processo (corsa vista dalla suite personas, 05/11/2026). Partito il processo, lo si ferma davvero.
@@ -132,9 +132,11 @@ export class CapturedIdCliAdapter implements Adapter {
 		this.alias.delete(sessionId);
 	}
 
-	private onLine(key: string, line: AgentLine): void {
-		const state = this.turns.get(key);
-		if (!state) return;
+	private onLine(key: string, state: TurnState, line: AgentLine): void {
+		// Parla solo il processo del turno di adesso. Il turno dopo riprende la stessa sessione con la stessa chiave, e il
+		// processo di prima può uscire solo allora (Codex chiude i suoi aiutanti dopo `turn.completed`): la sua uscita non è
+		// del turno nuovo, che altrimenti finiva in «si è chiuso inaspettatamente» (#3, 15/12/2026).
+		if (this.turns.get(key) !== state) return;
 		if (line.kind === 'stdout') {
 			if (state.accessoPerso) return;
 			for (const event of state.parser.push(line.line)) {

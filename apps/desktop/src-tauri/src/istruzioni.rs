@@ -57,23 +57,26 @@ interactive (error messages, banners, content) there is `browser_read`. After an
 
 If the preview is not open, the tools say so: that is a normal condition, not a failure.
 
-Reasonance puts the project's page in the Preview by itself: a static `index.html` in the folder is served as it is, \
-with no server to start for it.
+When the address of a local server (`http://localhost:PORT`) appears in a command you run or in your reply, Reasonance \
+opens that page in the Preview by itself. For a plain static `index.html`, a simple static server such as \
+`python3 -m http.server` is enough.
 
 A browser you start on your own (Playwright, curl, a headless one) would not be this page: the user would see nothing \
 happen, and what you observed would not match their screen.
 
-The Preview shows only the user's project. A website on the internet opens in the user's own web browser, outside \
-Reasonance: `open_in_system_browser` opens it there. That window is the user's; to read a site's content, a web fetch \
-or search tool is the way, if you have one.";
+The Preview shows only the user's project. When the user wants to see a website on the internet, \
+`open_in_system_browser` opens it in the user's own web browser, outside Reasonance. Reading, searching or filling in \
+external sites is work for your own web or browser tools, if you have any: that browser window is the user's.";
 
 /// L'anteprima quando gli strumenti NON ci sono (una CLI che non li riceve ancora, #262): meglio dirlo che lasciare
 /// che il modello si apra un browser suo credendo di guardare la pagina della persona.
 const ANTEPRIMA_SENZA_STRUMENTI: &str = "Next to the chat, Reasonance has a Preview panel that can show the user's \
 application running. In this session there are no tools to look at that page or drive it: the user is the one who \
 sees it, so when a change needs checking there, the useful thing is to say what to look at. A browser you start on \
-your own would not be that page. Reasonance shows a static `index.html` in the folder by itself, with no server to \
-start for it. A website on the internet opens in the user's own web browser: a link in your reply opens it there.";
+your own would not be that page. When the address of a local server (`http://localhost:PORT`) appears in a command \
+you run or in your reply, Reasonance opens that page in the Preview by itself; for a plain static `index.html`, a \
+simple static server such as `python3 -m http.server` is enough. A website on the internet opens in the user's own \
+web browser: a link in your reply opens it there.";
 
 /// Le istruzioni di sistema per una CLI (dalla porta della sua ricetta) e per il canale API.
 pub(crate) fn per_il_modello(c: &Contesto<'_>) -> String {
@@ -310,10 +313,11 @@ mod tests {
 		// RSNNC/reasonance#3: i siti esterni nel browser della persona, e la pagina della cartella senza un server
 		for c in [con.as_str(), del_server_mcp().as_str()] {
 			assert!(c.contains("user's own web browser"), "manca dove si aprono i siti esterni");
-			assert!(c.contains("no server to start"), "manca che la cartella si serve da sola");
+			assert!(c.contains("python3 -m http.server"), "manca come la pagina statica arriva nell'anteprima");
+			assert!(!c.contains("no server to start"), "la cartella non si serve da sola: non va promesso (15/12/2026)");
 		}
 		let senza = per_il_modello(&Contesto { cartella: None, anteprima: false });
-		assert!(senza.contains("user's own web browser") && senza.contains("no server to start"));
+		assert!(senza.contains("user's own web browser") && senza.contains("python3 -m http.server"));
 	}
 
 	/// #356: la domanda a parole, in fondo alla risposta, e il turno finisce lì. Sta con e senza anteprima, con e senza

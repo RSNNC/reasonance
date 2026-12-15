@@ -99,6 +99,29 @@ pub fn abbatti_albero_e_aspetta(child: tokio::process::Child) {
     }
 }
 
+/// Abbatte l'albero di un processo e ASPETTA che il capo sia uscito davvero (al più `entro`). Serve a chi deve
+/// riaprire subito ciò che il processo teneva: Codex non riprende una sessione che ha ancora uno scrittore vivo
+/// («already has an active writer», #3).
+pub async fn abbatti_albero_e_attendi(mut child: tokio::process::Child, entro: std::time::Duration) {
+    let pid = child.id();
+    #[cfg(unix)]
+    if let Some(pid) = pid {
+        // SAFETY: come in `abbatti_albero`; il figlio non è ancora stato raccolto, il pid non è riciclato.
+        unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
+    }
+    #[cfg(windows)]
+    if let Some(pid) = pid {
+        let _ = tokio::task::spawn_blocking(move || {
+            comando_std("taskkill")
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .status()
+        })
+        .await;
+    }
+    let _ = child.start_kill();
+    let _ = tokio::time::timeout(entro, child.wait()).await;
+}
+
 pub fn abbatti_albero(mut child: tokio::process::Child) {
     let pid = child.id();
     #[cfg(unix)]
