@@ -881,6 +881,12 @@ test('il pacchetto voce si scarica e si annulla solo con la tastiera, e il letto
 	await tabFino(page, 'Voce e lettura');
 	await page.keyboard.press('Enter');
 	await expect(impostazioni.getByRole('region', { name: 'Voce e lettura' })).toBeVisible();
+	// «Scarica» resta spento finché l'app non sa quali file mancano, e un pulsante spento non prende il fuoco: chi usa la
+	// tastiera aspetta di sentirlo attivo, poi ci arriva con Tab. Sotto il collaudo intero l'elenco arrivava dopo i 40 Tab
+	// (15/12/2026)
+	await expect(
+		impostazioni.getByRole('button', { name: /^Scarica il pacchetto voce/ })
+	).toBeEnabled({ timeout: 15_000 });
 	await tabFino(page, /^Scarica il pacchetto voce/);
 	await page.keyboard.press('Enter');
 	// il pulsante premuto non c'è più: il fuoco va a quello che ha preso il suo posto, accanto all'avanzamento
@@ -899,6 +905,10 @@ test('il pacchetto voce si scarica e si annulla solo con la tastiera, e il letto
 	await expect(impostazioni).toBeVisible();
 	await tabFino(page, 'Voce e lettura');
 	await page.keyboard.press('Enter');
+	// la sezione si apre e ritrova lo scaricamento in corso: poi, con Tab, «Annulla»
+	await expect(
+		impostazioni.getByRole('button', { name: 'Annulla lo scaricamento del pacchetto voce' })
+	).toBeVisible({ timeout: 15_000 });
 	await tabFino(page, 'Annulla lo scaricamento del pacchetto voce');
 	await page.keyboard.press('Enter');
 	await expect.poll(async () => (await fuoco(page)).nome).toMatch(/^Scarica il pacchetto voce/);
