@@ -47,7 +47,9 @@ jobs:
           fi
           gh release create "v$V" --repo "$BUILD_REPO" \
             --title "Reasonance v$V" \
-            --notes "Build automatica dal tag v$V — Linux (binario nudo) e Windows (NSIS), aggiornamento automatico firmato." \
+            --notes "Build automatica dal tag v$V — Linux (binario nudo), Windows (NSIS) e macOS Apple Silicon (.dmg). Linux e Windows si aggiornano da soli; su macOS la nuova versione si scarica da qui.
+
+          macOS: l'app non è firmata da Apple. Dopo averla trascinata in Applicazioni, eseguire una volta nel Terminale \`xattr -dr com.apple.quarantine /Applications/Reasonance.app\`, poi aprirla." \
             --latest
 
   # 2) Linux: binario nudo + tarball + latest.json (piatto, updater custom).
