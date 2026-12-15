@@ -278,3 +278,34 @@ jobs:
              }}' > latest-tauri.json
           cat latest-tauri.json
           gh release upload "v$V" --repo "$BUILD_REPO" --clobber latest-tauri.json
+
+  # 6. Il sito reasonance.build legge da qui versione, data, file e dimensioni (`releases/latest/download/rilascio.json`):
+  # la pagina Scarica e la Casa mostrano e scaricano sempre l'ultima versione senza ricostruire il sito (15/12/2026).
+  # Gira anche se un sistema è mancato: elenca i file che ci sono davvero.
+  sito:
+    needs: [create-release, linux, windows, macos]
+    if: ${{ always() && needs.create-release.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assembla e pubblica rilascio.json
+        env:
+          GH_TOKEN: ${{ secrets.BUILD_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          V="${{ needs.create-release.outputs.version }}"
+          gh api "repos/$BUILD_REPO/releases/tags/v$V" > release.json
+          jq --arg v "$V" '{
+              versione: $v,
+              data: (.published_at // .created_at),
+              pagina: .html_url,
+              file: ([.assets[] | {
+                  chiave: (if (.name | endswith("-linux-x86_64.tar.gz")) then "linux-archivio"
+                           elif .name == "reasonance" then "linux-binario"
+                           elif (.name | endswith("_x64-setup.exe")) then "windows"
+                           elif (.name | endswith("_aarch64.dmg")) then "macos"
+                           else null end),
+                  nome: .name, url: .browser_download_url, byte: .size}
+                | select(.chiave != null) | {key: .chiave, value: del(.chiave)}] | from_entries)
+            }' release.json > rilascio.json
+          cat rilascio.json
+          gh release upload "v$V" --repo "$BUILD_REPO" --clobber rilascio.json
