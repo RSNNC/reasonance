@@ -199,7 +199,8 @@ jobs:
   # 4) macOS Apple Silicon: .dmg (+ .app.tar.gz firmato per l'aggiornamento, non ancora nel manifest). Vedi in cima.
   macos:
     needs: create-release
-    runs-on: macos-14
+    # macos-14 non esiste più su GitHub (15/12/2026: «not supported»): macos-latest è Apple Silicon
+    runs-on: macos-latest
     defaults:
       run:
         shell: bash
