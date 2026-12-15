@@ -1,0 +1,44 @@
+name: Prova macOS
+
+# Costruisce l'app per macOS Apple Silicon SENZA pubblicarla: il .dmg resta come artefatto dell'esecuzione per 7 giorni.
+# Serve a sapere se il Mac compila prima di un rilascio (15/12/2026: il job `macos` di release.yml non era mai partito,
+# e `macos-14` non è più offerto da GitHub). Si lancia a mano: Actions › Prova macOS › Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - run: pnpm install --frozen-lockfile
+      - name: Build (app + dmg)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          sw_vers
+          pnpm build
+          pnpm --filter ./apps/desktop exec tauri build --target aarch64-apple-darwin
+      - uses: actions/upload-artifact@v7
+        with:
+          name: reasonance-macos-arm64
+          path: |
+            apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+            apps/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
+          retention-days: 7
+          if-no-files-found: error
