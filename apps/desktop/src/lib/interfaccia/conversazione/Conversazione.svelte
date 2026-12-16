@@ -690,6 +690,10 @@
 	progetto={nomeProgetto}
 	cartella={cartellaNome}
 	ai={nomeConAccount(turno.ai)}
+	livello={turno.livello !== 'default' &&
+	(turno.livelliMostrati as readonly string[]).includes(turno.livello)
+		? turno.livello
+		: ''}
 	{menuProgetto}
 	{menuCartella}
 	{menuAi}
@@ -1007,6 +1011,9 @@
 	aiDellaChat={turno.aiFissa ? turno.ai.chiave : undefined}
 	{spazio}
 	inUso={turno.modelloAutomatico}
+	livelli={turno.livelliMostrati}
+	livello={turno.livello}
+	onLivello={turno.scegliLivello}
 	onScegli={turno.scegliModello}
 	onCollega={() => ui.apriImpostazioni('ai')}
 	onDaCollegare={(cli, account) => ui.apriCollega(cli, null, account)}

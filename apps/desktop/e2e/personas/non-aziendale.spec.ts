@@ -1,5 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { chiamate, clicNotifica, computer, finestraDietro, notificheDelSistema } from './computer';
+import {
+	chiamate,
+	clicNotifica,
+	computer,
+	finestraDietro,
+	MODELLI_CON_LIVELLI,
+	notificheDelSistema
+} from './computer';
 import { curriculum, pdf } from '../fixtures/documenti';
 import {
 	aggiungiAccount,
@@ -12,6 +19,7 @@ import {
 	primaPagina,
 	primoAvvioCollegaClaude,
 	relazioneConImmagini,
+	scegliIlLivello,
 	tornaAPrima
 } from './percorsi';
 
@@ -476,6 +484,35 @@ test('più account della stessa AI: ne aggiunge uno senza un terminale e sceglie
 	const dopo = await menuChiLavora(page, 'clic');
 	await expect(dopo.getByRole('button', { name: /pronta · marta@casa\.it/ })).toContainText(
 		'apre una chat nuova'
+	);
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #417: sa che il modello può ragionare di più o di meno, e vuole che lo faccia di più per una cosa che le sta a cuore: lo sceglie dal menu che
+// già conosce, senza una parola da programmatore («Quanto ragiona», «Alto»), e la frase della testata glielo ricorda.
+test('quanto ragiona Claude: lo sceglie dal menu, la frase glielo ricorda, e vale dal messaggio dopo', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		modelliCli: MODELLI_CON_LIVELLI
+	});
+	await page.goto('/');
+	await expect(campo(page)).toBeVisible();
+	await expect.poll(async () => (await chiamate(page, 'cli_models')).length).toBeGreaterThan(0);
+	await page.waitForTimeout(150);
+	// di serie niente da sapere: la frase dice solo «Claude»
+	await expect(page.locator('.conversazione__dove')).toContainText('Claude');
+	const comando = await scegliIlLivello(page, 'clic', PERSONA, 'Alto');
+	await expect(comando).toContainText('Alto');
+	await primaPagina(page, 'clic', PERSONA);
+	const [partenza] = await chiamate(page, 'agent_start');
+	expect(partenza!.args).toMatchObject({ effort: 'high' });
+	// la chat resta con il suo livello
+	await expect(page.locator('.conversazione__dove')).toContainText(
+		/Claude[\s\u2060]*·[\s\u2060]*Quanto ragiona:\s*Alto/
 	);
 	expect(errori, 'errori della pagina').toEqual([]);
 });

@@ -1,7 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { expectNoPageA11yViolations } from '@reasonance/a11y/playwright';
 import { curriculum, pdf } from '../fixtures/documenti';
-import { chiamate, clicNotifica, computer, notificheDelSistema } from './computer';
+import {
+	chiamate,
+	clicNotifica,
+	computer,
+	MODELLI_CON_LIVELLI,
+	notificheDelSistema
+} from './computer';
 import { campo, conversazione, erroriDellaPagina, foto } from './percorsi';
 
 // Persona 2 — chi usa la tastiera e il lettore di schermo (docs/product/persona-review.md, lente «Accessibilità»):
@@ -1007,5 +1013,57 @@ test('più account della stessa AI solo con la tastiera: aggiungere, rinominare,
 	expect(await fuoco(page)).toMatchObject({ nome: 'Aggiungi un account di Claude', anello: true });
 	await expect(await annunci(page)).toContain('è stato rimosso.');
 	await foto(page, PERSONA, '41-account-rimosso');
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #417: quanto ragiona il modello, solo con la tastiera. Il comando dell'AI nella frase si raggiunge con Tab; il menu si apre con Invio e il fuoco
+// parte dal modello scelto; le frecce giù passano ai livelli, destra e sinistra restano nel gruppo; Invio sceglie e chiude, e il fuoco torna al
+// comando, che adesso si chiama «Claude · Quanto ragiona: Alto»: è il modo in cui il lettore di schermo dice la scelta (nessuna frase in più).
+test('quanto ragiona Claude solo con la tastiera: il gruppo è un gruppo di scelta col suo nome, Invio sceglie, e il comando dice il livello', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		modelliCli: MODELLI_CON_LIVELLI
+	});
+	await page.goto('/');
+	await expect(campo(page)).toBeVisible();
+	await expect.poll(async () => (await chiamate(page, 'cli_models')).length).toBeGreaterThan(0);
+	await page.waitForTimeout(150);
+
+	await tabFino(page, 'Claude');
+	await page.keyboard.press('Enter');
+	const menu = page.getByRole('dialog', { name: 'Chi lavora con te' });
+	await expect(menu).toBeVisible();
+	const gruppo = menu.getByRole('radiogroup', { name: 'Livello di ragionamento di Claude' });
+	await expect(gruppo).toBeVisible();
+	await expect(gruppo).toHaveAccessibleDescription(
+		'Più ragiona, più tempo ci mette e più consuma.'
+	);
+	await expectNoPageA11yViolations(page);
+	// il fuoco parte dal modello scelto (Automatico); giù quattro volte (Automatico, Opus, Sonnet, Haiku) e si è sul gruppo
+	for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
+	expect(await fuoco(page)).toMatchObject({ nome: 'Automatico', ruolo: 'radio', anello: true });
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowRight');
+	await page.keyboard.press('ArrowRight');
+	expect((await fuoco(page)).nome).toBe('Alto');
+	await foto(page, PERSONA, 'livello-1-fuoco-sul-gruppo');
+	await page.keyboard.press('Enter');
+	await expect(menu).toBeHidden();
+	// il fuoco torna al comando, e il comando dice il livello: è ciò che il lettore di schermo legge
+	const dopo = await fuoco(page);
+	expect(dopo.ruolo).toBe('button');
+	expect(dopo.nome).toMatch(/^Claude[\s\u2060]*·?[\s\u2060]*Quanto ragiona:\s*Alto$/);
+	expect(dopo.anello).toBe(true);
+	await foto(page, PERSONA, 'livello-2-comando-col-livello');
+	// Esc non sceglie: riaperto e chiuso, il livello è quello di prima
+	await page.keyboard.press('Enter');
+	await expect(menu).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(menu).toBeHidden();
+	expect((await fuoco(page)).nome).toMatch(/Quanto ragiona:\s*Alto$/);
 	expect(errori, 'errori della pagina').toEqual([]);
 });

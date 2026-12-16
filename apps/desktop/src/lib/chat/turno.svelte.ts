@@ -56,6 +56,7 @@ import {
 } from './modelSelection';
 import { ACCESSO_PERSO, eventiAccessoPerso } from '../transport/accesso-perso';
 import { sceltaIniziale, statoCanali } from './sceltaIniziale';
+import { livelliDiRagionamento } from './livelli';
 import {
 	fraseTroppoVecchia,
 	perOgniAltraCli,
@@ -410,6 +411,8 @@ export class Turno {
 		if (!sel || !cli || sel.channel === 'api') return { livelli: [] };
 		return startupState.livelliDi(cli, sel.model, accountDellaScelta(sel));
 	});
+	/** Quelli che si mostrano: i livelli di ragionamento fra quelli che la CLI dice (non `ultra`, `persistent`…: `chat/livelli.ts`). */
+	livelliMostrati = $derived(livelliDiRagionamento(this.livelliDelModello.livelli));
 	/** Il livello che parte: quello scelto se il modello lo ha, se no Automatico (`default`). */
 	livello = $derived(
 		this.livelloScelto && this.livelliDelModello.livelli.includes(this.livelloScelto)

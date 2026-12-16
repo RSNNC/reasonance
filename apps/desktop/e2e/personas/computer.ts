@@ -152,6 +152,25 @@ export interface Computer {
 			}
 		>
 	>;
+	/**
+	 * I modelli che ogni CLI dice di avere (`cli_models`, #350) con i loro livelli di ragionamento (#417), come li dicono le CLI vere:
+	 * Claude (2.1.348) mette nella voce `default` (Automatico) i suoi livelli e per ogni modello `supportedEffortLevels` (Haiku 4.5 nessuno);
+	 * Codex (0.178) per modello i suoi e il livello di serie (`livello_predefinito`); opencode per modello le sue varianti. Senza, la CLI
+	 * non dice nessun modello e il menu usa quelli di sempre, senza livelli: il gruppo «Quanto ragiona» non c'è.
+	 */
+	modelliCli?: Readonly<
+		Record<
+			string,
+			readonly {
+				id: string;
+				nome: string;
+				descrizione?: string | null;
+				livelli?: readonly string[];
+				livello_predefinito?: string;
+				automatico?: boolean;
+			}[]
+		>
+	>;
 	/** Claude ha finito il suo limite d'uso: ogni turno si chiude con l'errore che dà la CLI vera (`429`). */
 	limiteDUso?: boolean;
 	/** Claude ha perso l'accesso (il login è scaduto): ogni turno si chiude con ciò che dice la CLI vera («Not logged in»). */
@@ -1144,7 +1163,10 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							});
 						}
 						case 'cli_models':
-							return Promise.resolve([]);
+							// i livelli di ragionamento (#417) li dice la CLI per modello, come qui
+							return Promise.resolve(
+								(c.modelliCli?.[cli] ?? []).map((x) => ({ descrizione: null, ...x }))
+							);
 						case 'cli_profili': {
 							const a = contiDi(cli);
 							return Promise.resolve({
@@ -1316,6 +1338,10 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 									false
 								);
 							return Promise.resolve(null);
+						}
+						case 'agent_set_effort': {
+							// il livello di ragionamento di un processo vivo (#417, Claude: `apply_flag_settings`): solo se c'è, come il lato Rust
+							return Promise.resolve(!!vivi[String(args.sessionId)]);
 						}
 						case 'agent_set_model': {
 							const v = vivi[String(args.sessionId)];
@@ -1896,3 +1922,35 @@ export function clicNotifica(page: Page, chat: string): Promise<void> {
 		w.__emetti('notifica-apri', chat);
 	}, chat);
 }
+
+/**
+ * I modelli e i livelli di ragionamento che dicono le CLI vere (#417): le forme di `claude.rs` (`livelli_di_…`), accorciate. Claude: cinque
+ * livelli per Opus e Automatico, Sonnet con meno (così il menu mostra il caso), Haiku nessuno; Codex per modello, con il suo livello di serie.
+ */
+export const MODELLI_CON_LIVELLI = {
+	claude: [
+		{
+			id: 'default',
+			nome: 'Default',
+			livelli: ['low', 'medium', 'high', 'xhigh', 'max'],
+			automatico: true
+		},
+		{ id: 'opus', nome: 'Opus 5.5', livelli: ['low', 'medium', 'high', 'xhigh', 'max'] },
+		{ id: 'sonnet', nome: 'Sonnet 5.5', livelli: ['low', 'medium', 'high', 'max'] },
+		{ id: 'haiku', nome: 'Haiku 4.5' }
+	],
+	codex: [
+		{
+			id: 'gpt-6.3-astra',
+			nome: 'GPT-6.3 Astra',
+			livelli: ['low', 'medium', 'high', 'ultra', 'persistent'],
+			livello_predefinito: 'medium'
+		},
+		{
+			id: 'gpt-6.2-sol',
+			nome: 'GPT-6.2 Sol',
+			livelli: ['medium', 'max'],
+			livello_predefinito: 'max'
+		}
+	]
+} as const;

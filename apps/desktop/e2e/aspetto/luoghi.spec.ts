@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expectNoPageA11yViolations } from '@reasonance/a11y/playwright';
-import { computer } from '../personas/computer';
+import { chiamate, computer, MODELLI_CON_LIVELLI, type Computer } from '../personas/computer';
 import { controllaIlDisegno } from './controlli-skill';
 
 /**
@@ -82,7 +82,13 @@ const STATI = {
 	'com-era-linea': '#fatto',
 	'com-era-scheda': '#scheda',
 	'com-era': '#com-era',
-	'com-era-cartella': '#cartella'
+	'com-era-cartella': '#cartella',
+	// «Quanto ragiona» (#417, percorso-v1.8.22): il menu col gruppo dei livelli, il livello che il nuovo modello non ha, un modello senza livelli,
+	// la frase della testata col livello scelto
+	'casa-chi-livelli': '#casa-chi-livello',
+	'casa-chi-livello-perso': '#casa-chi-livello-perso',
+	'casa-chi-livelli-nessuno': '#casa-chi-livelli-nessuno',
+	'casa-livello-testata': '#casa-livello-testata'
 } as const;
 type Stato = keyof typeof STATI;
 
@@ -138,7 +144,7 @@ async function apri(
 	page: Page,
 	tema: Tema,
 	m: Misura,
-	opz: { avvioRotto?: string; fotoDellaPagina?: boolean } = {}
+	opz: Partial<Pick<Computer, 'avvioRotto' | 'fotoDellaPagina' | 'modelliCli'>> = {}
 ) {
 	await page.setViewportSize({ width: m.width, height: m.height });
 	await page.addInitScript((t) => {
@@ -285,6 +291,51 @@ for (const tema of TEMI)
 			await expect(page.getByRole('dialog', { name: /^Elimina «/ })).toBeVisible();
 			await guarda(page, 'chat-elimina', tema, m);
 			await page.getByRole('button', { name: 'Annulla' }).click();
+		});
+
+// «Quanto ragiona» (#417, `percorso-v1.8.22`): il menu «Chi lavora con te» col gruppo dei livelli, in ogni stato che il disegno ha, e la frase
+// della testata col livello. Le CLI dicono i livelli (il computer finto li recita come le vere: `MODELLI_CON_LIVELLI`).
+for (const tema of TEMI)
+	for (const m of MISURE)
+		test(`«Quanto ragiona» (${tema}, ${m.nome})`, async ({ page }) => {
+			test.setTimeout(120_000);
+			await apri(page, tema, m, { modelliCli: MODELLI_CON_LIVELLI });
+			await expect.poll(async () => (await chiamate(page, 'cli_models')).length).toBeGreaterThan(0);
+			await page.waitForTimeout(150);
+			const menu = page.getByRole('dialog', { name: 'Chi lavora con te' });
+			const gruppo = menu.getByRole('radiogroup', { name: 'Livello di ragionamento di Claude' });
+			const apriMenu = async () => {
+				await sceltaAi(page).click();
+				await expect(menu).toBeVisible();
+			};
+
+			// Automatico: il gruppo sotto i modelli, la frase non dice niente
+			await apriMenu();
+			await expect(gruppo).toBeVisible();
+			await guarda(page, 'casa-chi-livelli', tema, m);
+			// «Molto alto» (il caso del percorso `#casa-chi-livello`: il livello scelto ha la sua voce piena)
+			await gruppo.getByRole('radio', { name: 'Molto alto' }).click();
+			await expect(menu).toBeHidden();
+			await guarda(page, 'casa-livello-testata', tema, m);
+			await apriMenu();
+			await guarda(page, 'casa-chi-livelli', tema, m);
+
+			// Sonnet non ha «Molto alto»: torna Automatico
+			await menu.getByRole('radio', { name: 'Sonnet 5.5' }).click();
+			await expect(menu).toBeHidden();
+			await apriMenu();
+			await expect(gruppo.getByRole('radio', { name: 'Automatico' })).toHaveAttribute(
+				'aria-checked',
+				'true'
+			);
+			await guarda(page, 'casa-chi-livello-perso', tema, m);
+
+			// Haiku non ha livelli: niente gruppo
+			await menu.getByRole('radio', { name: 'Haiku 4.5' }).click();
+			await expect(menu).toBeHidden();
+			await apriMenu();
+			await expect(gruppo).toHaveCount(0);
+			await guarda(page, 'casa-chi-livelli-nessuno', tema, m);
 		});
 
 for (const tema of TEMI)

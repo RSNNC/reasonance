@@ -40,7 +40,8 @@ const GRUPPI = [
 			'giro-utente',
 			'account-chat',
 			'coautore',
-			'chiave-api'
+			'chiave-api',
+			'livello-ragionamento'
 		],
 		env: () => {
 			// il «programma del computer»: un `xdg-open` finto, primo nel PATH, che annota che cosa gli si chiede di aprire

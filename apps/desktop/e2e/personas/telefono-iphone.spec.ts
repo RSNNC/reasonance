@@ -1,5 +1,5 @@
 import { test, devices, expect } from '@playwright/test';
-import { computer } from './computer';
+import { chiamate, computer, MODELLI_CON_LIVELLI } from './computer';
 import {
 	aggiungiAccount,
 	codexAnnullatoDaUnAltroAccesso,
@@ -9,6 +9,7 @@ import {
 	foto,
 	percorsoAlTelefono,
 	relazioneConImmagini,
+	scegliIlLivello,
 	tornaAPrima
 } from './percorsi';
 
@@ -142,5 +143,44 @@ test('Codex annullato da un altro accesso: si dice perché e «Riprova» si tocc
 	});
 	await page.goto('/');
 	await codexAnnullatoDaUnAltroAccesso(page, 'tocco', 'telefono-iphone');
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #417: quanto ragiona il modello si sceglie dal foglio che sale dal basso («Quanto ragiona»): i segmenti si toccano (44 px), stanno nello schermo
+// senza scorrere di lato, e la frase della testata dice il livello.
+test('quanto ragiona Claude: si sceglie a tocchi dal foglio, e i segmenti stanno nello schermo (iPhone 15)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		modelliCli: MODELLI_CON_LIVELLI
+	});
+	await page.goto('/');
+	await expect.poll(async () => (await chiamate(page, 'cli_models')).length).toBeGreaterThan(0);
+	await page.waitForTimeout(150);
+	// il foglio: ogni segmento sta dentro e si prende con il dito (almeno 44 px)
+	const menu = await menuChiLavora(page, 'tocco');
+	const misure = await menu.evaluate((m: Element) => {
+		const f = m.getBoundingClientRect();
+		return [...m.querySelectorAll('.menu__scala [role="radio"]')].map((b) => {
+			const r = b.getBoundingClientRect();
+			return { alto: Math.round(r.height), dentro: r.left >= f.left - 1 && r.right <= f.right + 1 };
+		});
+	});
+	expect(misure).toHaveLength(6);
+	for (const x of misure) {
+		expect(x.alto, 'un segmento è più basso di 44 px').toBeGreaterThanOrEqual(44);
+		expect(x.dentro, 'un segmento esce dal foglio').toBe(true);
+	}
+	await page.keyboard.press('Escape');
+	await expect(menu).toBeHidden();
+	const comando = await scegliIlLivello(page, 'tocco', 'telefono-iphone', 'Massimo');
+	await expect(comando).toContainText('Massimo');
+	const diLato = await page.evaluate(
+		() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+	);
+	expect(diLato, 'la pagina scorre di lato').toBe(false);
 	expect(errori, 'errori della pagina').toEqual([]);
 });

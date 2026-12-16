@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { chiamate, computer, notificheDelSistema } from './computer';
+import { chiamate, computer, MODELLI_CON_LIVELLI, notificheDelSistema } from './computer';
 import {
 	apriLaTuaAi,
 	CODEX_ALTRO_ACCESSO,
@@ -881,5 +881,70 @@ test('lo sviluppatore spegne «Reasonance fra gli autori dei commit»: la chat n
 			.getByRole('dialog', { name: 'Impostazioni' })
 			.getByRole('switch', { name: 'Reasonance fra gli autori dei commit' })
 	).not.toBeChecked();
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #417: chi conosce le CLI sa che il livello di ragionamento lo scelgono loro, modello per modello. Il menu mostra quelli che la CLI dice (Claude cinque,
+// Sonnet con uno in meno, Haiku nessuno; Codex i suoi, senza «ultra» e «persistent» che non sono ragionamento), la scelta arriva al trasporto come la
+// vuole ogni CLI (`effort` al lancio; dal processo vivo di Claude `agent_set_effort`), e Automatico non passa niente.
+test('quanto ragiona: Claude e Codex dicono i loro livelli, e la scelta arriva al trasporto', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: {
+			claude: { installata: true, collegata: true },
+			codex: { installata: true, collegata: true }
+		},
+		modelliCli: MODELLI_CON_LIVELLI
+	});
+	await page.goto('/');
+	await expect(campo(page)).toBeVisible();
+	await expect.poll(async () => (await chiamate(page, 'cli_models')).length).toBeGreaterThan(1);
+	await page.waitForTimeout(150);
+
+	// Claude con Automatico: cinque livelli (la voce di Automatico della CLI porta i suoi)
+	const menu = await menuChiLavora(page, 'clic');
+	const livelli = (nome: string) =>
+		menu
+			.getByRole('radiogroup', { name: `Livello di ragionamento di ${nome}` })
+			.getByRole('radio')
+			.evaluateAll((e) => e.map((x) => x.textContent?.trim()));
+	expect(await livelli('Claude')).toEqual([
+		'Automatico',
+		'Basso',
+		'Medio',
+		'Alto',
+		'Molto alto',
+		'Massimo'
+	]);
+	// Codex: i suoi, e non quelli che non sono ragionamento
+	await menu.getByRole('button', { name: /^Codex/ }).click();
+	const menu2 = await menuChiLavora(page, 'clic');
+	expect(
+		await menu2
+			.getByRole('radiogroup', { name: 'Livello di ragionamento di Codex' })
+			.getByRole('radio')
+			.evaluateAll((e) => e.map((x) => x.textContent?.trim()))
+	).toEqual(['Automatico', 'Basso', 'Medio', 'Alto']);
+	await foto(page, PERSONA, 'livello-codex');
+	await menu2
+		.getByRole('radiogroup', { name: 'Livello di ragionamento di Codex' })
+		.getByRole('radio', { name: 'Alto' })
+		.click();
+	await expect(page.locator('.conversazione__dove')).toContainText(
+		/Codex[\s\u2060]*·[\s\u2060]*Quanto ragiona:\s*Alto/
+	);
+	await campo(page).fill('Scrivi uno script di backup');
+	await page.getByRole('button', { name: 'Invia', exact: true }).click();
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	if (await cartella.isVisible().catch(() => false))
+		await cartella.getByRole('button', { name: 'Crea e comincia' }).click();
+	await expect.poll(async () => (await chiamate(page, 'agent_start')).length).toBe(1);
+	expect((await chiamate(page, 'agent_start'))[0]!.args).toMatchObject({
+		cli: 'codex',
+		effort: 'high'
+	});
 	expect(errori, 'errori della pagina').toEqual([]);
 });

@@ -8,11 +8,13 @@
 	import Icona from '../../aspetto/Icona.svelte';
 	import { m } from '../../paraglide/messages.js';
 	import { SEGNI, pezzi } from '../Frase.svelte';
+	import LivelloInFrase from './LivelloInFrase.svelte';
 
 	let {
 		progetto,
 		cartella,
 		ai,
+		livello = '',
 		menuProgetto = false,
 		menuCartella = false,
 		menuAi = false,
@@ -30,6 +32,8 @@
 		/** Il nome della cartella; vuoto = una cartella nuova. */
 		cartella: string;
 		ai: string;
+		/** Il livello di ragionamento scelto (#417), dopo il nome dell'AI; vuoto = Automatico, non dice niente. */
+		livello?: string;
 		menuProgetto?: boolean;
 		menuCartella?: boolean;
 		menuAi?: boolean;
@@ -91,7 +95,7 @@
 					bind:this={ancoraAi}
 					aria-haspopup="dialog"
 					aria-expanded={menuAi}
-					onclick={onAi}>{ai}</button
+					onclick={onAi}>{ai}<LivelloInFrase {livello} /></button
 				>
 			{:else}{p.testo}{/if}
 		{/each}

@@ -8,10 +8,18 @@
 	«Collega» se manca l'accesso.
 -->
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import Menu from '../../aspetto/Menu.svelte';
 	import Icona from '../../aspetto/Icona.svelte';
 	import { stretta } from '../../aspetto/radice';
+	import {
+		altezzaChePassa,
+		gruppoEntra,
+		gruppoEsce,
+		segmentoEntra,
+		segmentoEsce
+	} from '../../aspetto/livelli';
+	import { nomeLivello } from './livelli';
 	import type { ModelOption } from '../../chat/modelSelection';
 	import {
 		accountDellaFamiglia,
@@ -32,7 +40,10 @@
 		aiDellaChat,
 		spazio = '',
 		inUso = '',
+		livelli = [],
+		livello = 'default',
 		onScegli,
+		onLivello,
 		onCollega,
 		onDaCollegare,
 		onDaAggiornare
@@ -47,7 +58,13 @@
 		spazio?: string;
 		/** Con «Automatico»: il modello che risponde davvero («Opus 5.5»), appena la CLI lo dice (#202). */
 		inUso?: string;
+		/** I livelli di ragionamento del modello scelto (#417), come li dice la CLI e senza ciò che non è ragionamento; vuoti = il gruppo non c'è. */
+		livelli?: readonly string[];
+		/** Il livello che parte: uno di `livelli`, o `default` = Automatico. */
+		livello?: string;
 		onScegli: (id: string) => void;
+		/** Una scelta di «Quanto ragiona»: un livello, o `default`. */
+		onLivello?: ((livello: string) => void) | undefined;
 		/** «Collega un'altra AI»: le Impostazioni delle AI. */
 		onCollega: () => void;
 		/** Un'AI (o un suo account, #373) da collegare toccata nel menu: `account` è l'account aggiunto, assente per quello di sempre. */
@@ -103,6 +120,14 @@
 		onScegli(id);
 		chiudi();
 	}
+	/** Come ogni scelta del menu, un livello chiude il menu (il fuoco torna al nome dell'AI, che adesso dice il livello). */
+	function scegliLivello(l: string): void {
+		onLivello?.(l);
+		// il segmento si segna (150 ms, `.segmenti`) prima che il menu esca: chiuso nello stesso istante, il ramo che esce non avrebbe più
+		// aggiornato la sua spunta e la scelta si sarebbe vista solo nella frase
+		void tick().then(chiudi);
+	}
+	const idNota = 'menu-livelli-nota';
 	function stato(f: FamigliaAi, dentro = false): string {
 		if (f.daAggiornare) return m.menu_chi_da_aggiornare();
 		// con più account l'account sta nella riga al posto di «come» (C28): è ciò che distingue una riga dall'altra
@@ -169,6 +194,38 @@
 									onclick={() => scegli(o.id)}>{nomeModello(o)}<Icona nome="spunta" /></button
 								>
 							{/each}
+						</div>
+					{/if}
+					{#if livelli.length}
+						<div class="menu__livelli" in:gruppoEntra out:gruppoEsce>
+							<p class="menu__livelli-titolo" aria-hidden="true">{m.menu_chi_livelli_titolo()}</p>
+							<div
+								class="segmenti menu__scala"
+								role="radiogroup"
+								aria-label={m.menu_chi_livelli_di({ nome: f.nome })}
+								aria-describedby={idNota}
+								use:altezzaChePassa={livelli}
+							>
+								<button
+									type="button"
+									role="radio"
+									aria-checked={livello === 'default'}
+									data-livello="default"
+									onclick={() => scegliLivello('default')}>{m.chat_modello_automatico()}</button
+								>
+								{#each livelli as l (l)}
+									<button
+										type="button"
+										role="radio"
+										aria-checked={livello === l}
+										data-livello={l}
+										in:segmentoEntra
+										out:segmentoEsce
+										onclick={() => scegliLivello(l)}>{nomeLivello(l)}</button
+									>
+								{/each}
+							</div>
+							<p class="menu__livelli-nota" id={idNota}>{m.menu_chi_livelli_nota()}</p>
 						</div>
 					{/if}
 				</div>

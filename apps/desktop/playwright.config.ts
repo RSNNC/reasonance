@@ -33,7 +33,7 @@ export default defineConfig({
 			name: 'chromium',
 			use: { ...devices['Desktop Chrome'] },
 			testIgnore:
-				/aspetto\/(movimento|uscita-finestre|comandi-del-turno|entrata-finestre|com-era-movimento|arrivo)\.spec\.ts/
+				/aspetto\/(movimento|uscita-finestre|comandi-del-turno|entrata-finestre|com-era-movimento|arrivo|livello-movimento)\.spec\.ts/
 		},
 		// le prove del movimento pieno (porting, passo 1): tempi e curve dai token, il FLIP, le transizioni; e, dal passo 6b,
 		// l'uscita delle finestre col velo (che prova da sé anche meno movimento, i colori forzati e il telefono) e, dal passo 7,
@@ -42,7 +42,7 @@ export default defineConfig({
 			name: 'movimento-pieno',
 			use: { ...devices['Desktop Chrome'], reducedMotion: 'no-preference' },
 			testMatch:
-				/aspetto\/(movimento|uscita-finestre|comandi-del-turno|entrata-finestre|com-era-movimento|arrivo)\.spec\.ts/
+				/aspetto\/(movimento|uscita-finestre|comandi-del-turno|entrata-finestre|com-era-movimento|arrivo|livello-movimento)\.spec\.ts/
 		},
 		// WebKit = proxy del motore di Tauri su Linux/macOS (WebKitGTK/WKWebView). Opt-in
 		// (E2E_WEBKIT=1): richiede le dipendenze di sistema di WebKit (in CI con --with-deps).

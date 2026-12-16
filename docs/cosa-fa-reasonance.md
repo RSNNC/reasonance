@@ -42,7 +42,8 @@ tablet, pieghevoli: il telefono non è un computer piccolo).
 - Allegare immagini e documenti (con la graffetta, trascinandoli, incollandoli).
 - **Dettare a voce** (due modi: trascrivere, oppure conversare); farsi **leggere le risposte ad alta voce**.
 - Scegliere **in quale cartella** si lavora (una cartella nuova col suo nome, o una che c'è già) e **con quale AI e quale
-  modello**; cambiare modello a metà chat (fra quelli della stessa AI), e sapere da che punto risponde l'altro.
+  modello**; scegliere **quanto ragiona** il modello, con i livelli che la sua CLI dice per lui (#417); cambiare modello a
+  metà chat (fra quelli della stessa AI), e sapere da che punto risponde l'altro.
 - Mentre l'AI lavora: vedere che cosa sta facendo adesso, in parole semplici (il passo in corso, il file, il tempo),
   e il testo che arriva frase per frase; **fermarla**; metterla in pausa.
 - Dopo: che cosa è cambiato (quanti file, quali), rifare l'ultima risposta, copiarla, farsela leggere.
