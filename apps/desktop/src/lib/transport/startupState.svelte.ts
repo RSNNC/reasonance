@@ -150,7 +150,30 @@ class StartupState {
 	modelloDiAutomatico(cli: CliId, account?: string | null): ModelloCli | undefined {
 		const r = RICETTE.find((x) => x.cliId === cli);
 		if (r?.modelList?.automatic !== 'first-listed') return undefined;
-		return this.modelli[chiaveModelli(cli, account)]?.[0];
+		return this.modelli[chiaveModelli(cli, account)]?.find((x) => !x.automatico);
+	}
+
+	/**
+	 * I livelli di ragionamento di un modello (#417), come li ha detti la CLI, e il suo livello di serie quando lo dice.
+	 * «Automatico» (`default`) ha quelli della voce di Automatico della CLI (Claude), o del modello che passa (Codex,
+	 * `first-listed`); se la CLI non dice quale modello risponde (opencode), nessuno. Vuoto = il controllo non c'è.
+	 */
+	livelliDi(
+		cli: CliId,
+		modello: string | undefined,
+		account?: string | null
+	): { livelli: readonly string[]; predefinito?: string } {
+		const lista =
+			(account ? this.modelli[chiaveModelli(cli, account)] : undefined) ?? this.modelli[cli];
+		if (!lista?.length) return { livelli: [] };
+		const voce =
+			(modello ?? 'default') === 'default'
+				? (lista.find((x) => x.automatico) ?? this.modelloDiAutomatico(cli, account))
+				: lista.find((x) => x.id === modello && !x.automatico);
+		return {
+			livelli: voce?.livelli ?? [],
+			...(voce?.livello_predefinito ? { predefinito: voce.livello_predefinito } : {})
+		};
 	}
 
 	/** Il nome che la CLI dà a un suo modello («GPT-6.3 Astra»), se è in uno degli elenchi; se no, `undefined`. */

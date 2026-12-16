@@ -37,8 +37,8 @@
 		}
 	],
 	"modelList": {
-		"args": ["models"],
-		"reader": "lines"
+		"args": ["models", "--verbose"],
+		"reader": "opencode-models-verbose"
 	},
 	"modelSwitch": "per-turn",
 	"sessionIdOwner": "cli",
@@ -53,6 +53,11 @@
 				"when": "model",
 				"skipIf": ["", "default"],
 				"args": ["-m", "{model}"]
+			},
+			{
+				"when": "effort",
+				"skipIf": ["", "default"],
+				"args": ["--variant", "{effort}"]
 			},
 			"{prompt}"
 		],
@@ -69,9 +74,14 @@
 				"skipIf": ["", "default"],
 				"args": ["-m", "{model}"]
 			},
+			{
+				"when": "effort",
+				"skipIf": ["", "default"],
+				"args": ["--variant", "{effort}"]
+			},
 			"{prompt}"
 		],
-		"placeholders": ["sessionId", "model", "prompt"]
+		"placeholders": ["sessionId", "model", "effort", "prompt"]
 	},
 	"access": {
 		"args": ["models"],

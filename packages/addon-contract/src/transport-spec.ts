@@ -130,9 +130,14 @@ export type AccessReader = 'json-flag' | 'exit-code' | 'lists-lines' | 'stream-j
  * `cli_models`):
  * - `claude-initialize`: the stream-json `initialize` control request on stdin; the answer lists the account's models;
  * - `codex-models-json`: `codex debug models` (`visibility: "list"`, ordered by `priority`);
- * - `lines`: one model id per line (opencode `models`, `provider/model`).
+ * - `lines`: one model id per line (opencode `models`, `provider/model`);
+ * - `opencode-models-verbose`: opencode `models --verbose`, each `provider/model` line followed by its JSON, whose
+ *   `variants` are the model's reasoning levels (contract 0.9.0, #417).
+ * Since 0.9.0 the readers also give each model's REASONING LEVELS when the CLI lists them (claude `supportedEffortLevels`,
+ * codex `supported_reasoning_levels` and `default_reasoning_level`, opencode `variants`): they fill `{effort}`.
  */
-export type ModelListReader = 'claude-initialize' | 'codex-models-json' | 'lines';
+export type ModelListReader =
+	'claude-initialize' | 'codex-models-json' | 'lines' | 'opencode-models-verbose';
 
 /**
  * How the host reads WHO an account is, from the CLI's own answer (#373; never from its files). Readers in the host
@@ -247,11 +252,13 @@ export const BINARY_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
  * Placeholders the host substitutes in argv templates. CLOSED: an unknown `{token}` is a
  * validation error, not a passthrough — templates are not a string-formatting language.
  * `prompt` exists only for `argv-once` CLIs (see cross-rules): everywhere else the prompt travels
- * on stdin, and putting it on argv would leak it to the process listing. There is no `systemPrompt` any more (#261):
+ * on stdin, and putting it on argv would leak it to the process listing. `effort` (contract 0.9.0, #417) is the reasoning
+ * level the person chose for the chat, one of the levels the CLI itself listed for the model (`modelList`); empty =
+ * «Automatico», the CLI decides. There is no `systemPrompt` any more (#261):
  * the system instructions travel by the recipe's `systemInstructions` door, which also covers CLIs whose door is not
  * an argv slot (a TOML value, a config file, a plugin folder).
  */
-export const RECIPE_PLACEHOLDERS = ['sessionId', 'model', 'prompt'] as const;
+export const RECIPE_PLACEHOLDERS = ['sessionId', 'model', 'effort', 'prompt'] as const;
 export type RecipePlaceholder = (typeof RECIPE_PLACEHOLDERS)[number];
 
 /**
@@ -1116,7 +1123,7 @@ export function validateTransportRecipe(
 		staticArgs(spec.modelList.args, 'modelList.args');
 		const reader = oneOf<ModelListReader>(
 			spec.modelList.reader,
-			['claude-initialize', 'codex-models-json', 'lines'],
+			['claude-initialize', 'codex-models-json', 'lines', 'opencode-models-verbose'],
 			'modelList.reader'
 		);
 		if (spec.modelList.automatic !== undefined)

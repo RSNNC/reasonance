@@ -348,6 +348,8 @@
 					onSessionId={(s) => store.setSessionId(id, s)}
 					onFirstMessage={(t) => store.setTitleFromFirstMessage(id, t)}
 					onModelSel={(sel) => store.setModelSel(id, sel)}
+					livello={store.current?.livello}
+					onLivello={(l) => store.setLivello(id, l)}
 					onEnsureProject={finestra.nuovoProgetto}
 					onPersist={(m) => store.setMessages(id, m)}
 					onDraft={(t) => store.setDraft(id, t)}

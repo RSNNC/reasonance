@@ -88,6 +88,10 @@ export interface PropsTurno {
 	onSessionId?: ((id: string) => void) | undefined;
 	onFirstMessage?: ((text: string) => void) | undefined;
 	onModelSel?: ((sel: ModelSelection) => void) | undefined;
+	/** Il livello di ragionamento salvato con la chat (#417); assente = Automatico. */
+	livello?: string | undefined;
+	/** La persona ha scelto un livello: si salva con la chat. */
+	onLivello?: ((livello: string) => void) | undefined;
 	onEnsureProject?: ((desiredName: string) => Promise<string | undefined>) | undefined;
 	onPersist?: ((messages: UiMessage[]) => void) | undefined;
 	/** Il dialogo del sistema per legare la chat a una cartella che c'è già (solo nell'app vera). */
@@ -270,6 +274,9 @@ export class Turno {
 		this.#currentProjectDir = p.projectDir;
 		this.boundFolder = p.projectDir;
 		this.chosenModelId = sceltaDiPrima ?? '';
+		// il livello della chat (#417); una chat nuova riparte dall'ultimo scelto, se il suo modello lo ha
+		this.livelloScelto =
+			p.livello ?? (this.messages.length || p.sessionId ? '' : preferences.ultimoLivello);
 		// il modello che ha risposto per ultimo, nelle chat riprese (#202)
 		const ultimo = this.messages.findLast((m) => m.role === 'assistant' && m.modello)?.modello;
 		if (ultimo) this.modelloInUso = startupState.nomeDalleCli(ultimo) ?? nomeDelModello(ultimo);
@@ -391,6 +398,32 @@ export class Turno {
 	}
 	attesa = $derived(this.attende ? m.chat_turno_controllo({ nome: this.ai.nome }) : '');
 	opzioneScelta = $derived(this.modelOptions.find((o) => o.id === this.selectedModelId));
+
+	// ---------- Il livello di ragionamento (#417): quelli che la CLI dice per il modello scelto ----------
+
+	/** Il livello scelto a mano per questa chat; vuoto = Automatico. */
+	livelloScelto = $state('');
+	/** I livelli del modello scelto, come li ha detti la CLI (vuoto = il controllo non c'è), e quello di serie se lo dice. */
+	livelliDelModello = $derived.by((): { livelli: readonly string[]; predefinito?: string } => {
+		const sel = this.selezione;
+		const cli = cliDellaScelta(sel);
+		if (!sel || !cli || sel.channel === 'api') return { livelli: [] };
+		return startupState.livelliDi(cli, sel.model, accountDellaScelta(sel));
+	});
+	/** Il livello che parte: quello scelto se il modello lo ha, se no Automatico (`default`). */
+	livello = $derived(
+		this.livelloScelto && this.livelliDelModello.livelli.includes(this.livelloScelto)
+			? this.livelloScelto
+			: 'default'
+	);
+
+	/** Una scelta dal menu del livello: vale dal messaggio dopo, si salva con la chat e fa da partenza alle chat nuove. */
+	scegliLivello = (livello: string): void => {
+		if (livello !== 'default' && !this.livelliDelModello.livelli.includes(livello)) return;
+		this.livelloScelto = livello === 'default' ? '' : livello;
+		this.#p.onLivello?.(livello);
+		preferences.setUltimoLivello(livello);
+	};
 	modello = $derived(
 		this.opzioneScelta
 			? nomeModello(this.opzioneScelta)
@@ -1546,6 +1579,9 @@ export class Turno {
 						this.messages[this.#turnAssistantIdx]!.modello = scelto.id;
 				}
 			}
+			// il livello di ragionamento (#417) va con ogni turno di una CLI, anche Automatico: così si torna indietro
+			if (routing.channel === 'subscription' || routing.channel === 'cli')
+				routing = { ...routing, effort: this.livello };
 			const cwd = this.#currentProjectDir;
 			const history = flattenHistory(messages.slice(0, -1));
 			const conDocumenti = foldTextDocuments(

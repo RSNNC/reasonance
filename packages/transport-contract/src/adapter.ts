@@ -38,6 +38,10 @@ export interface SendOptions {
 	 *  Automatico, decide la CLI). Vale per QUESTO turno (#350): se cambia rispetto al turno prima, il
 	 *  trasporto passa al modello nuovo restando nella stessa sessione. Omesso = quello che c'era. */
 	readonly model?: string;
+	/** livello di ragionamento scelto per la chat (#417), uno di quelli che la CLI ha detto per il modello; `'default'`
+	 *  o omesso = Automatico, decide la CLI. Come il modello vale per QUESTO turno: se cambia, il trasporto lo passa alla
+	 *  stessa sessione (claude dal processo vivo, le altre al lancio del turno). */
+	readonly effort?: string;
 	/** canale: `subscription` = CLI claude (nome storico), `api` = chiave API diretta,
 	 *  `cli` = un'ALTRA CLI agentica locale (#209 multi-CLI; quale la dice `cli`). Determina
 	 *  il trasporto per una sessione NUOVA (le sessioni avviate restano sul loro trasporto). */

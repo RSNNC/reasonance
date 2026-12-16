@@ -454,6 +454,37 @@ fn set_model_in(sessions: &SessionMap, session_id: &str, model: &str) -> Result<
 	Ok(true)
 }
 
+/// Cambia il livello di ragionamento della sessione VIVA restando nella stessa conversazione (#417): la richiesta
+/// `apply_flag_settings` con `effortLevel`, nella stessa coda dei turni, quindi vale dal turno che segue. Automatico =
+/// `effortLevel: null`, che torna al livello di serie. Verificato su claude 2.1.348 (16/12/2026) con `get_settings`, senza
+/// messaggi al modello: `--effort low`, poi `high` → `"effort":"high"`; poi `null` → `"effort":"medium"`, come senza flag.
+///
+/// Ritorna `false` se il processo non c'è più: chi chiama allora riparte con `--resume` e `--effort`.
+fn set_effort_in(sessions: &SessionMap, session_id: &str, effort: &str) -> Result<bool, String> {
+	let livello = if effort.is_empty() || effort == "default" {
+		serde_json::Value::Null
+	} else if crate::claude::livello_valido(effort) {
+		serde_json::Value::String(effort.to_string())
+	} else {
+		return Err(format!("livello di ragionamento non valido: {effort}"));
+	};
+	let map = sessions.lock().unwrap();
+	let Some(proc) = map.get(session_id) else {
+		return Ok(false);
+	};
+	let rid = NEXT_CONTROL_ID.fetch_add(1, Ordering::Relaxed);
+	let line = serde_json::json!({
+		"type": "control_request",
+		"request_id": format!("req-effort-{rid}"),
+		"request": { "subtype": "apply_flag_settings", "settings": { "effortLevel": livello } }
+	})
+	.to_string();
+	proc.turns
+		.send(WriterMsg::Control(line))
+		.map_err(|_| parola!("rust_agent_non_accetta_input"))?;
+	Ok(true)
+}
+
 /// Quanto il processo di prima della stessa sessione ha per uscire da sé, nelle CLI a un turno per processo.
 const ATTESA_DEL_PROCESSO_DI_PRIMA: std::time::Duration = std::time::Duration::from_secs(10);
 /// Quanto si aspetta, dopo averlo abbattuto, che il processo di prima sia uscito davvero.
@@ -487,6 +518,7 @@ pub async fn agent_start(
 	resume: bool,
 	system_prompt: Option<String>,
 	model: Option<String>,
+	effort: Option<String>,
 	cwd: Option<String>,
 	cli: String,
 	profile: Option<String>,
@@ -509,12 +541,18 @@ pub async fn agent_start(
 
 	// Gli argomenti dal modello di lancio della ricetta. Il messaggio sta negli argomenti solo per chi lo vuole lì
 	// (opencode, `{prompt}` in coda): gli altri lo leggono dallo stdin.
+	// Il livello di ragionamento (#417) va su argv: solo una parola semplice, mai un flag (`claude::livello_valido`).
+	let effort = effort.filter(|e| !e.is_empty() && e != "default");
+	if let Some(e) = effort.as_deref().filter(|e| !crate::claude::livello_valido(e)) {
+		return Err(format!("livello di ragionamento non valido: {e}"));
+	}
 	let mut args = crate::recipe::build_launch_args(
 		ricetta,
 		resume,
 		&crate::recipe::LaunchValues {
 			session_id: &session_id,
 			model: model.as_deref(),
+			effort: effort.as_deref(),
 			prompt: Some(&prompt),
 		},
 	);
@@ -730,6 +768,18 @@ pub fn agent_set_model(
 ) -> Result<bool, String> {
 	crate::webview_guard::ensure_main(&webview)?;
 	set_model_in(&state.0, &session_id, &model)
+}
+
+/// Il livello di ragionamento del processo vivo (#417), dal turno che segue; `false` = il processo non c'è più.
+#[tauri::command]
+pub fn agent_set_effort(
+	webview: tauri::Webview,
+	session_id: String,
+	effort: String,
+	state: State<'_, AgentState>,
+) -> Result<bool, String> {
+	crate::webview_guard::ensure_main(&webview)?;
+	set_effort_in(&state.0, &session_id, &effort)
 }
 
 #[cfg(test)]
@@ -962,7 +1012,7 @@ mod tests {
 					let fatti = crate::recipe::build_launch_args(
 						r,
 						resume,
-						&crate::recipe::LaunchValues { session_id: "sid-1", model: m.as_deref(), prompt: Some(prompt) },
+						&crate::recipe::LaunchValues { session_id: "sid-1", model: m.as_deref(), effort: None, prompt: Some(prompt) },
 					);
 					assert_eq!(fatti, attesi, "{cli} resume={resume} model={m:?}");
 					casi += 1;
@@ -1740,6 +1790,36 @@ mod tests {
 		stop_in(&sessions, "s1");
 	}
 
+
+	/// #417: il livello nel processo vivo di claude è `apply_flag_settings` con `effortLevel`; Automatico = `null`; un
+	/// livello che non è una parola semplice non parte; senza processo `false`, e si riparte con `--effort`.
+	#[tokio::test]
+	async fn set_effort_scrive_apply_flag_settings_e_tiene_la_sessione() {
+		let sessions: SessionMap = SessionMap::default();
+		let (on_line, mut rx) = collector();
+		start_agent_process("cat", &[], &[], "s1", "primo".into(), vec![], vec![], None, TurnStyle::ClaudeStreamJson, sessions.clone(), on_line)
+			.expect("spawn ok");
+		next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { .. })).await;
+
+		assert_eq!(set_effort_in(&sessions, "s1", "high"), Ok(true));
+		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { line } if line.contains("apply_flag_settings"))).await;
+		let AgentLine::Stdout { line } = l else { unreachable!() };
+		let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+		assert_eq!(v["type"], "control_request");
+		assert_eq!(v["request"]["settings"]["effortLevel"], "high");
+		assert!(v["request_id"].as_str().unwrap().starts_with("req-effort-"));
+
+		assert_eq!(set_effort_in(&sessions, "s1", "default"), Ok(true));
+		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { line } if line.contains("apply_flag_settings"))).await;
+		let AgentLine::Stdout { line } = l else { unreachable!() };
+		let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+		assert!(v["request"]["settings"]["effortLevel"].is_null(), "Automatico = null: {line}");
+
+		assert!(set_effort_in(&sessions, "s1", "--dangerously").is_err());
+		assert!(set_effort_in(&sessions, "s1", "alto livello").is_err());
+		assert_eq!(set_effort_in(&sessions, "manca", "high"), Ok(false), "si riparte con --resume e --effort");
+		stop_in(&sessions, "s1");
+	}
 	#[test]
 	fn set_model_senza_processo_dice_false() {
 		let sessions: SessionMap = SessionMap::default();

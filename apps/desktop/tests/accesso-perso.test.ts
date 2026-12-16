@@ -29,6 +29,7 @@ function ponte() {
 		send: async () => {},
 		interrupt: async () => {},
 		setModel: async () => true,
+		setEffort: async () => true,
 		stop: async (sid) => {
 			fermati.push(sid);
 		}

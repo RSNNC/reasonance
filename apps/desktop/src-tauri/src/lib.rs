@@ -208,6 +208,7 @@ pub fn run() {
 			agent::agent_stop,
 			agent::agent_interrupt,
 			agent::agent_set_model,
+			agent::agent_set_effort,
 			ripristino::ripristino_fotografa,
 			ripristino::ripristino_anteprima,
 			ripristino::ripristino_applica,

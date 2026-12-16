@@ -388,6 +388,39 @@ pub struct CliModel {
     pub id: String,
     pub nome: String,
     pub descrizione: Option<String>,
+    /// I livelli di ragionamento che la CLI dice per questo modello (#417), nel suo ordine: vanno al segnaposto
+    /// `{effort}` della ricetta. Vuoto = la CLI non ne dice, e il controllo non c'è.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub livelli: Vec<String>,
+    /// Il livello che la CLI usa se non se ne passa nessuno, quando lo dice (codex `default_reasoning_level`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub livello_predefinito: Option<String>,
+    /// La voce che la CLI usa con «Automatico» (claude `default`): l'interfaccia non la mostra come un modello, ne
+    /// prende i livelli per Automatico.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub automatico: bool,
+}
+
+/// I livelli da un elenco JSON di stringhe o di oggetti con `effort` (codex `supported_reasoning_levels`). Solo
+/// parole semplici: un livello finisce su argv.
+fn livelli_da(v: &Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|l| l.as_str().or_else(|| l["effort"].as_str()))
+        .filter(|l| livello_valido(l))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Un livello va su argv (`--effort x`, `model_reasoning_effort=x`, `--variant x`): solo minuscole, cifre, `-` e `_`,
+/// mai in testa un trattino.
+pub(crate) fn livello_valido(l: &str) -> bool {
+    !l.is_empty()
+        && l.len() <= 32
+        && !l.starts_with('-')
+        && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
 const ATTESA_MODELLI: Duration = Duration::from_secs(20);
@@ -411,13 +444,17 @@ fn modelli_claude(riga: &str) -> Option<Vec<CliModel>> {
             .iter()
             .filter_map(|m| {
                 let id = m["value"].as_str()?;
-                if id == "default" || id.starts_with("claude-") {
+                if id.starts_with("claude-") {
                     return None;
                 }
                 Some(CliModel {
                     id: id.to_string(),
                     nome: m["displayName"].as_str().unwrap_or(id).to_string(),
                     descrizione: m["description"].as_str().map(str::to_string),
+                    // #417, claude 2.1.348: `supportsEffort` e `supportedEffortLevels` per modello
+                    livelli: if m["supportsEffort"] == true { livelli_da(&m["supportedEffortLevels"]) } else { Vec::new() },
+                    livello_predefinito: None,
+                    automatico: id == "default",
                 })
             })
             .collect(),
@@ -445,6 +482,10 @@ fn modelli_codex(json: &str) -> Vec<CliModel> {
                     id: id.to_string(),
                     nome: m["display_name"].as_str().unwrap_or(id).to_string(),
                     descrizione: m["description"].as_str().map(str::to_string),
+                    // #417, codex-cli 0.178.0: `supported_reasoning_levels` [{effort, description}] e `default_reasoning_level`
+                    livelli: livelli_da(&m["supported_reasoning_levels"]),
+                    livello_predefinito: m["default_reasoning_level"].as_str().filter(|l| livello_valido(l)).map(str::to_string),
+                    automatico: false,
                 },
             ))
         })
@@ -460,8 +501,38 @@ fn modelli_opencode(testo: &str) -> Vec<CliModel> {
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && l.contains('/') && !l.contains(' '))
-        .map(|l| CliModel { id: l.to_string(), nome: l.to_string(), descrizione: None })
+        .map(|l| CliModel { id: l.to_string(), nome: l.to_string(), descrizione: None, livelli: Vec::new(), livello_predefinito: None, automatico: false })
         .collect()
+}
+
+/// I modelli di opencode da `opencode models --verbose` (1.17.13, #417): per ogni modello una riga `provider/modello` e
+/// poi il suo JSON, le cui `variants` sono i livelli di ragionamento (`--variant`). Una riga che non è un modello o un JSON
+/// che non si legge si salta: il modello resta, senza livelli.
+fn modelli_opencode_verbose(testo: &str) -> Vec<CliModel> {
+    let mut out: Vec<CliModel> = Vec::new();
+    let mut json = String::new();
+    let chiudi = |out: &mut Vec<CliModel>, json: &mut String| {
+        if let (Some(ultimo), Ok(v)) = (out.last_mut(), serde_json::from_str::<Value>(json.trim())) {
+            ultimo.livelli = v["variants"]
+                .as_object()
+                .map(|o| o.keys().filter(|k| livello_valido(k)).cloned().collect())
+                .unwrap_or_default();
+        }
+        json.clear();
+    };
+    for riga in testo.lines() {
+        let r = riga.trim_end();
+        let e_modello = !r.starts_with(char::is_whitespace) && r.contains('/') && !r.contains(' ') && !r.starts_with('{') && !r.starts_with('"');
+        if e_modello {
+            chiudi(&mut out, &mut json);
+            out.push(CliModel { id: r.to_string(), nome: r.to_string(), descrizione: None, livelli: Vec::new(), livello_predefinito: None, automatico: false });
+        } else if !out.is_empty() {
+            json.push_str(riga);
+            json.push('\n');
+        }
+    }
+    chiudi(&mut out, &mut json);
+    out
 }
 
 /// Chiede a claude i suoi modelli: si lancia senza turno, si manda `initialize` sull'ingresso, si
@@ -523,7 +594,7 @@ pub async fn cli_models(app: tauri::AppHandle, cli: String, profile: Option<Stri
     let lavoro = async {
         match elenco.reader {
             L::ClaudeInitialize => chiedi_modelli_a_claude(&exe, &elenco.args, &ambiente).await,
-            L::CodexModelsJson | L::Lines => {
+            L::CodexModelsJson | L::Lines | L::OpencodeModelsVerbose => {
                 let mut cmd = comando_tokio(&exe);
                 cmd.args(&elenco.args)
                     .envs(ambiente.iter().map(|(k, v)| (k.as_str(), v.as_str())))
@@ -534,10 +605,10 @@ pub async fn cli_models(app: tauri::AppHandle, cli: String, profile: Option<Stri
                     .kill_on_drop(true);
                 let out = cmd.output().await.map_err(|e| e.to_string())?;
                 let testo = String::from_utf8_lossy(&out.stdout);
-                Ok(if elenco.reader == L::CodexModelsJson {
-                    modelli_codex(&testo)
-                } else {
-                    modelli_opencode(&testo)
+                Ok(match elenco.reader {
+                    L::CodexModelsJson => modelli_codex(&testo),
+                    L::OpencodeModelsVerbose => modelli_opencode_verbose(&testo),
+                    _ => modelli_opencode(&testo),
                 })
             }
         }
@@ -737,6 +808,53 @@ mod tests {
         assert!(cli_program("").is_err());
     }
 
+    // ── #417: i livelli di ragionamento, dalle uscite VERE delle CLI (16/12/2026) ──
+    #[test]
+    fn livelli_di_claude_dalla_risposta_a_initialize() {
+        // claude 2.1.348: la voce `default` (= Automatico) porta i suoi livelli; Haiku 4.5 senza `supportsEffort` non ne ha
+        let riga = r#"{"type":"control_response","response":{"subtype":"success","request_id":"reasonance-modelli","response":{"models":[
+            {"value":"default","resolvedModel":"claude-opus-5-5","displayName":"Default (recommended)","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"]},
+            {"value":"sonnet","displayName":"Sonnet 5.5","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh","max"]},
+            {"value":"haiku","displayName":"Haiku 4.5","supportsThinkingOff":true}]}}}"#;
+        let m = modelli_claude(&riga.replace('\n', "")).expect("è la risposta");
+        assert_eq!(m.len(), 3);
+        assert!(m[0].automatico && m[0].id == "default");
+        assert_eq!(m[0].livelli, ["low", "medium", "high", "xhigh", "max"]);
+        assert!(!m[1].automatico);
+        assert_eq!(m[1].livelli.len(), 5);
+        assert!(m[2].livelli.is_empty(), "senza supportsEffort niente livelli");
+    }
+
+    #[test]
+    fn livelli_di_codex_e_il_suo_predefinito() {
+        // codex-cli 0.178.0, `codex debug models` (accorciato)
+        let json = r#"{"models":[{"slug":"gpt-6.3-astra","display_name":"GPT-6.3 Astra","visibility":"list","priority":1,
+            "default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"low","description":"Fast"},{"effort":"high","description":"Deep"},{"effort":"$(rm -rf)","description":"x"}]}]}"#;
+        let m = modelli_codex(json);
+        assert_eq!(m[0].livelli, ["low", "high"], "un livello che non è una parola semplice non passa");
+        assert_eq!(m[0].livello_predefinito.as_deref(), Some("low"));
+    }
+
+    #[test]
+    fn livelli_di_opencode_dalle_varianti() {
+        // opencode 1.17.13, `opencode models --verbose` (accorciato): riga del modello, poi il suo JSON
+        let testo = "opencode/big-pickle\n{\n  \"id\": \"big-pickle\",\n  \"variants\": {}\n}\nopencode/muse-ember-1.1-free\n{\n  \"id\": \"muse\",\n  \"variants\": {\n    \"low\": {},\n    \"max\": {\"x\": 1}\n  }\n}\n";
+        let m = modelli_opencode_verbose(testo);
+        assert_eq!(m.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["opencode/big-pickle", "opencode/muse-ember-1.1-free"]);
+        assert!(m[0].livelli.is_empty());
+        assert_eq!(m[1].livelli, ["low", "max"]);
+    }
+
+    #[test]
+    fn un_livello_e_una_parola_semplice() {
+        for ok in ["low", "xhigh", "max", "very-high", "level_2"] {
+            assert!(livello_valido(ok), "{ok}");
+        }
+        for no in ["", "-x", "--effort", "High", "a b", "x;y", "a\"b", &"a".repeat(33)] {
+            assert!(!livello_valido(no), "{no:?}");
+        }
+    }
+
     // ── #350: i modelli, dalle uscite VERE delle CLI (04/11/2026) ──
 
     #[test]
@@ -752,9 +870,11 @@ mod tests {
         ]}}}"#;
         let m = modelli_claude(&riga.replace('\n', "")).expect("è la risposta");
         let ids: Vec<&str> = m.iter().map(|x| x.id.as_str()).collect();
-        assert_eq!(ids, ["opus", "fable", "sonnet", "haiku"], "alias sì, default e versioni fissate no");
-        assert_eq!(m[1].nome, "Fable 5.1");
-        assert_eq!(m[1].descrizione.as_deref(), Some("For your toughest challenges"));
+        // `default` resta, segnata come la voce di Automatico (#417: ne servono i livelli); le versioni fissate no
+        assert_eq!(ids, ["default", "opus", "fable", "sonnet", "haiku"], "alias sì, versioni fissate no");
+        assert!(m[0].automatico && !m[1].automatico);
+        assert_eq!(m[2].nome, "Fable 5.1");
+        assert_eq!(m[2].descrizione.as_deref(), Some("For your toughest challenges"));
         // le altre righe (gli hook all'avvio, una risposta a un'altra richiesta) non sono la risposta
         assert!(modelli_claude(r#"{"type":"system","subtype":"hook_started"}"#).is_none());
         assert!(modelli_claude(r#"{"type":"control_response","response":{"request_id":"m1"}}"#).is_none());

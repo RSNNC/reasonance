@@ -42,6 +42,7 @@ fn main() {
             "agent_stop",
             "agent_interrupt",
             "agent_set_model",
+            "agent_set_effort",
             // il punto di ripristino dei file del progetto (#353)
             "ripristino_fotografa",
             "ripristino_anteprima",

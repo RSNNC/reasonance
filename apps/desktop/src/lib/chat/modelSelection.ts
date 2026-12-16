@@ -189,6 +189,8 @@ export function instradamento(sel: ModelSelection | null | undefined): {
 	cli?: string;
 	model?: string;
 	profile?: string;
+	/** il livello di ragionamento (#417): lo aggiunge il turno, dalla scelta della chat */
+	effort?: string;
 } {
 	if (sel?.channel === 'api') return { channel: 'api', provider: sel.provider, model: sel.modelId };
 	// l'account della chat (#373) va al trasporto a ogni turno, come il modello: la conversazione vive nel suo account
@@ -295,7 +297,7 @@ export function buildModelOptions(args: {
 	 * I modelli che ogni CLI ha detto di avere (#350, `cli_models`): se ci sono, il menu usa quelli. Quelli di un account
 	 * aggiunto (#373) hanno la chiave `<cli>@<account>`: dipendono dal suo abbonamento.
 	 */
-	modelli?: Partial<Record<string, readonly { id: string; nome: string }[]>>;
+	modelli?: Partial<Record<string, readonly { id: string; nome: string; automatico?: boolean }[]>>;
 	/**
 	 * Gli account di una AI che ne ha più d'uno (#373): `id` `null` è quello che la CLI ha già sul computer. Per ognuno il
 	 * menu ha le sue voci, ciascuna con l'account nella scelta e nel nome. Senza (o con un account solo) la AI è come
@@ -319,7 +321,9 @@ export function buildModelOptions(args: {
 		account?: string | null
 	): readonly { model: string; label: string }[] => {
 		// i modelli di un account sono i suoi; finché non li ha detti valgono quelli della CLI
-		const detti = (account && args.modelli?.[chiaveModelli(cli, account)]) || args.modelli?.[cli];
+		const tutti = (account && args.modelli?.[chiaveModelli(cli, account)]) || args.modelli?.[cli];
+		// la voce di Automatico della CLI (Claude `default`, #417) porta solo i livelli: Automatico lo aggiunge il menu
+		const detti = tutti?.filter((x) => !x.automatico);
 		if (!detti?.length) return diSempre;
 		return [
 			{ model: 'default', label: m.chat_modello_automatico() },

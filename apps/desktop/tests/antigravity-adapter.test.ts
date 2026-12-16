@@ -47,6 +47,9 @@ function fakeBridge() {
 		async setModel() {
 			throw new Error('un processo per turno: il modello va col turno, non con set_model');
 		},
+		async setEffort() {
+			return true;
+		},
 		async interrupt() {
 			throw new Error('antigravity non usa la control-line di interrupt');
 		},

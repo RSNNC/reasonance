@@ -80,6 +80,12 @@ export interface ModelloCli {
 	id: string;
 	nome: string;
 	descrizione: string | null;
+	/** I livelli di ragionamento che la CLI dice per questo modello (#417), nel suo ordine. Assente = nessuno. */
+	livelli?: string[];
+	/** Il livello che la CLI usa senza flag, quando lo dice (Codex). */
+	livello_predefinito?: string;
+	/** La voce di «Automatico» della CLI (Claude `default`): non è un modello del menu, ne porta i livelli. */
+	automatico?: boolean;
 }
 
 /** `true` se giriamo dentro Tauri. In browser-dev (`pnpm dev`, niente Rust) no. */

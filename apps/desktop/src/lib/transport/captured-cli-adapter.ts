@@ -103,6 +103,10 @@ export class CapturedIdCliAdapter implements Adapter {
 				resume,
 				...(options.profile ? { profile: options.profile } : {}),
 				...(options.model !== undefined ? { model: options.model } : {}),
+				// il livello di ragionamento (#417): queste CLI fanno un processo per turno, il livello va al lancio
+				...(options.effort !== undefined && options.effort !== 'default'
+					? { effort: options.effort }
+					: {}),
 				...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
 				// le immagini: il lato Rust le scrive nella cartella del progetto e le passa come la CLI le vuole (`-i`
 				// per Codex, `@percorso` nel testo per Antigravity). Prima qui mancavano, e non arrivavano mai (#304; prova

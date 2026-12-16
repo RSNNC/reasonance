@@ -82,6 +82,11 @@
 				"when": "model",
 				"skipIf": ["", "default"],
 				"args": ["--model", "{model}"]
+			},
+			{
+				"when": "effort",
+				"skipIf": ["", "default"],
+				"args": ["--effort", "{effort}"]
 			}
 		],
 		"resume": [
@@ -104,9 +109,14 @@
 				"when": "model",
 				"skipIf": ["", "default"],
 				"args": ["--model", "{model}"]
+			},
+			{
+				"when": "effort",
+				"skipIf": ["", "default"],
+				"args": ["--effort", "{effort}"]
 			}
 		],
-		"placeholders": ["sessionId", "model"]
+		"placeholders": ["sessionId", "model", "effort"]
 	},
 	"access": {
 		"args": ["auth", "status", "--json"],

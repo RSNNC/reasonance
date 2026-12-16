@@ -53,6 +53,11 @@
 				"when": "model",
 				"skipIf": ["", "default"],
 				"args": ["-m", "{model}"]
+			},
+			{
+				"when": "effort",
+				"skipIf": ["", "default"],
+				"args": ["-c", "model_reasoning_effort=\"{effort}\""]
 			}
 		],
 		"resume": [
@@ -66,9 +71,14 @@
 				"when": "model",
 				"skipIf": ["", "default"],
 				"args": ["-m", "{model}"]
+			},
+			{
+				"when": "effort",
+				"skipIf": ["", "default"],
+				"args": ["-c", "model_reasoning_effort=\"{effort}\""]
 			}
 		],
-		"placeholders": ["sessionId", "model"]
+		"placeholders": ["sessionId", "model", "effort"]
 	},
 	"access": {
 		"args": ["login", "status"],

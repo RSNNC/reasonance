@@ -19,6 +19,7 @@ function ponte() {
 		},
 		send: async () => {},
 		setModel: async () => true,
+		setEffort: async () => true,
 		interrupt: async () => {},
 		stop: async () => {}
 	};

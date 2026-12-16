@@ -63,6 +63,7 @@
 		sessionId,
 		projectDir,
 		modelSel,
+		livello,
 		chatKey,
 		titolo = '',
 		initialDraft,
@@ -74,6 +75,7 @@
 		onSessionId,
 		onFirstMessage,
 		onModelSel,
+		onLivello,
 		onEnsureProject,
 		onPersist,
 		onDraft,
@@ -96,6 +98,8 @@
 		projectDir?: string;
 		/** Il modello fissato sulla chat; assente = chat nuova, si sceglie dal menu. */
 		modelSel?: ModelSelection;
+		/** il livello di ragionamento salvato con la chat (#417) */
+		livello?: string;
 		/** L'id della chat: la chiave del registro della storia. */
 		chatKey?: string;
 		/** Il titolo della chat: il nome della testata quando la chat non ha una cartella. */
@@ -114,6 +118,7 @@
 		onSessionId?: (id: string) => void;
 		onFirstMessage?: (text: string) => void;
 		onModelSel?: (sel: ModelSelection) => void;
+		onLivello?: (livello: string) => void;
 		onEnsureProject?: (desiredName: string) => Promise<string | undefined>;
 		onPersist?: (messages: UiMessage[]) => void;
 		onDraft?: (text: string) => void;
@@ -161,6 +166,10 @@
 					},
 					get onModelSel() {
 						return onModelSel;
+					},
+					livello,
+					get onLivello() {
+						return onLivello;
 					},
 					get onEnsureProject() {
 						return onEnsureProject;

@@ -1027,3 +1027,44 @@ describe('0.8.0 — più account della stessa AI: la ricetta dice dove sta la ca
 		expect(leggi('codex').account).toBeUndefined();
 	});
 });
+
+describe('0.9.0 — il livello di ragionamento: un segnaposto in più, e opencode che dice i suoi (#417)', () => {
+	const CON_LIVELLO: TransportRecipe = {
+		...CODEX,
+		launch: {
+			...CODEX.launch,
+			newSession: [
+				...CODEX.launch.newSession,
+				{ when: 'effort', skipIf: [''], args: ['-c', 'model_reasoning_effort={effort}'] }
+			],
+			placeholders: ['sessionId', 'model', 'effort']
+		}
+	};
+
+	it('`{effort}` passa in un gruppo condizionale dichiarato, come `{model}`', () => {
+		expect(() => validateTransportRecipe(CON_LIVELLO, FIRST_PARTY)).not.toThrow();
+	});
+
+	it('`{effort}` non dichiarato nei segnaposto è un errore, come ogni altro', () => {
+		rifiuta(
+			{ ...CON_LIVELLO, launch: { ...CON_LIVELLO.launch, placeholders: ['sessionId', 'model'] } },
+			'launch.newSession[5].when'
+		);
+	});
+
+	it('opencode `models --verbose` è un lettore del nucleo; uno inventato no', () => {
+		expect(() =>
+			validateTransportRecipe(
+				{
+					...OPENCODE,
+					modelList: { args: ['models', '--verbose'], reader: 'opencode-models-verbose' }
+				},
+				FIRST_PARTY
+			)
+		).not.toThrow();
+		rifiuta(
+			{ ...OPENCODE, modelList: { args: ['models'], reader: 'livelli-inventati' } },
+			'modelList.reader'
+		);
+	});
+});

@@ -54,6 +54,7 @@
 		"allow-agent-stop",
 		"allow-agent-interrupt",
 		"allow-agent-set-model",
+		"allow-agent-set-effort",
 		"allow-ripristino-fotografa",
 		"allow-ripristino-anteprima",
 		"allow-ripristino-applica",

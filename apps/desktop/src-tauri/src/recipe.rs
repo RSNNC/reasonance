@@ -157,6 +157,9 @@ pub(crate) enum ModelListReader {
     CodexModelsJson,
     #[serde(rename = "lines")]
     Lines,
+    /// opencode `models --verbose`: i modelli con le loro `variants`, i livelli di ragionamento (#417).
+    #[serde(rename = "opencode-models-verbose")]
+    OpencodeModelsVerbose,
 }
 
 #[derive(Debug, Deserialize)]
@@ -307,6 +310,8 @@ impl Recipe {
 pub(crate) struct LaunchValues<'a> {
     pub session_id: &'a str,
     pub model: Option<&'a str>,
+    /// Il livello di ragionamento della chat (#417), uno di quelli che la CLI ha detto; `None` o vuoto = Automatico.
+    pub effort: Option<&'a str>,
     pub prompt: Option<&'a str>,
 }
 
@@ -315,6 +320,7 @@ impl LaunchValues<'_> {
         match name {
             "sessionId" => Some(self.session_id),
             "model" => self.model,
+            "effort" => self.effort,
             "prompt" => self.prompt,
             _ => None,
         }
@@ -322,7 +328,7 @@ impl LaunchValues<'_> {
 
     fn substitute(&self, s: &str) -> String {
         let mut out = s.to_string();
-        for token in ["sessionId", "model", "prompt"] {
+        for token in ["sessionId", "model", "effort", "prompt"] {
             let needle = format!("{{{token}}}");
             if out.contains(&needle) {
                 out = out.replace(&needle, self.get(token).unwrap_or(""));
@@ -407,12 +413,40 @@ mod tests {
             "opencode" => "--auto",
             altra => panic!("CLI senza il suo flag di autonomia in questa prova: {altra}"),
         };
-        let v = LaunchValues { session_id: "sid-1", model: None, prompt: Some("ciao") };
+        let v = LaunchValues { session_id: "sid-1", model: None, effort: None, prompt: Some("ciao") };
         assert_eq!(REGISTRY.len(), 6);
         for (cli, r) in REGISTRY.iter() {
             for resume in [false, true] {
                 let a = build_launch_args(r, resume, &v);
                 assert!(a.iter().any(|x| x == flag(cli)), "{cli} resume={resume} non parte autonoma: {a:?}");
+            }
+        }
+    }
+
+    /// #417: il livello arriva come lo vuole ogni CLI (claude `--effort`, codex il valore TOML di `-c`, opencode
+    /// `--variant` prima del messaggio), nella sessione nuova e alla ripresa; Automatico e le CLI senza livelli: niente.
+    #[test]
+    fn il_livello_di_ragionamento_arriva_a_ogni_cli_che_lo_conosce() {
+        let con = LaunchValues { session_id: "sid-1", model: Some("default"), effort: Some("high"), prompt: Some("ciao") };
+        let auto = LaunchValues { effort: Some("default"), ..LaunchValues { session_id: "sid-1", model: None, effort: None, prompt: Some("ciao") } };
+        for resume in [false, true] {
+            let a = build_launch_args(get("claude").unwrap(), resume, &con);
+            let i = a.iter().position(|x| x == "--effort").expect("claude --effort");
+            assert_eq!(a[i + 1], "high");
+            let a = build_launch_args(get("codex").unwrap(), resume, &con);
+            let i = a.iter().position(|x| x == "model_reasoning_effort=\"high\"").expect("codex -c");
+            assert_eq!(a[i - 1], "-c");
+            let a = build_launch_args(get("opencode").unwrap(), resume, &con);
+            let i = a.iter().position(|x| x == "--variant").expect("opencode --variant");
+            assert_eq!(a[i + 1], "high");
+            assert_eq!(a.last().map(String::as_str), Some("ciao"), "il messaggio resta in coda");
+            for cli in ["claude", "codex", "opencode", "qwen", "qoder", "antigravity"] {
+                let a = build_launch_args(get(cli).unwrap(), resume, &auto);
+                assert!(!a.iter().any(|x| x == "--effort" || x == "--variant" || x.contains("reasoning")), "{cli} Automatico: {a:?}");
+            }
+            for cli in ["qwen", "qoder", "antigravity"] {
+                let a = build_launch_args(get(cli).unwrap(), resume, &con);
+                assert!(!a.iter().any(|x| x.contains("high")), "{cli} non ha livelli: {a:?}");
             }
         }
     }
@@ -426,7 +460,7 @@ mod tests {
     /// le altre quattro non sono installate. Una ricetta che aggiunge `--disallowedTools` senza averlo provato fallisce qui.
     #[test]
     fn claude_parte_senza_lo_strumento_delle_domande_e_i_permessi_non_cambiano() {
-        let v = LaunchValues { session_id: "sid-1", model: Some("opus"), prompt: Some("ciao") };
+        let v = LaunchValues { session_id: "sid-1", model: Some("opus"), effort: None, prompt: Some("ciao") };
         let claude = get("claude").unwrap();
         for resume in [false, true] {
             let a = build_launch_args(claude, resume, &v);
@@ -487,7 +521,7 @@ mod tests {
     #[test]
     fn i_gruppi_condizionali_saltano_automatico() {
         let r = get("antigravity").unwrap();
-        let senza = LaunchValues { session_id: "s", model: Some("default"), prompt: None };
+        let senza = LaunchValues { session_id: "s", model: Some("default"), effort: None, prompt: None };
         assert!(!build_launch_args(r, false, &senza).iter().any(|a| a == "--model"));
         let con = LaunchValues { model: Some("gemini-3.1-pro-high"), ..senza };
         let a = build_launch_args(r, false, &con);

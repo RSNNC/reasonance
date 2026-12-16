@@ -49,6 +49,7 @@ function harness() {
 			calls.interrupts.push(sessionId);
 		},
 		setModel: async () => true,
+		setEffort: async () => true,
 		stop: async (sessionId) => {
 			calls.stops.push(sessionId);
 		}
@@ -183,6 +184,7 @@ function qwenHarness() {
 			interrupts.push(sid);
 		},
 		setModel: async () => true,
+		setEffort: async () => true,
 		stop: async (sid) => {
 			stops.push(sid);
 		}
@@ -247,7 +249,9 @@ function bancoModelli(opts: { modelSwitch?: 'control' | 'riavvio'; processoVivo?
 	const bridge: TauriBridge = {
 		start: async (args, cb) => {
 			righe.push(cb);
-			log.push(`start resume=${args.resume} model=${args.model ?? '-'}`);
+			log.push(
+				`start resume=${args.resume} model=${args.model ?? '-'}${args.effort ? ` effort=${args.effort}` : ''}`
+			);
 		},
 		send: async (_sid, text) => {
 			log.push(`send ${text}`);
@@ -255,6 +259,10 @@ function bancoModelli(opts: { modelSwitch?: 'control' | 'riavvio'; processoVivo?
 		interrupt: async () => {},
 		setModel: async (_sid, model) => {
 			log.push(`setModel ${model}`);
+			return opts.processoVivo ?? true;
+		},
+		setEffort: async (_sid, effort) => {
+			log.push(`setEffort ${effort}`);
 			return opts.processoVivo ?? true;
 		},
 		stop: async () => {
@@ -353,4 +361,51 @@ test('al lancio passa la scelta «Reasonance coautore»: accesa di serie, spenta
 	await h2.adapter.send({ prompt: 'ciao' });
 	expect(h2.calls.started[0]?.coautore).toBe(false);
 	preferences.setCoautore(true);
+});
+
+// ── #417: il livello di ragionamento nella stessa conversazione ──
+
+test('#417 claude: il livello parte con il processo, poi cambia nel processo vivo; Automatico non va su argv', async () => {
+	const b = bancoModelli();
+	await b.adapter.send({ prompt: 'uno', model: 'opus', effort: 'high' });
+	b.righe[0]?.({ kind: 'stdout', line: RESULT_OK });
+	await b.adapter.send({ prompt: 'due', sessionId: 's', model: 'opus', effort: 'high' });
+	await b.adapter.send({ prompt: 'tre', sessionId: 's', model: 'opus', effort: 'max' });
+	// di nuovo Automatico: la richiesta va, così il livello torna quello di serie
+	await b.adapter.send({ prompt: 'quattro', sessionId: 's', model: 'opus', effort: 'default' });
+	// modello e livello insieme: prima il modello, poi il livello
+	await b.adapter.send({ prompt: 'cinque', sessionId: 's', model: 'sonnet', effort: 'low' });
+	expect(b.log).toEqual([
+		'start resume=false model=opus effort=high',
+		'send due',
+		'setEffort max',
+		'send tre',
+		'setEffort default',
+		'send quattro',
+		'setModel sonnet',
+		'setEffort low',
+		'send cinque'
+	]);
+	const c = bancoModelli();
+	await c.adapter.send({ prompt: 'uno', effort: 'default' });
+	expect(c.log).toEqual(['start resume=false model=-']);
+});
+
+test("#417 se il processo non c'è più, o la CLI cambia per riavvio, si riprende la sessione con il livello nuovo", async () => {
+	const b = bancoModelli({ processoVivo: false });
+	await b.adapter.send({ prompt: 'uno', effort: 'low' });
+	await b.adapter.send({ prompt: 'due', sessionId: 's', effort: 'high' });
+	expect(b.log).toEqual([
+		'start resume=false model=- effort=low',
+		'setEffort high',
+		'start resume=true model=- effort=high'
+	]);
+	const r = bancoModelli({ modelSwitch: 'riavvio' });
+	await r.adapter.send({ prompt: 'uno', effort: 'low' });
+	await r.adapter.send({ prompt: 'due', sessionId: 's', effort: 'high' });
+	expect(r.log).toEqual([
+		'start resume=false model=- effort=low',
+		'stop',
+		'start resume=true model=- effort=high'
+	]);
 });

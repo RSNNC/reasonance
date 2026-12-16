@@ -31,6 +31,8 @@ export interface TauriBridge {
 			resume: boolean;
 			systemPrompt?: string;
 			model?: string;
+			/** livello di ragionamento (#417); omesso = Automatico */
+			effort?: string;
 			/** cartella di progetto: la CLI ci gira dentro (`current_dir`) */
 			cwd?: string;
 			/** immagini allegate al primo turno (#58) */
@@ -58,6 +60,9 @@ export interface TauriBridge {
 	/** Cambia il modello del processo vivo dal turno dopo (control-line `set_model`, #350). `false` = il
 	 *  processo non c'è più. */
 	setModel(sessionId: string, model: string): Promise<boolean>;
+	/** Cambia il livello di ragionamento del processo vivo dal turno dopo (`apply_flag_settings`, #417). `false` = il
+	 *  processo non c'è più. */
+	setEffort(sessionId: string, effort: string): Promise<boolean>;
 	stop(sessionId: string): Promise<void>;
 }
 
@@ -74,6 +79,7 @@ export const tauriBridge: TauriBridge = {
 			resume: args.resume,
 			systemPrompt: args.systemPrompt ?? null,
 			model: args.model ?? null,
+			effort: args.effort ?? null,
 			cwd: args.cwd ?? null,
 			cli: args.cli,
 			profile: args.profile ?? null,
@@ -85,6 +91,7 @@ export const tauriBridge: TauriBridge = {
 		invoke('agent_send', { sessionId, text, images: images ?? [], documents: documents ?? [] }),
 	interrupt: (sessionId) => invoke('agent_interrupt', { sessionId }),
 	setModel: (sessionId, model) => invoke<boolean>('agent_set_model', { sessionId, model }),
+	setEffort: (sessionId, effort) => invoke<boolean>('agent_set_effort', { sessionId, effort }),
 	stop: (sessionId) => invoke('agent_stop', { sessionId })
 };
 
@@ -121,6 +128,8 @@ interface SessionState {
 	interrupted: boolean;
 	/** Il modello con cui gira il processo (`undefined` o `'default'` = Automatico). */
 	model: string | undefined;
+	/** Il livello di ragionamento con cui gira il processo (`undefined` o `'default'` = Automatico, #417). */
+	effort: string | undefined;
 	/** La sessione è nata con questo processo (non ripresa dal disco). */
 	readonly nuova: boolean;
 	/** Almeno un turno è finito bene. */
@@ -180,7 +189,10 @@ export class TauriAdapter implements Adapter {
 		const nonAvviata = options.sessionId != null && this.nonAvviate.delete(options.sessionId);
 		const sessionId = nonAvviata ? this.newSessionId() : (options.sessionId ?? this.newSessionId());
 		const existing = this.sessions.get(sessionId);
-		if (existing && (await this.restaSulProcesso(sessionId, existing, options.model))) {
+		if (
+			existing &&
+			(await this.restaSulProcesso(sessionId, existing, options.model, options.effort))
+		) {
 			existing.inFlight = true;
 			existing.interrupted = false;
 			await this.bridge.send(sessionId, options.prompt, options.images, options.documents);
@@ -188,6 +200,7 @@ export class TauriAdapter implements Adapter {
 		}
 		// Il modello per-turno (dal selettore) ha precedenza su quello di costruzione.
 		const model = options.model ?? existing?.model ?? this.model;
+		const effort = options.effort ?? existing?.effort;
 		// sessionId fornito dal chiamante ma processo non attivo = chat ripresa → `--resume`.
 		const resume = options.sessionId != null && !nonAvviata;
 		const state: SessionState = {
@@ -195,6 +208,7 @@ export class TauriAdapter implements Adapter {
 			inFlight: true,
 			interrupted: false,
 			model,
+			effort,
 			nuova: !resume,
 			riuscita: false,
 			accessoPerso: false
@@ -212,6 +226,7 @@ export class TauriAdapter implements Adapter {
 				...(options.profile ? { profile: options.profile } : {}),
 				...(this.systemPrompt !== undefined ? { systemPrompt: this.systemPrompt } : {}),
 				...(model !== undefined ? { model } : {}),
+				...(effort !== undefined && effort !== 'default' ? { effort } : {}),
 				...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
 				...(options.images !== undefined ? { images: options.images } : {}),
 				...(options.documents !== undefined ? { documents: options.documents } : {})
@@ -235,16 +250,26 @@ export class TauriAdapter implements Adapter {
 	private async restaSulProcesso(
 		sessionId: string,
 		state: SessionState,
-		model: string | undefined
+		model: string | undefined,
+		effort: string | undefined
 	): Promise<boolean> {
-		if (model === undefined || stessoModello(model, state.model)) return true;
+		const cambiaModello = model !== undefined && !stessoModello(model, state.model);
+		// il livello (#417) si cambia come il modello: dal processo vivo, o con un processo nuovo sulla stessa sessione
+		const cambiaLivello = effort !== undefined && !stessoModello(effort, state.effort);
+		if (!cambiaModello && !cambiaLivello) return true;
 		if (this.modelSwitch === 'riavvio') {
 			// il processo vecchio se ne va prima che il nuovo riapra la stessa sessione dal disco
 			await this.bridge.stop(sessionId);
 			return false;
 		}
-		if (!(await this.bridge.setModel(sessionId, model))) return false;
-		state.model = model;
+		if (cambiaModello) {
+			if (!(await this.bridge.setModel(sessionId, model))) return false;
+			state.model = model;
+		}
+		if (cambiaLivello) {
+			if (!(await this.bridge.setEffort(sessionId, effort))) return false;
+			state.effort = effort;
+		}
 		return true;
 	}
 

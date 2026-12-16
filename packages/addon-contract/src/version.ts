@@ -5,7 +5,7 @@
 // first add-on has validated the contract (the MV2→MV3 lesson).
 
 /** Current contract version exposed by the host. */
-export const CONTRACT_VERSION = '0.8.0';
+export const CONTRACT_VERSION = '0.9.0';
 
 interface Semver {
 	readonly major: number;

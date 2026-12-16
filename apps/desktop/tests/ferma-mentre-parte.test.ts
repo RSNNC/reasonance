@@ -20,6 +20,7 @@ function ponteLento() {
 		},
 		send: async () => {},
 		setModel: async () => true,
+		setEffort: async () => true,
 		interrupt: async (sid) => {
 			fatto.interrupts.push(sid);
 		},

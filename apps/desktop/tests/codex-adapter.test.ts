@@ -13,7 +13,7 @@ const TURN_DONE =
 	'{"type":"turn.completed","usage":{"input_tokens":240,"cached_input_tokens":0,"output_tokens":22}}';
 
 function fakeBridge() {
-	const starts: Array<{ sessionId: string; resume: boolean; cli?: string }> = [];
+	const starts: Array<{ sessionId: string; resume: boolean; cli?: string; effort?: string }> = [];
 	const stops: string[] = [];
 	let onLine: ((l: AgentLine) => void) | undefined;
 	const bridge: TauriBridge = {
@@ -21,7 +21,8 @@ function fakeBridge() {
 			starts.push({
 				sessionId: args.sessionId,
 				resume: args.resume,
-				...(args.cli !== undefined ? { cli: args.cli } : {})
+				...(args.cli !== undefined ? { cli: args.cli } : {}),
+				...(args.effort !== undefined ? { effort: args.effort } : {})
 			});
 			onLine = cb;
 		},
@@ -30,6 +31,11 @@ function fakeBridge() {
 		},
 		async setModel() {
 			throw new Error('un processo per turno: il modello va col turno, non con set_model');
+		},
+		async setEffort() {
+			throw new Error(
+				'un processo per turno: il livello va col turno, non con apply_flag_settings'
+			);
 		},
 		async interrupt() {
 			throw new Error('codex non usa la control-line di interrupt');
@@ -111,6 +117,11 @@ test('#3: il processo di prima esce quando il turno dopo è già partito, e il t
 		async setModel() {
 			return false;
 		},
+		async setEffort() {
+			throw new Error(
+				'un processo per turno: il livello va col turno, non con apply_flag_settings'
+			);
+		},
 		async interrupt() {},
 		async stop() {}
 	};
@@ -138,4 +149,26 @@ test('#3: il processo di prima esce quando il turno dopo è già partito, e il t
 	linee[1]!({ kind: 'exit', code: 0 });
 	expect(events.some((e) => e.type === 'error')).toBe(false);
 	expect(events.filter((e) => e.type === 'done').map((e) => e.status)).toEqual(['ok']);
+});
+
+test('#417 il livello va col lancio di ogni turno; Automatico non si passa', async () => {
+	const { bridge, starts, line } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
+	const primo = adapter.send({ prompt: 'ciao', channel: 'cli', cli: 'codex', effort: 'xhigh' });
+	line({ kind: 'stdout', line: THREAD });
+	const sid = await primo;
+	line({ kind: 'stdout', line: TURN_DONE });
+	line({ kind: 'exit', code: 0 });
+	const secondo = adapter.send({
+		prompt: 'e poi',
+		sessionId: sid,
+		channel: 'cli',
+		cli: 'codex',
+		effort: 'default'
+	});
+	line({ kind: 'stdout', line: THREAD });
+	await secondo;
+	expect(starts[0]?.effort).toBe('xhigh');
+	expect(starts[1]).toMatchObject({ resume: true });
+	expect(starts[1]?.effort).toBeUndefined();
 });

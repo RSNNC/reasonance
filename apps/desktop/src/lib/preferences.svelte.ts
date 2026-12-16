@@ -61,6 +61,7 @@ const LS_AGGIORNAMENTI_AUTOMATICI = 'reasonance-aggiornamenti-automatici';
 /** Reasonance coautore dei commit che le AI fanno (10/12/2026): acceso di serie, si spegne dalle Impostazioni. */
 const LS_COAUTORE = 'reasonance-coautore';
 const LS_ULTIMA_AI = 'reasonance-ultima-ai';
+const LS_ULTIMO_LIVELLO = 'reasonance-ultimo-livello';
 
 export const API_PROVIDERS: readonly ApiProviderId[] = [
 	'anthropic',
@@ -318,6 +319,11 @@ class Preferences {
 	 * `api:groq:…`): la chat nuova riparte da lì (#351). Vuota finché non se ne è usata nessuna.
 	 */
 	ultimaAi = $state<string>('');
+	/**
+	 * L'ultimo livello di ragionamento scelto a mano (#417): la chat nuova riparte da lì se il suo modello lo ha, se no
+	 * da Automatico. Vuoto = Automatico.
+	 */
+	ultimoLivello = $state<string>('');
 
 	/** Carica da localStorage e applica gli effetti (font-size sul DOM). Idempotente. */
 	init(): void {
@@ -335,6 +341,7 @@ class Preferences {
 		this.panelOpen = readBool(LS_PANEL_OPEN, false);
 		this.panelTab = read(LS_PANEL_TAB, PANEL_TAB_VALUES, 'preview');
 		this.ultimaAi = readText(LS_ULTIMA_AI);
+		this.ultimoLivello = readText(LS_ULTIMO_LIVELLO);
 		applyFontSize(this.fontSize);
 	}
 
@@ -351,6 +358,11 @@ class Preferences {
 	setUltimaAi(id: string): void {
 		this.ultimaAi = id;
 		write(LS_ULTIMA_AI, id);
+	}
+
+	setUltimoLivello(livello: string): void {
+		this.ultimoLivello = livello === 'default' ? '' : livello;
+		write(LS_ULTIMO_LIVELLO, this.ultimoLivello);
 	}
 
 	setAggiornamentiAutomatici(v: boolean): void {

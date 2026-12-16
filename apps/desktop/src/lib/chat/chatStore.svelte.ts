@@ -36,6 +36,8 @@ export interface Chat {
 	projectDir?: string;
 	/** modello scelto per la chat, FISSO dal 1° turno (canale+provider+modello) */
 	modelSel?: ModelSelection;
+	/** livello di ragionamento scelto per la chat (#417), uno di quelli che la CLI dice per il modello; assente = Automatico */
+	livello?: string;
 	/** bozza non inviata del composer, per-chat: sopravvive al cambio chat e al riavvio (#196) */
 	draft?: string;
 	title: string;
@@ -366,6 +368,16 @@ export class ChatStore {
 		const c = this.chats.find((x) => x.id === id);
 		if (!c || (c.modelSel && serializeSelection(c.modelSel) === serializeSelection(sel))) return;
 		c.modelSel = sel;
+		this.touch(id);
+	}
+
+	/** Il livello di ragionamento della chat (#417): vale dal messaggio dopo, e la chat riaperta riprende con lui. */
+	setLivello(id: string, livello: string): void {
+		const c = this.chats.find((x) => x.id === id);
+		const nuovo = livello === 'default' || !livello ? undefined : livello;
+		if (!c || c.livello === nuovo) return;
+		if (nuovo) c.livello = nuovo;
+		else delete c.livello;
 		this.touch(id);
 	}
 
