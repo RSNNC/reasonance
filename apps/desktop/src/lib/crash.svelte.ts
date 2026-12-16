@@ -23,7 +23,7 @@ export interface Crash {
 	chiusa: boolean;
 }
 
-/** La repo delle segnalazioni: la pubblica (dove arrivare a ricevere le segnalazioni è ancora da decidere, #414). */
+/** La repo delle segnalazioni: la pubblica (scelta del proprietario, 16/12/2026, #414): la persona legge tutto prima di mandarla. */
 export const REPO_SEGNALAZIONI = 'https://github.com/RSNNC/reasonance';
 /** Un indirizzo troppo lungo il browser o GitHub lo rifiutano: il corpo si ferma prima. */
 const MAX_CORPO = 6000;
