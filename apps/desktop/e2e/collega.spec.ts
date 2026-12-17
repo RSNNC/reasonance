@@ -212,7 +212,9 @@ test.describe('Collega', () => {
 		await apri(page, 'cli=qwen');
 		const f = finestra(page);
 		const modi = f.getByRole('radiogroup', { name: 'Come accedi a Qwen Code' });
-		await expect(modi.getByRole('radio').first()).toContainText('Con un abbonamento Qwen Plus o Pro');
+		await expect(modi.getByRole('radio').first()).toContainText(
+			'Con un abbonamento Qwen Plus o Pro'
+		);
 		await modi.getByRole('radio', { name: /Con una chiave del Coding Plan/ }).click();
 		await f.getByRole('button', { name: 'Continua' }).click();
 		const dove = f.getByRole('radiogroup', { name: 'Dove hai la chiave' });
