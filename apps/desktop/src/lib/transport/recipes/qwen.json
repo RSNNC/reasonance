@@ -17,7 +17,7 @@
 			{
 				"code": "/auth"
 			},
-			". Inserisci una chiave del Coding Plan di Alibaba Cloud, di OpenRouter o un'altra chiave compatibile. Dal 15 aprile 2026 l'accesso gratuito di Qwen non c'è più."
+			". Se hai un abbonamento Plus o Pro su chat.qwen.ai, puoi accedere con il tuo account Qwen. In alternativa, inserisci una chiave del Coding Plan di Alibaba Cloud, di OpenRouter o un’altra chiave compatibile."
 		]
 	},
 	"binary": "qwen",
@@ -90,11 +90,15 @@
 		"methods": [
 			{
 				"id": "terminale",
-				"label": "Con il tuo account Qwen",
+				"label": "Con un abbonamento Qwen Plus o Pro",
 				"kind": "terminal",
 				"remote": false,
 				"args": [],
-				"hint": ["Scrivi ", { "code": "/auth" }, " e scegli l'accesso con l'account."]
+				"hint": [
+					"Scrivi ",
+					{ "code": "/auth" },
+					" e scegli «Qwen Account with Subscription». Accedi con il tuo account di chat.qwen.ai."
+				]
 			},
 			{
 				"id": "coding-plan",

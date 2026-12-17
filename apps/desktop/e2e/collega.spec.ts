@@ -144,7 +144,7 @@ test.describe('Collega', () => {
 		const modi = f.getByRole('radiogroup', { name: 'Come accedi a Codex' });
 		await expect(modi.getByRole('radio')).toHaveText([
 			'Con il tuo account ChatGPTAccedi nel browser.',
-			'Con una chiave OpenAIIncolli la chiave: resta nel portachiavi del computer.'
+			'Con una chiave OpenAICodex salva la chiave nei suoi file su questo computer.'
 		]);
 		const account = modi.getByRole('radio', { name: /Con il tuo account ChatGPT/ });
 		await expect(account).toBeChecked();
@@ -212,7 +212,7 @@ test.describe('Collega', () => {
 		await apri(page, 'cli=qwen');
 		const f = finestra(page);
 		const modi = f.getByRole('radiogroup', { name: 'Come accedi a Qwen Code' });
-		await expect(modi.getByRole('radio').first()).toContainText('Con il tuo account Qwen');
+		await expect(modi.getByRole('radio').first()).toContainText('Con un abbonamento Qwen Plus o Pro');
 		await modi.getByRole('radio', { name: /Con una chiave del Coding Plan/ }).click();
 		await f.getByRole('button', { name: 'Continua' }).click();
 		const dove = f.getByRole('radiogroup', { name: 'Dove hai la chiave' });
