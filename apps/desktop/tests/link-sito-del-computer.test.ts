@@ -7,7 +7,7 @@ import { test, expect, vi } from 'vitest';
  */
 const esterni: string[] = [];
 vi.mock('../src/lib/chat/markdown', () => ({
-	openExternal: async (u: string) => void esterni.push(u)
+	apriNelBrowser: async (u: string) => void esterni.push(u)
 }));
 const { linkFuori, sitoDelComputer } = await import('../src/lib/file/link');
 

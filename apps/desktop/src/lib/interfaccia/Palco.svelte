@@ -143,8 +143,8 @@
 	async function apriFuori() {
 		altro = false;
 		if (!indirizzo) return;
-		const { openExternal } = await import('../chat/markdown');
-		void openExternal(indirizzo);
+		const { apriNelBrowser } = await import('../chat/markdown');
+		void apriNelBrowser(indirizzo);
 	}
 </script>
 

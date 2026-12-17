@@ -19,6 +19,9 @@ export default defineConfig({
 			// import dinamico della finestra staccata («Riportala qui», porting passo 3): pre-bundle, come sotto
 			'@tauri-apps/api/webviewWindow',
 			'@tauri-apps/plugin-process',
+			// import dinamico di `apriNelBrowser` (#430, `tests/apri-nel-browser.test.ts`): senza, il primo giro intero lo
+			// ri-ottimizzava a metà e le sue prove cadevano (17/12/2026)
+			'@tauri-apps/plugin-opener',
 			// Import dinamico nel Composer (#58 fallback clipboard): pre-bundle per evitare che
 			// Vite ri-ottimizzi a metà run e ricarichi i moduli (flake «Failed to fetch»).
 			'@tauri-apps/plugin-clipboard-manager'

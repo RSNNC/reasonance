@@ -36,7 +36,7 @@ import { ui } from './stato.svelte';
 import { ricordaPagina, ultimaPagina } from './contesto';
 import { cartellaDellAvvio, type ArrivoDaFuori } from './daFuori';
 import { sitoDelComputer } from '../file/link';
-import { openExternal } from '../chat/markdown';
+import { apriNelBrowser } from '../chat/markdown';
 import { m } from '../paraglide/messages.js';
 
 /** Ogni quanto si cerca il server del progetto (ms): finché non c'è, e dopo che c'è (per vedere se riparte, #286). Le prove lo accorciano. */
@@ -476,7 +476,7 @@ export class Finestra {
 	 */
 	apriInUnaFinestra = async (indirizzo: string): Promise<void> => {
 		if (!sitoDelComputer(indirizzo)) {
-			await openExternal(indirizzo);
+			await apriNelBrowser(indirizzo);
 			return;
 		}
 		const server = this.previewServer;

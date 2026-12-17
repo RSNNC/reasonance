@@ -27,7 +27,7 @@
 	} from '../../transport/cli';
 	import { ricetta } from '../../transport/recipes';
 	import { startupState } from '../../transport/startupState.svelte';
-	import { openExternal } from '../../chat/markdown';
+	import { apriNelBrowser } from '../../chat/markdown';
 	import { ui } from '../../lavoro/stato.svelte';
 	import ComeSiCollega from '../ComeSiCollega.svelte';
 	import RigaAi, { ORDINE, type StatoAi } from './RigaAi.svelte';
@@ -241,14 +241,14 @@
 								class:comando--discreto={r.cli !== daAggiornare}
 								class:comando--primario={r.cli === daAggiornare}
 								aria-label={m.primo_aggiorna_aria({ nome: r.nome })}
-								onclick={() => void openExternal(r.dove)}>{m.primo_aggiorna()}</button
+								onclick={() => void apriNelBrowser(r.dove)}>{m.primo_aggiorna()}</button
 							>
 						{:else if r.stato === 'manca'}
 							<button
 								type="button"
 								class="comando comando--discreto"
 								aria-label={m.primo_installa_aria({ nome: r.nome })}
-								onclick={() => void openExternal(r.dove)}>{m.primo_installa()}</button
+								onclick={() => void apriNelBrowser(r.dove)}>{m.primo_installa()}</button
 							>
 						{/if}
 					{/snippet}

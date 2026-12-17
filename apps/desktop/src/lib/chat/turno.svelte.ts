@@ -30,7 +30,7 @@ import { chiede, domandaDelTurno, domandaInFrase, type DomandaDelTurno } from '.
 import { playEarcon, turnoFinisce, turnoInizia } from '../earcons';
 import { avvisaIlSistema, eventoDiErrore, type EventoNotifica } from '../notifiche';
 import { speak as ttsSpeak, stop as ttsStop } from './tts';
-import { linearizeSentences, openExternal } from './markdown';
+import { linearizeSentences, apriNelBrowser } from './markdown';
 import {
 	modelAcceptsImages,
 	modelAcceptsPdf,
@@ -507,7 +507,7 @@ export class Turno {
 			detect ? fraseTroppoVecchia(p.productName, detect) : undefined,
 			{
 				dura: 9000,
-				azione: { nome: m.chat_turno_come_si_aggiorna(), fa: () => openExternal(p.installUrl) }
+				azione: { nome: m.chat_turno_come_si_aggiorna(), fa: () => apriNelBrowser(p.installUrl) }
 			}
 		);
 	};

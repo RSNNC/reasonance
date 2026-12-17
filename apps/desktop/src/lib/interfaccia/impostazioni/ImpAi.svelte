@@ -19,7 +19,7 @@
 	import { startupState } from '../../transport/startupState.svelte';
 	import type { ProviderClient } from '../../transport/provider-client';
 	import { API_PROVIDER_LABELS, preferences } from '../../preferences.svelte';
-	import { openExternal } from '../../chat/markdown';
+	import { apriNelBrowser } from '../../chat/markdown';
 	import { ricetta, tipoDiAccesso } from '../../transport/recipes';
 	import {
 		Chiavi,
@@ -163,14 +163,14 @@
 						type="button"
 						class="comando comando--discreto"
 						aria-label={m.impostazioni_ai_aggiorna_aria({ nome: c.nome })}
-						onclick={() => openExternal(c.installa)}>{m.impostazioni_ai_aggiorna()}</button
+						onclick={() => apriNelBrowser(c.installa)}>{m.impostazioni_ai_aggiorna()}</button
 					>
 				{:else if stato === 'non-installata'}
 					<button
 						type="button"
 						class="comando comando--discreto"
 						aria-label={m.impostazioni_ai_installa_aria({ nome: c.nome })}
-						onclick={() => openExternal(c.installa)}>{m.impostazioni_ai_installa()}</button
+						onclick={() => apriNelBrowser(c.installa)}>{m.impostazioni_ai_installa()}</button
 					>
 				{/if}
 			{/snippet}

@@ -1,4 +1,4 @@
-import { openExternal } from '../chat/markdown';
+import { apriNelBrowser } from '../chat/markdown';
 import { apriPercorso, type NelCodice } from '../file/apri';
 import { dalTesto } from '../file/nelTesto';
 import { percorsoDaLink } from '../file/percorsi';
@@ -60,7 +60,7 @@ export function linkFuori(nodo: HTMLElement, opzioni?: OpzioniLink) {
 			return;
 		}
 		if (/^(https?:|mailto:)/i.test(href)) {
-			void openExternal(href);
+			void apriNelBrowser(href);
 			return;
 		}
 		const p = percorsoDaLink(href);

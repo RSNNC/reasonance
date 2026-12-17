@@ -590,3 +590,30 @@ test('clicca il link al sito nella risposta: la pagina si apre accanto, non nel 
 	await foto(page, PERSONA, '10-link-al-sito-nell-anteprima');
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+// #430 (17/12/2026): in vibedrive il link non si apriva e nessuno lo diceva (lo `xdg-open` del contenitore scrive il link su un
+// terminale che l'app non ha). La persona clicca un sito su internet nella risposta: l'app dice che ha chiesto al browser di aprirlo,
+// con l'indirizzo, e se il browser non è arrivato può copiarlo.
+test('clicca un sito su internet nella risposta: l’app dice che lo ha chiesto al browser e l’indirizzo si copia', async ({
+	page,
+	context
+}) => {
+	const errori = erroriDellaPagina(page);
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await computer(page, { cli: { claude: { installata: true, collegata: false } } });
+	await primoAvvioCollegaClaude(page, 'clic', PERSONA);
+	await primaPagina(page, 'clic', PERSONA);
+	await relazioneConImmagini(page, 'clic', PERSONA);
+	await page.locator('#turni').getByRole('link', { name: 'sito della FCI' }).click();
+	await expect
+		.poll(async () => (await chiamate(page, 'plugin:opener|open_url')).map((c) => c.args?.url))
+		.toContain('https://www.fci.be/it/');
+	const avviso = page.locator('.avviso').filter({ hasText: 'Ho chiesto al browser di aprirlo' });
+	await expect(avviso).toBeVisible();
+	await expect(avviso).toContainText('https://www.fci.be/it/');
+	await foto(page, PERSONA, '11-link-chiesto-al-browser');
+	await avviso.getByRole('button', { name: 'Copia l’indirizzo' }).click();
+	await expect(page.locator('.avviso').filter({ hasText: 'Indirizzo copiato' })).toBeVisible();
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://www.fci.be/it/');
+	expect(errori, 'errori della pagina').toEqual([]);
+});

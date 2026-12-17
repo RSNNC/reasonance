@@ -37,7 +37,7 @@
 	import { ora as oraDi } from '../chat/ore';
 	import { collegaRegistroAlDisco, registra } from '../registro.svelte';
 	import { avvisaCrash, leggiCrashPrecedente } from '../crash.svelte';
-	import { openExternal } from '../chat/markdown';
+	import { apriNelBrowser } from '../chat/markdown';
 	import { Finestra } from '../lavoro/finestra.svelte';
 	import { ascoltaIClic } from '../notifiche';
 	import { ascoltaLeCartelleDaFuori } from '../lavoro/daFuori';
@@ -60,7 +60,7 @@
 				.then(() => leggiCrashPrecedente())
 				.then(
 					(c) =>
-						c && avvisaCrash(c, { apri: openExternal, apriRegistro: (id) => ui.apriRegistro(id) })
+						c && avvisaCrash(c, { apri: apriNelBrowser, apriRegistro: (id) => ui.apriRegistro(id) })
 				);
 		const parti = (v: string | null | undefined) =>
 			registra(

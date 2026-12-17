@@ -12,6 +12,7 @@
  */
 import { micromark } from 'micromark';
 import { gfm, gfmHtml } from 'micromark-extension-gfm';
+import { avvisa } from '../avvisi.svelte';
 import { inTauri } from '../transport/cli';
 import { preparaPercorsi } from '../file/percorsi';
 import { m } from '../paraglide/messages.js';
@@ -109,5 +110,31 @@ export async function openExternal(url: string): Promise<void> {
 		await openUrl(url);
 	} else {
 		window.open(url, '_blank', 'noopener,noreferrer');
+	}
+}
+
+/**
+ * Apre nel browser un indirizzo che la persona ha scelto (un link, «Apri nel browser»), e lo dice (#430). Il programma del computer
+ * può «riuscire» senza aprire niente (lo `xdg-open` di vibedrive scrive il link su un terminale che un'app non ha): non si può
+ * sapere, quindi si dice che cosa si è chiesto, con l'indirizzo da copiare; se fallisce, lo si dice. Il login delle CLI no: usa
+ * `openExternal` e dice da sé quando il browser non si apre.
+ */
+export async function apriNelBrowser(url: string): Promise<void> {
+	if (!/^https?:\/\//i.test(url)) return;
+	if (!inTauri()) return openExternal(url);
+	const copia = {
+		nome: m.fuori_copia_indirizzo(),
+		fa: () => {
+			void navigator.clipboard
+				.writeText(url)
+				.then(() => avvisa(m.fuori_indirizzo_copiato(), url, { dura: 2600 }))
+				.catch(() => avvisa(m.fuori_non_copio_indirizzo(), url));
+		}
+	};
+	try {
+		await openExternal(url);
+		avvisa(m.fuori_chiesto_al_browser(), url, { azione: copia });
+	} catch {
+		avvisa(m.fuori_browser_non_si_apre(), url, { azione: copia, errore: true });
 	}
 }

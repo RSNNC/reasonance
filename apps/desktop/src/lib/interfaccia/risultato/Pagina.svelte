@@ -33,7 +33,7 @@
 	import * as comEra from '../../file/comEra.svelte';
 	import { fileCambiati } from '../../file/ripristino.svelte';
 	import { ora as oraDi } from '../../chat/ore';
-	import { openExternal } from '../../chat/markdown';
+	import { apriNelBrowser } from '../../chat/markdown';
 	import { untrack } from 'svelte';
 	import { m } from '../../paraglide/messages.js';
 
@@ -216,7 +216,7 @@
 		const d = e.data;
 		// un sito su internet: nel browser della persona, da qualunque cornice venga (RSNNC/reasonance#3)
 		if (d.type === 'preview:external') {
-			void openExternal(d.url);
+			void apriNelBrowser(d.url);
 			return;
 		}
 		if (d.type === 'preview:ready') {
@@ -343,7 +343,7 @@
 		if (d?.type === 'reasonance:passato-esc') passato.torna();
 		// un sito su internet, dalla pagina di allora: nel browser della persona (RSNNC/reasonance#3)
 		else if (d?.type === 'reasonance:passato-esterno' && typeof d.url === 'string')
-			void openExternal(d.url);
+			void apriNelBrowser(d.url);
 		return true;
 	}
 
