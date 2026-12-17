@@ -110,7 +110,9 @@ async function appConLaRiga(page: Page, tema: (typeof TEMI)[number], m: (typeof 
 	}, tema);
 	await computer(page, { cli: { claude: { installata: true, collegata: true } } });
 	await page.goto('/');
-	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible();
+	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible({
+		timeout: 20_000
+	});
 	await page.keyboard.press('Control+,');
 	const imp = page.getByRole('dialog', { name: 'Impostazioni' });
 	await expect(imp).toBeVisible();

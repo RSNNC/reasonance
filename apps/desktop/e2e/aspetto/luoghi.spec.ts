@@ -166,7 +166,9 @@ async function apri(
 		...opz
 	});
 	await page.goto('/');
-	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible();
+	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible({
+		timeout: 20_000
+	});
 	await expect(page.locator('form.campo .campo__nota')).not.toHaveText(/^Controllo/);
 }
 

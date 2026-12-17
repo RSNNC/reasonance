@@ -19,7 +19,9 @@ test('un profilo di oggi (notte, meno movimento, più contrasto, tranquilla, tes
 		localStorage.setItem('reasonance-font-size', 'xlarge');
 	});
 	await page.goto('/');
-	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible();
+	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible({
+		timeout: 20_000
+	});
 	// gli attributi di prima non si scrivono più (passo 6)
 	for (const a of ['data-theme', 'data-motion', 'data-contrast', 'data-calm'])
 		await expect(html(page)).not.toHaveAttribute(a, /.*/);
@@ -48,7 +50,9 @@ test('senza scelte il disegno segue il computer: nessun attributo del disegno, i
 	await page.emulateMedia({ colorScheme: 'light' });
 	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
 	await page.goto('/');
-	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible();
+	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible({
+		timeout: 20_000
+	});
 	for (const a of [
 		'data-tema',
 		'data-movimento',
@@ -77,7 +81,9 @@ for (const accelerazione of [false, true]) {
 			grafica: { accelerazione }
 		});
 		await page.goto('/');
-		await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible();
+		await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible({
+			timeout: 20_000
+		});
 		const ombra = () =>
 			page.evaluate(() =>
 				getComputedStyle(document.documentElement).getPropertyValue('--ombra-sopra').trim()
@@ -101,13 +107,21 @@ test('«Normale»: il contrasto resta normale anche quando il computer chiede di
 	await page.emulateMedia({ contrast: 'more', colorScheme: 'light' });
 	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
 	await page.goto('/');
-	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible();
+	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible({
+		timeout: 20_000
+	});
+	// il colore risolto dal browser, non come è scritto: la build minifica `#444444` in `#444`
 	const secondario = () =>
-		page.evaluate(() =>
-			getComputedStyle(document.documentElement).getPropertyValue('--c-testo-2').trim()
-		);
+		page.evaluate(() => {
+			const s = document.createElement('span');
+			s.style.color = 'var(--c-testo-2)';
+			document.body.append(s);
+			const c = getComputedStyle(s).color;
+			s.remove();
+			return c;
+		});
 	// il computer chiede più contrasto: il testo secondario è pieno come il testo
-	expect(await secondario()).toBe('#121212');
+	expect(await secondario()).toBe('rgb(18, 18, 18)');
 	await page.keyboard.press('Control+,');
 	const finestra = page.getByRole('dialog', { name: 'Impostazioni' });
 	await finestra
@@ -119,9 +133,11 @@ test('«Normale»: il contrasto resta normale anche quando il computer chiede di
 		.getByRole('radio', { name: 'Normale', exact: true })
 		.click();
 	await expect(page.locator('html')).toHaveAttribute('data-contrasto', 'normale');
-	await expect.poll(secondario).toBe('#444444');
+	await expect.poll(secondario).toBe('rgb(68, 68, 68)');
 	await page.reload();
-	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible();
+	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible({
+		timeout: 20_000
+	});
 	await expect(page.locator('html')).toHaveAttribute('data-contrasto', 'normale');
-	await expect.poll(secondario).toBe('#444444');
+	await expect.poll(secondario).toBe('rgb(68, 68, 68)');
 });

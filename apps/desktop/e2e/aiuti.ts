@@ -88,3 +88,16 @@ export const turno = (page: Page, quale: 'last' | 'first' | number = 'last') => 
 
 /** Il benvenuto del primo avvio già visto: nell'app vera (Tauri finto) si entra senza fermarsi. */
 export const benvenutoVisto = () => localStorage.setItem('reasonance.benvenuto', 'si');
+
+/**
+ * Un tempo del disegno in millisecondi, comunque sia scritto: la build minifica i token (`500ms` → `.5s`, `200ms` → `.2s`),
+ * il server di sviluppo li lascia come sono. Le prove confrontano il valore, non la scrittura (17/12/2026).
+ */
+export const inMs = (v: string): number => {
+	const t = v.trim();
+	return t.endsWith('ms') ? parseFloat(t) : parseFloat(t) * 1000;
+};
+
+/** Una curva comunque sia scritta: senza spazi e coi numeri interi (`cubic-bezier(.22, 1,.36,1)` = `cubic-bezier(0.22,1,0.36,1)`). */
+export const curvaNorma = (c: string): string =>
+	c.replace(/\s+/g, '').replace(/-?\d*\.?\d+/g, (n) => String(parseFloat(n)));

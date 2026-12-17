@@ -94,8 +94,10 @@ const PASSI = [
 	{
 		id: 'playwright',
 		titolo: 'End-to-end (Playwright)',
-		// `--workers=1`: in parallelo la suite dà falsi rossi a catena (vedi CLAUDE.md).
-		cmd: `pnpm -C apps/desktop exec playwright test --workers=1 --reporter=junit`,
+		// 4 worker sull'app compilata (17/12/2026): i «falsi rossi a catena» che imponevano `--workers=1` erano la prima pagina
+		// lenta del server di sviluppo a macchina carica; compilata, la suite passa da 70 a ~17 minuti (playwright.config.ts).
+		// Non di più: qui il limite sono le CPU (~3-4 browser insieme).
+		cmd: `pnpm -C apps/desktop exec playwright test --workers=4 --reporter=junit`,
 		junitDaStdout: join(ESITI, 'playwright.xml')
 	},
 	{

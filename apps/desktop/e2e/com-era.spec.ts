@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { computer, type Computer } from './personas/computer';
 import { campo, conversazione, erroriDellaPagina } from './personas/percorsi';
+import { curvaNorma, inMs } from './aiuti';
 
 // «Guarda com'era» (#387): ogni punto della linea ha la sua figurina, e la persona può guardare com'era il lavoro in
 // quel momento (la pagina, la cartella) prima di tornarci. Qui il lato Rust lo recita il computer finto: i punti sono
@@ -796,11 +797,11 @@ test.describe('al telefono, con il movimento pieno', () => {
 		const sale = fogli.find((f) => String(f.kf).startsWith('[{"transform":"translateY(100%)"'));
 		const scende = fogli.find((f) => String(f.kf).startsWith('[{"transform":"none"}'));
 		expect(sale, 'il foglio sale dal basso').toBeTruthy();
-		expect(sale!.durata).toBe(parseFloat(await token('--t-entrata')));
-		expect(sale!.curva).toBe(await token('--curva-entrata'));
+		expect(sale!.durata).toBe(inMs(await token('--t-entrata')));
+		expect(curvaNorma(String(sale!.curva))).toBe(curvaNorma(await token('--curva-entrata')));
 		expect(scende, 'il foglio scende').toBeTruthy();
-		expect(scende!.durata).toBe(parseFloat(await token('--t-dissolvenza')));
-		expect(scende!.curva).toBe(await token('--curva-uscita'));
+		expect(scende!.durata).toBe(inMs(await token('--t-dissolvenza')));
+		expect(curvaNorma(String(scende!.curva))).toBe(curvaNorma(await token('--curva-uscita')));
 		expect(scende!.fill).toBe('forwards');
 		expect(errori).toEqual([]);
 	});

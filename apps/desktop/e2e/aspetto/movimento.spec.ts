@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { campo, invia } from '../aiuti';
+import { campo, inMs, invia } from '../aiuti';
 
 // Il movimento pieno (porting, passo 1; progetto «movimento-pieno» di playwright.config.ts): i tempi vengono dai token del
 // design system (il dettaglio della risposta che si apre, i menu che entrano). Con meno movimento (il progetto di serie)
@@ -17,7 +17,7 @@ test('i tempi del disegno valgono pieni: «Che cosa ha fatto» si apre in --t-me
 	const tempo = await page.evaluate(() =>
 		getComputedStyle(document.documentElement).getPropertyValue('--t-entrata').trim()
 	);
-	expect(tempo).toBe('500ms');
+	expect(inMs(tempo)).toBe(500);
 	await invia(page, 'Fammi una pagina di benvenuto');
 	const crea = page.getByRole('button', { name: 'Crea e comincia' });
 	if (await crea.isVisible().catch(() => false)) await crea.click();
@@ -47,5 +47,5 @@ test('con «Ridotto» nelle Impostazioni il movimento torna breve, senza spostam
 			s.getPropertyValue('--spostamento-entrata').trim()
 		];
 	});
-	expect(t).toEqual(['200ms', '0rem']);
+	expect([inMs(t[0]!), t[1]]).toEqual([200, '0rem']);
 });

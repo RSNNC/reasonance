@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { computer } from '../personas/computer';
 import { campo, conversazione } from '../personas/percorsi';
+import { curvaNorma } from '../aiuti';
 
 // Il movimento pieno delle colonne (#418, `percorso-v1.8.25`; progetto «movimento-pieno» di playwright.config.ts), letto dal
 // runtime (`getAnimations()`) come lo fa il percorso (`porting/colonne-418/costruzione/misure/`): nascondere in due tempi (il
@@ -70,12 +71,10 @@ const tempo = (page: Page, nome: string): Promise<number> =>
 		return v.endsWith('ms') ? parseFloat(v) : parseFloat(v) * 1000;
 	}, nome);
 const curva = (page: Page, nome: string): Promise<string> =>
-	page.evaluate(
-		(n) =>
-			getComputedStyle(document.documentElement).getPropertyValue(n).trim().replace(/\s+/g, ''),
-		nome
-	);
-const norma = (c: string) => c.replace(/\s+/g, '');
+	page
+		.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n), nome)
+		.then(curvaNorma);
+const norma = curvaNorma;
 
 /** Aspetta lo scambio dei due tempi (la radice porta `data-senza-risultato`) e legge subito ciò che si muove. */
 const alloScambio = (page: Page, selettori: string[]) =>

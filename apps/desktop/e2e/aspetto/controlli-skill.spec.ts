@@ -96,7 +96,9 @@ test('sull’app vera: un pulsante finto messo accanto a uno vero scatta, e nien
 }) => {
 	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
 	await page.goto('/');
-	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible();
+	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible({
+		timeout: 20_000
+	});
 	const pulita = await controlliDellaSkill(page);
 	expect(
 		pulita.aspettiDiPulsante,

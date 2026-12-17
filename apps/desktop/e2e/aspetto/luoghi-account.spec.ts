@@ -147,7 +147,9 @@ async function apri(page: Page, tema: Tema, m: Misura, opz: Partial<Computer> = 
 	}, tema);
 	await computer(page, { cli: {}, ...TRE, ritmo: 400, ...opz });
 	await page.goto('/');
-	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible();
+	await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible({
+		timeout: 20_000
+	});
 }
 
 const campo = (page: Page) => page.getByRole('textbox', { name: 'La tua domanda' });

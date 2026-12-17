@@ -179,7 +179,9 @@ for (const tema of TEMI)
 		test(`i luoghi del passo 4: le Impostazioni (${tema}, ${m.nome})`, async ({ page }) => {
 			test.setTimeout(120_000);
 			await apri(page, tema, m);
-			await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible();
+			await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible({
+				timeout: 20_000
+			});
 			await page.keyboard.press('Control+,');
 			const imp = page.getByRole('dialog', { name: 'Impostazioni' });
 			await expect(imp).toBeVisible();
@@ -218,7 +220,9 @@ for (const tema of TEMI)
 				voce: { fermaA: 0.4 },
 				gestitoDalSistema: true
 			});
-			await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible();
+			await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible({
+				timeout: 20_000
+			});
 			await page.keyboard.press('Control+,');
 			const imp = page.getByRole('dialog', { name: 'Impostazioni' });
 			await imp.getByRole('button', { name: 'Aggiungi una chiave' }).click();
@@ -255,7 +259,9 @@ for (const tema of TEMI)
 		}) => {
 			test.setTimeout(120_000);
 			await apri(page, tema, m, { voce: { debole: true, ritmo: 20 } });
-			await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible();
+			await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible({
+				timeout: 20_000
+			});
 			await page.keyboard.press('Control+,');
 			const imp = page.getByRole('dialog', { name: 'Impostazioni' });
 			await expect(imp).toBeVisible();
@@ -300,7 +306,9 @@ for (const tema of TEMI)
 				aggiornamento: { versione: '2.1.0', note: 'Il registro' },
 				archivioRotto: 'Error: database or disk is full (SQLITE_FULL)'
 			});
-			await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible();
+			await expect(page.getByRole('textbox', { name: 'La tua domanda' })).toBeVisible({
+				timeout: 20_000
+			});
 			// gli avvisi fermi: l'archivio che non salva e l'aggiornamento pronto, nella pila
 			const archivio = page.locator('.avviso[data-fermo][data-errore]');
 			const agg = page.locator('.avviso[data-fermo]').filter({ hasText: 'Aggiornamento pronto' });
