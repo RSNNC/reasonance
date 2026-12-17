@@ -9,6 +9,7 @@
 	import { tick } from 'svelte';
 	import { menu, fuocoCheTorna } from './tastiera';
 	import { entra, esce } from './transizioni';
+	import { stretta } from './radice';
 
 	let {
 		aperto = $bindable(false),
@@ -31,6 +32,8 @@
 	let carta = $state<HTMLElement>();
 	let x = $state(0);
 	let y = $state(0);
+	/** L'altezza massima in pixel, solo quando il menu è più alto della finestra e sta accanto al comando o scorre dentro (`menu.css` ha la sua di serie). */
+	let altezzaMax = $state<number | undefined>();
 
 	function chiudi(): void {
 		aperto = false;
@@ -47,18 +50,38 @@
 			x = r.left;
 			y = r.bottom + stacco;
 		}
-		void tick().then(() => {
-			// il menu resta dentro la finestra: se uscirebbe a destra si sposta; se uscirebbe in basso sale sopra il comando,
-			// o, se sopra non c'è posto, quanto basta per restare dentro
+		altezzaMax = undefined;
+		void tick().then(async () => {
+			// il menu resta dentro la finestra: se uscirebbe a destra si sposta; se uscirebbe in basso sale sopra il comando, se ci sta.
+			// Un menu più alto della finestra («Chi lavora con te» con cinque AI e il gruppo dei livelli, a 1366×768) non copre mai il comando
+			// che l'ha aperto (`percorso-v1.8.24`, RG37): accanto al comando (a destra, o a sinistra), alto quanto la finestra lascia e allineato
+			// al comando più in su che serve; se nemmeno così ci sta scorre dentro; se non c'è un lato libero sta sotto il comando e scorre dentro.
+			// Il foglio del telefono sta in fondo e ha la sua altezza.
 			const c = carta?.getBoundingClientRect();
 			const margine = parseFloat(getComputedStyle(document.documentElement).fontSize) / 2;
 			if (c && r) {
 				if (c.right > innerWidth - margine) x = Math.max(margine, innerWidth - margine - c.width);
-				if (c.bottom > innerHeight - margine)
-					y =
-						r.top - c.height - stacco > margine
-							? r.top - c.height - stacco
-							: Math.max(margine, innerHeight - margine - c.height);
+				if (!stretta() && c.bottom > innerHeight - margine) {
+					const su = r.top - c.height - stacco;
+					if (su >= margine) y = su;
+					else {
+						const destra = r.right + stacco;
+						const sinistra = r.left - stacco - c.width;
+						const lato =
+							destra + c.width <= innerWidth - margine
+								? destra
+								: sinistra >= margine
+									? sinistra
+									: null;
+						if (lato !== null) {
+							altezzaMax = innerHeight - 2 * margine;
+							x = lato;
+							await tick();
+							const h = carta?.getBoundingClientRect().height ?? c.height;
+							y = Math.max(margine, Math.min(r.top, innerHeight - margine - h));
+						} else altezzaMax = innerHeight - margine - y;
+					}
+				}
 			}
 			(
 				carta?.querySelector<HTMLElement>('[aria-checked="true"]') ??
@@ -83,6 +106,7 @@
 		aria-label={etichetta}
 		style:--x="{x}px"
 		style:--y="{y}px"
+		style:max-height={altezzaMax ? `${altezzaMax}px` : undefined}
 		use:menu={{ onesc: chiudi }}
 		use:fuocoCheTorna
 		in:entra

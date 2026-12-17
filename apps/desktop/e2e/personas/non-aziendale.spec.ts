@@ -512,7 +512,7 @@ test('quanto ragiona Claude: lo sceglie dal menu, la frase glielo ricorda, e val
 	expect(partenza!.args).toMatchObject({ effort: 'high' });
 	// la chat resta con il suo livello
 	await expect(page.locator('.conversazione__dove')).toContainText(
-		/Claude[\s\u2060]*·[\s\u2060]*Quanto ragiona:\s*Alto/
+		/Claude[\s\u2060]*·[\s\u2060]*Ragionamento:\s*Alto/
 	);
 	expect(errori, 'errori della pagina').toEqual([]);
 });

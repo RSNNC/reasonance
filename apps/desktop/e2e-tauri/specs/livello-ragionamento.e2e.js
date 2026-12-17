@@ -38,7 +38,7 @@ async function gruppoDeiLivelli() {
 				await c.waitForClickable({ timeout: 10_000 });
 				await c.click();
 			}
-			g = await $('#menu-ai [role="radiogroup"][aria-label="Livello di ragionamento di Claude"]');
+			g = await $('#menu-ai [role="radiogroup"][aria-label="Quanto ragiona Claude"]');
 			if (await g.isExisting()) return true;
 			// a menu aperto le righe restano ferme: si chiude e si riapre perché l'elenco nuovo si veda
 			await browser.keys('Escape');
@@ -89,7 +89,7 @@ async function invia(frase) {
 	after(async () => {
 		// la scelta resta nel profilo dell'app (l'ultimo livello): si rimette Automatico, perché le prove dopo trovino la frase com'era
 		try {
-			await scegli('Automatico');
+			await scegli('Decide l’AI');
 		} catch {
 			/* niente da rimettere */
 		}
@@ -107,7 +107,7 @@ async function invia(frase) {
 
 			await scegli('Alto');
 			await browser.waitUntil(
-				async () => /Quanto ragiona:\s*Alto/.test(await testo(await comando())),
+				async () => /Ragionamento:\s*Alto/.test(await testo(await comando())),
 				{
 					timeout: 5_000,
 					timeoutMsg: 'la frase della testata non dice «Alto»'
@@ -139,7 +139,7 @@ async function invia(frase) {
 			expect(seconda.output_config.effort).toBe('max');
 
 			// Automatico: non si passa niente, e la CLI torna al suo livello di serie
-			await scegli('Automatico');
+			await scegli('Decide l’AI');
 			const prima3 = corpi(dir).length;
 			await invia('last one');
 			const terza = corpi(dir)
@@ -158,7 +158,7 @@ async function invia(frase) {
 		const g = await gruppoDeiLivelli();
 		const nomi = [];
 		for (const r of await g.$$('[role="radio"]')) nomi.push(await testo(r));
-		expect(nomi[0]).toBe('Automatico');
+		expect(nomi[0]).toBe('Decide l’AI');
 		for (const n of nomi.slice(1))
 			expect(['Niente', 'Minimo', 'Basso', 'Medio', 'Alto', 'Molto alto', 'Massimo']).toContain(n);
 		expect(nomi.length).toBeGreaterThan(2);

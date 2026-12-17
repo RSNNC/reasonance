@@ -1,25 +1,26 @@
 {
 	"$commento": "Scritto da tools/porta-design.mjs: non si tocca a mano. La copia di sola lettura del design system (RSNNC/reasonance-design-system, cartella percorso/); aspetto-origine.test.ts controlla le impronte.",
-	"versione": "percorso-v1.8.23",
-	"etichetta": "percorso-v1.8.23",
-	"commit": "16c7ac9c59f40bad325f0fe62600db7ef2d8349f",
+	"versione": "percorso-v1.8.24",
+	"etichetta": "percorso-v1.8.24",
+	"commit": "806a5bd563060b0a2c90a094b7ffca62365dc4d7",
 	"da": "git",
-	"portato": "2026-12-17T00:33:53.633Z",
+	"portato": "2026-12-17T02:50:16.620Z",
 	"nonSalvatiNellaRepo": [],
 	"file": {
-		"token.css": "d9041bbae3d5506ee18c4f4b61a89706daad0b9ab871160384648314bd2d00b5",
+		"token.css": "5a3ba376afa56376142f7ceafb9100156f282d711c089f65827a4e3ff02cd418",
 		"componenti/anteprima.css": "f0387285460a6f2d656c8a830b092600fb87015f464c847bc7734a98365cb5ed",
 		"componenti/barra-titolo.css": "9958ab2fe6332b4f452501d11720ea17be79f0788aa7da440d74c492a26824a9",
 		"componenti/base.css": "e1cbd53f375d4ba30523bc2ce40e9ca10c4fd55d46f966bea010234745f55364",
 		"componenti/campo.css": "c94a6493d565c71f70462faa38dc5841a4c4e922335153c5e81bed9f3cb10b27",
 		"componenti/cartella.css": "4977eae9db081223d1058e5d56d6a2a592a9f50f06ad50e61b3b3b74268ba7c7",
 		"componenti/casa.css": "da29f665a5206719173d0f2292449456541f73b1bf76c71aa894f46de5a4befd",
+		"componenti/colonne.css": "f596719a15f5de7d930677385ca55e851f2875f3a8638e0bf9d51259517eb1fc",
 		"componenti/comando.css": "beca66eaa4df95d31866a0025a53a37c2e98b2fcbeada5e9ad8b516663db55e9",
 		"componenti/composizione.css": "b08198a78752d4ef55d0754182664a2a4982957be122a23ec1f083b3aff75734",
 		"componenti/elenco.css": "cc446e8df9f0b7cf1cf0faeffce11e856a0ebcf35d8be07a5c7a300c0ed9d64b",
 		"componenti/impostazioni.css": "8e2d9d305e58b947ca1cd5261a2c57aa9f6ec5637043f8b2099a9f626122c86a",
 		"componenti/linea.css": "7a1a12048283452032c9da6686f26298bef4fba824a4c095900e023f15e1a920",
-		"componenti/menu.css": "be4f81d15044e5a5fa8ea623b784b17e4f8cae8e45f2ccbebdfc2d0bce3e28ca",
+		"componenti/menu.css": "7d35f5ba1fd8bd336d8b26e2b506a07e7f788e348c31235f22ba75ac7d33dc4b",
 		"componenti/primo.css": "0796f8111f8d7bbc79de2bd33a35d1fc0b15a00e9856c5ca428956f7ca051478",
 		"componenti/scheda.css": "c5c0d062966c38331bc5c33cf55818d58e7c38a6ac569dd6755d8918c59d3682",
 		"componenti/segnale.css": "80dc8bae80422fd0bdf0f40abda841eb4e18f29131a88adcf1c4df4b42887e80",
@@ -29,6 +30,6 @@
 		"caratteri/DMSans-VF.ttf": "8cd08d97e89c24d0aa92edd2f0f4c8ee6195eee9b7c9f154865a58b02f0c1c0d",
 		"caratteri/OFL-AzeretMono.txt": "2a0fd31798d131b38a9fe730a260bc9a1d85452e36cdf79e5fcaf937bf4d9f86",
 		"caratteri/OFL-DMSans.txt": "9af36190332437f5ecd09974de43c1f7c77a310a996cdd8ceb25628b458840e1",
-		"icone.svg": "dac247b6a4f27d5072f47353e6f0ad1d393be2be6d5b366bafec5eb8522ccb5f"
+		"icone.svg": "ddf7e09d34b569ae565747c1ef740907000f91c51f4d0bac98116598a295f525"
 	}
 }

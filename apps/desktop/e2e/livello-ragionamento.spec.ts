@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { benvenutoVisto, campo, log } from './aiuti';
 import { chiamate, computer, MODELLI_CON_LIVELLI, type Computer } from './personas/computer';
 
-// #417 — il livello di ragionamento nel menu «Chi lavora con te» (design system `percorso-v1.8.23`): le CLI dicono per ogni modello
+// #417 — il livello di ragionamento nel menu «Chi lavora con te» (design system `percorso-v1.8.24`): le CLI dicono per ogni modello
 // quanto può ragionare (Claude `low … max`, Codex per modello con il suo livello di serie), il menu lo offre sotto i modelli, la scelta
 // vale dal messaggio dopo e arriva al trasporto (`agent_start` con `effort`, o `agent_set_effort` sul processo vivo), la chat lo ricorda.
 // Il computer finto recita le CLI come le dicono quelle vere (`MODELLI_CON_LIVELLI`, le forme di `claude.rs`: `livelli_di_…`).
@@ -25,7 +25,7 @@ async function conLivelli(page: Page, c: Partial<Computer> = {}): Promise<void> 
 const aiNellaFrase = (page: Page) => page.locator('.conversazione__dove .testata__scelta').nth(1);
 const menu = (page: Page) => page.getByRole('dialog', { name: 'Chi lavora con te' });
 const gruppo = (page: Page, nome = 'Claude') =>
-	menu(page).getByRole('radiogroup', { name: `Livello di ragionamento di ${nome}` });
+	menu(page).getByRole('radiogroup', { name: `Quanto ragiona ${nome}` });
 const nomi = (page: Page, nome = 'Claude') =>
 	gruppo(page, nome)
 		.getByRole('radio')
@@ -66,7 +66,7 @@ test('con Claude il gruppo c’è sotto i modelli, con Automatico scelto e i cin
 	await apri(page);
 	await expect(gruppo(page)).toBeVisible();
 	expect(await nomi(page)).toEqual([
-		'Automatico',
+		'Decide l’AI',
 		'Basso',
 		'Medio',
 		'Alto',
@@ -74,7 +74,7 @@ test('con Claude il gruppo c’è sotto i modelli, con Automatico scelto e i cin
 		'Massimo'
 	]);
 	await expect(
-		gruppo(page).getByRole('radio', { name: 'Automatico', exact: true })
+		gruppo(page).getByRole('radio', { name: 'Decide l’AI', exact: true })
 	).toHaveAttribute('aria-checked', 'true');
 	await expect(gruppo(page)).toHaveAccessibleDescription(
 		'Più ragiona, più tempo ci mette e più consuma.'
@@ -98,9 +98,9 @@ test('scegliere un livello: il menu si chiude, la frase lo dice, il messaggio pa
 	await apri(page);
 	await gruppo(page).getByRole('radio', { name: 'Alto', exact: true }).click();
 	await expect(menu(page)).toBeHidden();
-	// la frase dice «Claude · Alto»; il lettore di schermo sente «Quanto ragiona:» davanti
-	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Alto');
-	await expect(aiNellaFrase(page)).toHaveAccessibleName(/^Claude\s*Quanto ragiona:\s*Alto$/);
+	// la frase dice «Claude · Ragionamento: Alto», le stesse parole che sente il lettore di schermo (giudizio M4)
+	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Ragionamento: Alto');
+	await expect(aiNellaFrase(page)).toHaveAccessibleName(/^Claude\s*Ragionamento:\s*Alto$/);
 	await expect(aiNellaFrase(page)).toBeFocused();
 
 	await manda(page, 'Fammi una pagina per il negozio');
@@ -110,7 +110,7 @@ test('scegliere un livello: il menu si chiude, la frase lo dice, il messaggio pa
 	// il secondo messaggio, con un altro livello: il processo vivo cambia livello e non riparte
 	await apri(page);
 	await gruppo(page).getByRole('radio', { name: 'Massimo', exact: true }).click();
-	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Massimo');
+	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Ragionamento: Massimo');
 	const avviiPrima = (await chiamate(page, 'agent_start')).length;
 	await manda(page, 'Un titolo più grande');
 	expect((await chiamate(page, 'agent_set_effort')).at(-1)?.args).toMatchObject({ effort: 'max' });
@@ -118,7 +118,7 @@ test('scegliere un livello: il menu si chiude, la frase lo dice, il messaggio pa
 
 	// Automatico torna indietro: la frase non dice più niente, e il processo lo sa
 	await apri(page);
-	await gruppo(page).getByRole('radio', { name: 'Automatico', exact: true }).click();
+	await gruppo(page).getByRole('radio', { name: 'Decide l’AI', exact: true }).click();
 	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude');
 	await manda(page, 'Ancora un ritocco');
 	expect((await chiamate(page, 'agent_set_effort')).at(-1)?.args).toMatchObject({
@@ -134,7 +134,7 @@ test('cambiando modello il gruppo segue: Sonnet ha un livello in meno, Haiku nes
 	await menu(page).getByRole('radio', { name: 'Opus 5.5' }).click();
 	await apri(page);
 	await gruppo(page).getByRole('radio', { name: 'Molto alto', exact: true }).click();
-	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Molto alto');
+	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Ragionamento: Molto alto');
 
 	// Sonnet non ha «Molto alto»: il livello torna Automatico e la frase non lo dice più
 	await apri(page);
@@ -142,9 +142,9 @@ test('cambiando modello il gruppo segue: Sonnet ha un livello in meno, Haiku nes
 	await expect(menu(page)).toBeHidden();
 	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude');
 	await apri(page);
-	expect(await nomi(page)).toEqual(['Automatico', 'Basso', 'Medio', 'Alto', 'Massimo']);
+	expect(await nomi(page)).toEqual(['Decide l’AI', 'Basso', 'Medio', 'Alto', 'Massimo']);
 	await expect(
-		gruppo(page).getByRole('radio', { name: 'Automatico', exact: true })
+		gruppo(page).getByRole('radio', { name: 'Decide l’AI', exact: true })
 	).toHaveAttribute('aria-checked', 'true');
 
 	// Haiku non ha livelli: il controllo non c'è, né il titolo né la nota
@@ -166,7 +166,7 @@ test('cambiando modello il gruppo segue: Sonnet ha un livello in meno, Haiku nes
 
 	// tornato a Opus, il livello scelto prima («Molto alto») è di nuovo lì
 	await menu(page).getByRole('radio', { name: 'Opus 5.5' }).click();
-	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Molto alto');
+	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Ragionamento: Molto alto');
 });
 
 test('Codex: i livelli sono quelli che dice per il modello, senza «ultra» e «persistent»', async ({
@@ -180,12 +180,51 @@ test('Codex: i livelli sono quelli che dice per il modello, senza «ultra» e «
 	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Codex');
 	await apri(page);
 	// Automatico passa il primo modello dell'elenco (GPT-6.3 Astra): low, medium, high e i due che non sono livelli
-	expect(await nomi(page, 'Codex')).toEqual(['Automatico', 'Basso', 'Medio', 'Alto']);
+	expect(await nomi(page, 'Codex')).toEqual(['Decide l’AI', 'Basso', 'Medio', 'Alto']);
 	await menu(page).getByRole('radio', { name: 'GPT-6.2 Sol' }).click();
 	await apri(page);
-	expect(await nomi(page, 'Codex')).toEqual(['Automatico', 'Medio', 'Massimo']);
+	expect(await nomi(page, 'Codex')).toEqual(['Decide l’AI', 'Medio', 'Massimo']);
 	await gruppo(page, 'Codex').getByRole('radio', { name: 'Massimo', exact: true }).click();
-	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Codex · Massimo');
+	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Codex · Ragionamento: Massimo');
+});
+
+// giudizio #417, M3: il livello scelto che il modello nuovo non ha torna al livello di serie senza che la persona lo scelga; la riga della chat lo dice
+// (con le parole di Codex) e va alla regione viva; se la CLI non dice il livello di serie, la riga è quella di prima. Il Claude vero non dice un livello
+// di serie (Codex sì: `default_reasoning_level`): qui il computer finto lo insegna a Claude, perché la riga vale per ogni CLI che lo dice e Claude è la
+// sola che il computer finto fa rispondere ai turni.
+const CON_SERIE = {
+	...MODELLI_CON_LIVELLI,
+	claude: MODELLI_CON_LIVELLI.claude.map((m) =>
+		m.id === 'sonnet'
+			? { ...m, livello_predefinito: 'medium' }
+			: m.id === 'opus'
+				? { ...m, livello_predefinito: 'high' }
+				: m
+	)
+};
+test('cambiando modello il livello che non c’è più torna a quello di serie, e la riga della chat lo dice', async ({
+	page
+}) => {
+	await conLivelli(page, { modelliCli: CON_SERIE });
+	await apri(page);
+	await gruppo(page).getByRole('radio', { name: 'Molto alto', exact: true }).click();
+	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Ragionamento: Molto alto');
+	await manda(page, 'uno');
+	// Sonnet non ha «Molto alto» e dice il suo livello di serie, «Medio»: la domanda parte con quello, e la riga lo dice
+	await apri(page);
+	await menu(page).getByRole('radio', { name: 'Sonnet 5.5' }).click();
+	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude');
+	await manda(page, 'due');
+	await expect(page.locator('.evento-riga--modello')).toHaveText(
+		/Da qui risponde Sonnet 5\.5, con il suo livello di ragionamento predefinito \(Medio\)\./
+	);
+	// con Haiku, che non ha livelli e non ha un livello di serie, la riga è quella di prima
+	await apri(page);
+	await menu(page).getByRole('radio', { name: 'Haiku 4.5' }).click();
+	await manda(page, 'tre');
+	await expect(page.locator('.evento-riga--modello').last()).toHaveText(
+		/Da qui risponde Haiku 4\.5$/
+	);
 });
 
 test('senza livelli dalla CLI (niente modelli detti) il gruppo non c’è', async ({ page }) => {
@@ -195,9 +234,7 @@ test('senza livelli dalla CLI (niente modelli detti) il gruppo non c’è', asyn
 	await expect(campo(page)).toBeVisible();
 	await apri(page);
 	await expect(menu(page).getByRole('radiogroup', { name: 'Modelli di Claude' })).toBeVisible();
-	await expect(
-		menu(page).getByRole('radiogroup', { name: /^Livello di ragionamento/ })
-	).toHaveCount(0);
+	await expect(menu(page).getByRole('radiogroup', { name: /^Quanto ragiona/ })).toHaveCount(0);
 });
 
 test('la chat riaperta ricorda il suo livello, e la chat nuova riparte dall’ultimo scelto', async ({
@@ -207,12 +244,12 @@ test('la chat riaperta ricorda il suo livello, e la chat nuova riparte dall’ul
 	await apri(page);
 	await gruppo(page).getByRole('radio', { name: 'Medio', exact: true }).click();
 	await manda(page, 'Fammi una pagina per il negozio');
-	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Medio');
+	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Ragionamento: Medio');
 
 	// riaperta l'app, la chat è com'era e dice il suo livello
 	await page.reload();
 	await expect(campo(page)).toBeVisible();
-	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Medio');
+	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Ragionamento: Medio');
 
 	// una chat nuova parte dall'ultimo livello scelto, se il suo modello lo ha
 	await page.locator('.testata__progetto').click();
@@ -221,7 +258,7 @@ test('la chat riaperta ricorda il suo livello, e la chat nuova riparte dall’ul
 		.getByRole('button', { name: /^Nuova chat/ })
 		.click();
 	await expect(campo(page)).toBeVisible();
-	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Medio');
+	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Ragionamento: Medio');
 });
 
 test('tastiera e lettore di schermo: il gruppo è un gruppo di scelta col suo nome, le frecce ci girano dentro, Invio sceglie, Esc chiude senza scegliere', async ({
@@ -233,7 +270,7 @@ test('tastiera e lettore di schermo: il gruppo è un gruppo di scelta col suo no
 	await expect(menu(page)).toBeVisible();
 	// il fuoco parte dal modello scelto; le frecce giù passano ai livelli (i modelli sono quattro: Automatico, Opus, Sonnet, Haiku)
 	for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
-	await expect(gruppo(page).getByRole('radio', { name: 'Automatico', exact: true })).toBeFocused();
+	await expect(gruppo(page).getByRole('radio', { name: 'Decide l’AI', exact: true })).toBeFocused();
 	await page.keyboard.press('ArrowRight');
 	await expect(gruppo(page).getByRole('radio', { name: 'Basso', exact: true })).toBeFocused();
 	await page.keyboard.press('ArrowLeft');
@@ -255,7 +292,7 @@ test('tastiera e lettore di schermo: il gruppo è un gruppo di scelta col suo no
 	await page.keyboard.press('Enter');
 	await expect(menu(page)).toBeHidden();
 	await expect(aiNellaFrase(page)).toBeFocused();
-	await expect(aiNellaFrase(page)).toHaveAccessibleName(/Quanto ragiona:\s*Medio/);
+	await expect(aiNellaFrase(page)).toHaveAccessibleName(/Ragionamento:\s*Medio/);
 	// il giro di Tab, a ritmo veloce, passa da ognuno dei sei segmenti
 	await page.keyboard.press('Enter');
 	await expect(menu(page)).toBeVisible();
@@ -264,29 +301,88 @@ test('tastiera e lettore di schermo: il gruppo è un gruppo di scelta col suo no
 		await page.keyboard.press('Tab');
 		visti.add(await page.evaluate(() => document.activeElement?.textContent?.trim() ?? ''));
 	}
-	for (const l of ['Automatico', 'Basso', 'Medio', 'Alto', 'Molto alto', 'Massimo'])
+	for (const l of ['Decide l’AI', 'Basso', 'Medio', 'Alto', 'Molto alto', 'Massimo'])
 		expect(visti.has(l), `il giro di Tab non passa da «${l}»`).toBe(true);
 });
 
-test('in una chat, al computer, il menu col gruppo sta tutto nella finestra e non copre il comando che l’ha aperto', async ({
-	page
-}) => {
-	await page.setViewportSize({ width: 1440, height: 900 });
-	await conLivelli(page);
-	await manda(page, 'Fammi una pagina per il negozio');
-	await apri(page);
-	await expect(gruppo(page)).toBeVisible();
-	await page.waitForTimeout(700);
-	const r = await page.evaluate(() => {
-		const m = document.querySelector('#menu-ai')!.getBoundingClientRect();
-		const t = document
-			.querySelectorAll('.conversazione__dove .testata__scelta')[1]!
-			.getBoundingClientRect();
-		return {
-			copre: m.left < t.right && m.right > t.left && m.top < t.bottom && m.bottom > t.top,
-			dentro: m.top >= 0 && m.bottom <= innerHeight
-		};
+// giudizio #417, I2: con più AI collegate e il gruppo dei livelli il menu è più alto di una finestra bassa. Non copre mai il comando che l'ha aperto, sta dentro la
+// finestra, e il blocco della chat (le sue righe, il gruppo e la sua nota) si vede per intero senza scorrere; se il resto non ci sta, scorre dentro il menu
+// (`aspetto/Menu.svelte`: sotto il comando, se no sopra, se no accanto, se no sotto con lo scorrimento; RG37)
+const TUTTE: Computer['cli'] = {
+	claude: { installata: true, collegata: true },
+	codex: { installata: true, collegata: true },
+	antigravity: { installata: true, collegata: false },
+	qwen: { installata: true, collegata: true },
+	opencode: { installata: true, collegata: true }
+};
+for (const [W, H] of [
+	[1440, 900],
+	[1366, 768],
+	[1280, 720],
+	[800, 600]
+] as const)
+	test(`in una chat, a ${W}×${H}, con cinque AI il menu col gruppo non copre il comando che l’ha aperto, sta nella finestra e mostra per intero il suo blocco`, async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: W, height: H });
+		await conLivelli(page, { cli: TUTTE });
+		await manda(page, 'Fammi una pagina per il negozio');
+		await apri(page);
+		await expect(gruppo(page)).toBeVisible();
+		await page.waitForTimeout(700);
+		const r = await page.evaluate(() => {
+			const carta = document.querySelector('#menu-ai')!;
+			const m = carta.getBoundingClientRect();
+			const t = document
+				.querySelectorAll('.conversazione__dove .testata__scelta')[1]!
+				.getBoundingClientRect();
+			const nota = document.querySelector('.menu__livelli-nota')!.getBoundingClientRect();
+			return {
+				copre: m.left < t.right && m.right > t.left && m.top < t.bottom && m.bottom > t.top,
+				dentro: m.top >= 0 && m.bottom <= innerHeight && m.left >= 0 && m.right <= innerWidth,
+				notaInVista: nota.bottom <= Math.min(m.bottom, innerHeight),
+				scorre: carta.scrollHeight - carta.clientHeight,
+				righe: carta.querySelectorAll('.menu__voce').length
+			};
+		});
+		expect(r.righe, 'il computer finto non ha le AI che servono').toBeGreaterThanOrEqual(4);
+		expect(r.copre, 'il menu copre il comando che l’ha aperto').toBe(false);
+		expect(r.dentro, 'il menu esce dalla finestra').toBe(true);
+		expect(r.notaInVista, 'il gruppo con la sua nota non si vede per intero').toBe(true);
+		// dove il menu ci sta intero, non scorre
+		if (H >= 900) expect(r.scorre).toBe(0);
 	});
-	expect(r.copre, 'il menu copre il comando che l’ha aperto').toBe(false);
-	expect(r.dentro, 'il menu esce dalla finestra').toBe(true);
-});
+
+// giudizio #417, I3: la scala ha colonne uguali e fisse a ogni misura e per ogni modello: nessun livello più grande degli altri (al telefono «Molto alto» e «Massimo» lo erano)
+for (const [nome, W, H, tocco] of [
+	['al computer', 1440, 900, false],
+	['al telefono', 390, 844, true]
+] as const)
+	test(`la scala ha colonne uguali ${nome}: ogni livello largo quanto gli altri, anche con un modello che ne ha di meno`, async ({
+		browser
+	}) => {
+		const ctx = await browser.newContext({
+			viewport: { width: W, height: H },
+			hasTouch: tocco,
+			isMobile: tocco
+		});
+		const page = await ctx.newPage();
+		await conLivelli(page);
+		await apri(page);
+		const larghezze = () =>
+			gruppo(page)
+				.getByRole('radio')
+				.evaluateAll((e) => e.map((x) => Math.round(x.getBoundingClientRect().width * 10) / 10));
+		const sei = await larghezze();
+		expect(sei).toHaveLength(6);
+		expect(Math.max(...sei) - Math.min(...sei)).toBeLessThanOrEqual(1);
+		// Sonnet ha un livello in meno: gli altri non si allargano
+		await menu(page).getByRole('radio', { name: 'Sonnet 5.5' }).click();
+		await chiuso(page);
+		await apri(page);
+		const cinque = await larghezze();
+		expect(cinque).toHaveLength(5);
+		expect(Math.max(...cinque) - Math.min(...cinque)).toBeLessThanOrEqual(1);
+		expect(Math.abs(cinque[0]! - sei[0]!)).toBeLessThanOrEqual(1);
+		await ctx.close();
+	});

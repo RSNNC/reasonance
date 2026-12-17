@@ -220,6 +220,58 @@ test('il cambio di modello si annuncia con il nome della scelta', () => {
 	expect(turno.cambioDiModello(2)?.frase).toBe('Da qui il modello lo sceglie');
 });
 
+// #417, giudizio M3: il livello scelto con un modello che il modello nuovo non ha torna al livello di serie senza che la persona lo scelga, e la riga della
+// chat («Da qui risponde …») lo dice, con il livello di serie che la CLI dice per il modello nuovo; se la CLI non lo dice, la riga è quella di prima.
+test('il livello scelto che il modello nuovo non ha: la riga «Da qui risponde» dice il livello di serie, solo se la CLI lo dice', async () => {
+	startupState.setModelli('claude', [
+		{
+			id: 'opus',
+			nome: 'Opus 5.5',
+			descrizione: null,
+			livelli: ['low', 'medium', 'high', 'xhigh', 'max'],
+			livello_predefinito: 'high'
+		},
+		{
+			id: 'sonnet',
+			nome: 'Sonnet 5.5',
+			descrizione: null,
+			livelli: ['low', 'medium', 'high', 'max'],
+			livello_predefinito: 'medium'
+		},
+		{ id: 'haiku', nome: 'Haiku 4.5', descrizione: null }
+	]);
+	const { turno, trasporto } = conLaScelta({ channel: 'subscription', model: 'opus' });
+	turno.scegliLivello('xhigh');
+	await turno.invia('uno');
+	trasporto.manda(testo('ecco'));
+	trasporto.manda(fine());
+	expect(turno.messages[0]).toMatchObject({ livello: 'xhigh' });
+	// Sonnet non ha «Molto alto»: la domanda parte col livello di serie di Sonnet, e la riga lo dice
+	turno.scegliModello('sub:sonnet');
+	await turno.invia('due');
+	trasporto.manda(testo('ecco'));
+	trasporto.manda(fine());
+	const domandaDue = turno.messages.findLast((m) => m.role === 'user')!;
+	expect(domandaDue.livello).toBeUndefined();
+	expect(domandaDue.livelloDiSerie).toBe('medium');
+	const riga = turno.cambioDiModello(turno.messages.indexOf(domandaDue));
+	expect(riga).toMatchObject({ chi: 'Sonnet 5.5', livello: 'Medio' });
+	expect(riga?.annuncio).toBe(
+		'Da qui risponde Sonnet 5.5, con il suo livello di ragionamento predefinito (Medio).'
+	);
+	// un cambio che non perde il livello non ha niente da dire; Haiku non ha livelli e la CLI non dice quello di serie: la riga di prima
+	turno.scegliModello('sub:haiku');
+	await turno.invia('tre');
+	trasporto.manda(testo('ecco'));
+	trasporto.manda(fine());
+	const domandaTre = turno.messages.findLast((m) => m.role === 'user')!;
+	expect(turno.cambioDiModello(turno.messages.indexOf(domandaTre))).toMatchObject({
+		chi: 'Haiku 4.5',
+		annuncio: 'Da qui risponde Haiku 4.5.'
+	});
+	startupState.setModelli('claude', []);
+});
+
 test('le chat di prima della #350 ricevono la scelta salvata, e gli id si riassegnano', () => {
 	const turno = new Turno({
 		adapter: new TrasportoFinto(),

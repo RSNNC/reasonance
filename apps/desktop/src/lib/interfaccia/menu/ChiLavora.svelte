@@ -211,7 +211,7 @@
 									role="radio"
 									aria-checked={livello === 'default'}
 									data-livello="default"
-									onclick={() => scegliLivello('default')}>{m.chat_modello_automatico()}</button
+									onclick={() => scegliLivello('default')}>{m.menu_chi_livello_automatico()}</button
 								>
 								{#each livelliVisti as l (l)}
 									<button

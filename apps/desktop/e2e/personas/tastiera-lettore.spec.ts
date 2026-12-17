@@ -1018,7 +1018,7 @@ test('più account della stessa AI solo con la tastiera: aggiungere, rinominare,
 
 // #417: quanto ragiona il modello, solo con la tastiera. Il comando dell'AI nella frase si raggiunge con Tab; il menu si apre con Invio e il fuoco
 // parte dal modello scelto; le frecce giù passano ai livelli, destra e sinistra restano nel gruppo; Invio sceglie e chiude, e il fuoco torna al
-// comando, che adesso si chiama «Claude · Quanto ragiona: Alto»: è il modo in cui il lettore di schermo dice la scelta (nessuna frase in più).
+// comando, che adesso si chiama «Claude · Ragionamento: Alto»: è il modo in cui il lettore di schermo dice la scelta (nessuna frase in più).
 test('quanto ragiona Claude solo con la tastiera: il gruppo è un gruppo di scelta col suo nome, Invio sceglie, e il comando dice il livello', async ({
 	page
 }) => {
@@ -1037,15 +1037,15 @@ test('quanto ragiona Claude solo con la tastiera: il gruppo è un gruppo di scel
 	await page.keyboard.press('Enter');
 	const menu = page.getByRole('dialog', { name: 'Chi lavora con te' });
 	await expect(menu).toBeVisible();
-	const gruppo = menu.getByRole('radiogroup', { name: 'Livello di ragionamento di Claude' });
+	const gruppo = menu.getByRole('radiogroup', { name: 'Quanto ragiona Claude' });
 	await expect(gruppo).toBeVisible();
 	await expect(gruppo).toHaveAccessibleDescription(
 		'Più ragiona, più tempo ci mette e più consuma.'
 	);
 	await expectNoPageA11yViolations(page);
-	// il fuoco parte dal modello scelto (Automatico); giù quattro volte (Automatico, Opus, Sonnet, Haiku) e si è sul gruppo
+	// il fuoco parte dal modello scelto (Automatico); giù quattro volte (Automatico, Opus, Sonnet, Haiku) e si è sul gruppo («Decide l’AI», il primo livello)
 	for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
-	expect(await fuoco(page)).toMatchObject({ nome: 'Automatico', ruolo: 'radio', anello: true });
+	expect(await fuoco(page)).toMatchObject({ nome: 'Decide l’AI', ruolo: 'radio', anello: true });
 	await page.keyboard.press('ArrowRight');
 	await page.keyboard.press('ArrowRight');
 	await page.keyboard.press('ArrowRight');
@@ -1056,7 +1056,7 @@ test('quanto ragiona Claude solo con la tastiera: il gruppo è un gruppo di scel
 	// il fuoco torna al comando, e il comando dice il livello: è ciò che il lettore di schermo legge
 	const dopo = await fuoco(page);
 	expect(dopo.ruolo).toBe('button');
-	expect(dopo.nome).toMatch(/^Claude[\s\u2060]*·?[\s\u2060]*Quanto ragiona:\s*Alto$/);
+	expect(dopo.nome).toMatch(/^Claude[\s\u2060]*·?[\s\u2060]*Ragionamento:\s*Alto$/);
 	expect(dopo.anello).toBe(true);
 	await foto(page, PERSONA, 'livello-2-comando-col-livello');
 	// Esc non sceglie: riaperto e chiuso, il livello è quello di prima
@@ -1064,6 +1064,6 @@ test('quanto ragiona Claude solo con la tastiera: il gruppo è un gruppo di scel
 	await expect(menu).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(menu).toBeHidden();
-	expect((await fuoco(page)).nome).toMatch(/Quanto ragiona:\s*Alto$/);
+	expect((await fuoco(page)).nome).toMatch(/Ragionamento:\s*Alto$/);
 	expect(errori, 'errori della pagina').toEqual([]);
 });

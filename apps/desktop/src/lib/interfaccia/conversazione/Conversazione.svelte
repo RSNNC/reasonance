@@ -54,7 +54,7 @@
 	import DoveLavoriamo from '../menu/DoveLavoriamo.svelte';
 	import MenuProgetto from '../menu/MenuProgetto.svelte';
 	import { m } from '../../paraglide/messages.js';
-	import { SEGNO, dividi } from '../Frase.svelte';
+	import { SEGNI, SEGNO, dividi, pezzi } from '../Frase.svelte';
 	import ConfermaAnnullo from './ConfermaAnnullo.svelte';
 
 	let {
@@ -729,8 +729,11 @@
 			{@const cambio = t.domanda ? turno.cambioDiModello(t.i) : null}
 			{#if cambio}
 				<li class="evento-riga evento-riga--modello">
-					<span class="ora" aria-hidden="true"></span><span>{cambio.frase} <b>{cambio.chi}</b></span
-					>
+					<span class="ora" aria-hidden="true"></span>{#if cambio.livello}<span
+							>{#each pezzi(m.chat_turno_da_qui_risponde_livello( { chi: SEGNI[0], livello: SEGNI[1] } )) as p, k (k)}{#if p.segno === 0}<b
+										>{cambio.chi}</b
+									>{:else if p.segno === 1}{cambio.livello}{:else}{p.testo}{/if}{/each}</span
+						>{:else}<span>{cambio.frase} <b>{cambio.chi}</b></span>{/if}
 				</li>
 			{/if}
 			<Turno

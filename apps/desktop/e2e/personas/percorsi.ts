@@ -525,7 +525,7 @@ export async function menuChiLavora(page: Page, gesto: Gesto): Promise<Locator> 
 
 /**
  * #417 — il livello di ragionamento: dal menu «Chi lavora con te» si sceglie quanto ragiona il modello (il gruppo «Quanto ragiona», sotto i
- * modelli), e la frase della testata lo dice («Claude · Alto»). Col mouse o a tocchi; il menu si chiude come per ogni scelta. Ritorna il
+ * modelli), e la frase della testata lo dice («Claude · Ragionamento: Alto»). Col mouse o a tocchi; il menu si chiude come per ogni scelta. Ritorna il
  * comando dell'AI nella frase, che adesso porta il livello.
  */
 export async function scegliIlLivello(
@@ -535,9 +535,9 @@ export async function scegliIlLivello(
 	livello: string
 ): Promise<Locator> {
 	const menu = await menuChiLavora(page, gesto);
-	const gruppo = menu.getByRole('radiogroup', { name: /^Livello di ragionamento di / });
+	const gruppo = menu.getByRole('radiogroup', { name: /^Quanto ragiona / });
 	await expect(gruppo).toBeVisible();
-	await expect(gruppo.getByRole('radio', { name: 'Automatico' })).toHaveAttribute(
+	await expect(gruppo.getByRole('radio', { name: 'Decide l’AI' })).toHaveAttribute(
 		'aria-checked',
 		'true'
 	);

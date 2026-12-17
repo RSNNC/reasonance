@@ -142,6 +142,11 @@ export interface UiMessage {
 	/** La scelta del modello con cui è partito il turno (`sub:sonnet`, `api:groq:llama…`), sulla domanda e sulla
 	 *  risposta: il modello si cambia nella chat (#350), quindi ogni messaggio ricorda il suo. */
 	scelta?: string;
+	/** Solo sulle domande di una CLI: il livello di ragionamento con cui è partito il turno (`high`, `xhigh`…), se non era «Decide l'AI» (#417). */
+	livello?: string;
+	/** Solo sulle domande: il livello scelto non c'era nel modello e il turno è partito col livello di serie che la CLI dice per quel modello (`medium`): la riga
+	 *  «Da qui risponde …» lo dice (#417, giudizio M3). Assente se il livello c'era, o se la CLI non dice quello di serie. */
+	livelloDiSerie?: string;
 	/** Solo sulle risposte: il modello che ha risposto davvero, come lo dice la CLI (`claude-sonnet-5-5`). Con
 	 *  «Automatico» è l'unico modo di saperlo. Assente se la CLI non lo dice. */
 	modello?: string;

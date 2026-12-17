@@ -8,13 +8,16 @@
    Movimento: entra salendo di poco e sfumando (500 ms, curva d'entrata; opacità 400 ms ease), esce sfumando con passo
    costante (300 ms lineare), come la scheda: R01 apre il menu in 267 ms ed esce in 266 ms, sfumando. Esc chiude e il
    fuoco torna al comando. Movimento ridotto: solo la dissolvenza.
-   «Quanto ragiona» (v1.8.23, #417): nella riga dell'AI della chat, sotto i modelli, il gruppo dei livelli di ragionamento che la CLI dice per il
-   modello scelto (Automatico e poi i livelli, in una riga di segmenti che va a capo e riempie la riga), con una nota di una frase. Un modello senza
-   livelli non ha il gruppo. Come ogni scelta del menu chiude il menu; il livello scelto, se non è Automatico, si legge nella frase della testata
-   dopo il nome dell'AI. Nel menu il gruppo non si muove sotto la mano: i livelli sono quelli di quando il menu si è aperto, come le righe (`righeFerme` nell'app: la CLI
+   «Quanto ragiona» (v1.8.24, #417): nella riga dell'AI della chat, sotto i modelli, il gruppo dei livelli di ragionamento che la CLI dice per il
+   modello scelto («Decide l'AI» e poi i livelli), in colonne uguali e fisse (tre, due se il testo è grande, una riga sola dove il menu è largo, come il foglio del telefono
+   a tutta larghezza): nessun livello pesa più degli altri, a ogni misura e per ogni modello; un modello con meno livelli lascia una cella vuota. Una nota di una frase. Un modello senza
+   livelli non ha il gruppo. Come ogni scelta del menu chiude il menu; il livello scelto, se non è «Decide l'AI», si legge nella frase della testata dopo il nome dell'AI
+   («Ragionamento: Alto»). Nel menu il gruppo non si muove sotto la mano: i livelli sono quelli di quando il menu si è aperto, come le righe (`righeFerme` nell'app: la CLI
    li dice qualche secondo dopo l'avvio, e un gruppo che arrivasse a menu aperto spingerebbe giù le righe che la persona sta per toccare); alla riapertura ci sono. Scegliendo un
    modello il menu si chiude: esce col gruppo com'era, e il gruppo segue il modello a menu chiuso. Dove i livelli cambiano a menu visibile (il catalogo) il gruppo non salta:
-   entra, esce o perde il livello che non c'è più (si chiude in larghezza e sfuma).
+   entra, esce, o un livello che non c'è più sfuma nella sua cella e gli altri scivolano al loro posto.
+   Un menu più alto della finestra non copre mai il comando che lo apre (app.js, `apriMenu`): sotto il comando se ci sta, se no sopra, se no accanto (alto quanto la finestra
+   lascia), se no sotto con lo scorrimento dentro il menu.
    La conferma è una finestra al centro, sopra un velo: per le scelte che cambiano qualcosa sul disco (il nome della
    cartella nuova al primo invio, P3; eliminare, giro 4). */
 
@@ -58,16 +61,19 @@ button.menu__voce:hover, a.menu__voce:hover { background: var(--c-fondo); }
 .menu__modello .icona { color: var(--c-accento); opacity: 0; }
 .menu__modello[aria-checked="true"] { color: var(--c-testo); font-weight: var(--peso-medio); }
 .menu__modello[aria-checked="true"] .icona { opacity: 1; }
-/* v1.8.23 (#417): «Quanto ragiona», sotto i modelli della riga dell'AI. Nessun valore nuovo: i filetti, gli spazi e il testo minimo sono quelli del menu, i segmenti sono
-   `.segmenti` (che già va a capo e porta il suo scelto, anche coi colori forzati). Un filetto lo stacca dai modelli; il titolo è piccolo e quieto come «Sul computer»; la
-   riga dei segmenti riempie la larghezza (ogni segmento si allarga: anche a capo resta un blocco pieno, e col testo grande una colonna); la nota, di una frase, va a capo
-   (`.menu__nota` è su una riga sola e starebbe fuori). I livelli che escono si chiudono in larghezza (livelli.js) e il gruppo intero entra ed esce in altezza. */
-.menu__livelli { display: grid; gap: var(--s-1); padding: var(--s-3) var(--s-2) var(--s-1); border-top: var(--filetto) solid var(--c-linea); }
-.menu__livelli-titolo { color: var(--c-testo-3); font-size: var(--testo-minimo); }
-.segmenti.menu__scala { display: flex; width: 100%; }
-.segmenti.menu__scala > button { flex: 1 1 auto; justify-content: center; text-align: center; }
+/* v1.8.24 (#417): «Quanto ragiona», sotto i modelli della riga dell'AI. Nessun valore nuovo: i filetti, gli spazi e il testo minimo sono quelli del menu, i segmenti sono
+   `.segmenti` (che già porta il suo scelto, anche coi colori forzati). Un filetto lo stacca dai modelli; il titolo è piccolo e quieto come «Sul computer»; i segmenti stanno in colonne
+   uguali: tre (`33%` della riga meno un filetto: tre ci stanno e quattro no), meno se il testo è grande e nemmeno la cella minima (4,5 rem, `--s-16` più `--s-2`: la parola più lunga,
+   «Molto alto», ci sta) ci sta tre volte; dove il gruppo è largo (un contenitore di 36 rem: il foglio del telefono a tutta larghezza di un telefono in piedi non lo è, uno schermo
+   largo con lo zoom sì) una riga sola. `auto-fill`: un modello con meno livelli lascia una cella vuota invece di allargare i vicini. La nota, di una frase, va a capo
+   (`.menu__nota` è su una riga sola e starebbe fuori). Un livello che il modello nuovo non ha sfuma nella sua cella (livelli.js, solo dove il menu resta aperto). */
+.menu__livelli { display: grid; gap: var(--filetto-forte); padding: var(--s-1) var(--s-2) 0; border-top: var(--filetto) solid var(--c-linea); container-type: inline-size; } /* il fondo lo dà già la riga dell'AI; il titolo e la nota stanno stretti di interlinea (--interlinea-stretta): il menu più alto non copra o scorra più del necessario */
+.menu__livelli-titolo { color: var(--c-testo-3); font-size: var(--testo-minimo); line-height: var(--interlinea-stretta); }
+.segmenti.menu__scala { display: grid; width: 100%; grid-template-columns: repeat(auto-fill, minmax(max(calc(var(--s-16) + var(--s-2)), calc(33.333% - var(--filetto-forte))), 1fr)); }
+.segmenti.menu__scala > button { justify-content: center; min-width: 0; padding-inline: var(--s-1); text-align: center; }
+@container (min-width: 36rem) { .segmenti.menu__scala { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; } }
 @media (pointer: coarse) { .segmenti.menu__scala > button { min-height: var(--comando-tocco); } } /* sotto il dito i segmenti sono alti 44 px (--comando-tocco, come ogni comando nuovo; le righe dei modelli, di prima, restano di 32) */
-.menu__livelli-nota { color: var(--c-testo-3); font-size: var(--testo-minimo); text-wrap: pretty; }
+.menu__livelli-nota { color: var(--c-testo-3); font-size: var(--testo-minimo); line-height: var(--interlinea-stretta); text-wrap: pretty; }
 .menu__spazio { margin-top: var(--s-2); padding: var(--s-2); border-top: var(--filetto) solid var(--c-linea); color: var(--c-testo-3); font-size: var(--testo-minimo); }
 .menu__piede {
   display: flex; align-items: center; gap: var(--s-2); min-height: var(--comando-tocco); padding: 0 var(--s-2);

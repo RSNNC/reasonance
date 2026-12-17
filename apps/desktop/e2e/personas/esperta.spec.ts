@@ -908,11 +908,11 @@ test('quanto ragiona: Claude e Codex dicono i loro livelli, e la scelta arriva a
 	const menu = await menuChiLavora(page, 'clic');
 	const livelli = (nome: string) =>
 		menu
-			.getByRole('radiogroup', { name: `Livello di ragionamento di ${nome}` })
+			.getByRole('radiogroup', { name: `Quanto ragiona ${nome}` })
 			.getByRole('radio')
 			.evaluateAll((e) => e.map((x) => x.textContent?.trim()));
 	expect(await livelli('Claude')).toEqual([
-		'Automatico',
+		'Decide l’AI',
 		'Basso',
 		'Medio',
 		'Alto',
@@ -924,17 +924,17 @@ test('quanto ragiona: Claude e Codex dicono i loro livelli, e la scelta arriva a
 	const menu2 = await menuChiLavora(page, 'clic');
 	expect(
 		await menu2
-			.getByRole('radiogroup', { name: 'Livello di ragionamento di Codex' })
+			.getByRole('radiogroup', { name: 'Quanto ragiona Codex' })
 			.getByRole('radio')
 			.evaluateAll((e) => e.map((x) => x.textContent?.trim()))
-	).toEqual(['Automatico', 'Basso', 'Medio', 'Alto']);
+	).toEqual(['Decide l’AI', 'Basso', 'Medio', 'Alto']);
 	await foto(page, PERSONA, 'livello-codex');
 	await menu2
-		.getByRole('radiogroup', { name: 'Livello di ragionamento di Codex' })
+		.getByRole('radiogroup', { name: 'Quanto ragiona Codex' })
 		.getByRole('radio', { name: 'Alto' })
 		.click();
 	await expect(page.locator('.conversazione__dove')).toContainText(
-		/Codex[\s\u2060]*·[\s\u2060]*Quanto ragiona:\s*Alto/
+		/Codex[\s\u2060]*·[\s\u2060]*Ragionamento:\s*Alto/
 	);
 	await campo(page).fill('Scrivi uno script di backup');
 	await page.getByRole('button', { name: 'Invia', exact: true }).click();

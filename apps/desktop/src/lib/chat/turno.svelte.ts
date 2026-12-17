@@ -56,7 +56,7 @@ import {
 } from './modelSelection';
 import { ACCESSO_PERSO, eventiAccessoPerso } from '../transport/accesso-perso';
 import { sceltaIniziale, statoCanali } from './sceltaIniziale';
-import { livelliDiRagionamento } from './livelli';
+import { livelliDiRagionamento, nomeLivello } from './livelli';
 import {
 	fraseTroppoVecchia,
 	perOgniAltraCli,
@@ -420,6 +420,22 @@ export class Turno {
 			: 'default'
 	);
 
+	/**
+	 * Il livello che il turno che parte porta con la sua domanda (#417): quello con cui parte, se non è «Decide l'AI», e, se il livello scelto
+	 * non c'era nel modello (cambiato dopo la scelta), il livello di serie che la CLI dice per questo modello: la riga «Da qui risponde …» lo dice.
+	 */
+	#livelloDelTurno(): Pick<UiMessage, 'livello' | 'livelloDiSerie'> {
+		const serie = livelliDiRagionamento(
+			this.livelliDelModello.predefinito ? [this.livelliDelModello.predefinito] : []
+		)[0];
+		const perso =
+			this.livelloScelto && !this.livelliDelModello.livelli.includes(this.livelloScelto);
+		return {
+			...(this.livello !== 'default' ? { livello: this.livello } : {}),
+			...(perso && serie ? { livelloDiSerie: serie } : {})
+		};
+	}
+
 	/** Una scelta dal menu del livello: vale dal messaggio dopo, si salva con la chat e fa da partenza alle chat nuove. */
 	scegliLivello = (livello: string): void => {
 		if (livello !== 'default' && !this.livelliDelModello.livelli.includes(livello)) return;
@@ -539,7 +555,9 @@ export class Turno {
 	 * La riga «Da qui risponde …» (#350): sopra la domanda con cui comincia un modello diverso da quello della domanda
 	 * prima. Con Automatico il modello lo sceglie la CLI, e lo si dice così.
 	 */
-	cambioDiModello = (i: number): { frase: string; chi: string; annuncio: string } | null => {
+	cambioDiModello = (
+		i: number
+	): { frase: string; chi: string; annuncio: string; livello?: string } | null => {
 		const cambio = cambioFra(this.messages, i);
 		if (!cambio) return null;
 		const sel = parseSelection(cambio.a);
@@ -553,6 +571,18 @@ export class Turno {
 				frase: m.chat_turno_da_qui_il_modello_lo_sceglie(),
 				chi,
 				annuncio: m.chat_turno_annuncio_da_qui_il_modello_lo_sceglie({ chi })
+			};
+		}
+		// il livello scelto non c'era nel modello nuovo e la CLI dice quello di serie: lo dice la riga, e il lettore di schermo la sente (#417, M3)
+		const domanda = this.messages[i];
+		const prima = this.messages.slice(0, i).findLast((x) => x.role === 'user' && x.scelta);
+		if (domanda?.livelloDiSerie && prima?.livello) {
+			const livello = nomeLivello(domanda.livelloDiSerie);
+			return {
+				frase: m.chat_turno_da_qui_risponde(),
+				chi: quale,
+				livello,
+				annuncio: m.chat_turno_da_qui_risponde_livello({ chi: quale, livello })
 			};
 		}
 		return {
@@ -1498,7 +1528,8 @@ export class Turno {
 			blocks,
 			at: Date.now(),
 			...(opts?.parti?.nomi.length ? { parti: opts.parti.nomi } : {}),
-			...(this.#sceltaTurno ? { scelta: this.#sceltaTurno } : {})
+			...(this.#sceltaTurno ? { scelta: this.#sceltaTurno } : {}),
+			...this.#livelloDelTurno()
 		});
 		// il nome scelto per una cartella nuova vale per la chat e per la cartella; in una cartella che c'è già la chat si
 		// chiama dal suo primo messaggio: col nome del progetto, tutte le chat del progetto si chiamavano uguali
