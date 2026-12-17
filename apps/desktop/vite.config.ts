@@ -18,8 +18,14 @@ export default defineConfig({
 
 		sveltekit({
 			preprocess: vitePreprocess(),
-			// SPA statica per Tauri: nessun server, fallback su index.html.
-			adapter: adapter({ fallback: 'index.html' })
+			// SPA statica per Tauri: nessun server, fallback su index.html. La cartella di uscita è `build/` (quella che Tauri
+			// incorpora); le prove nel browser compilano altrove (`REASONANCE_DIST`, playwright.config.ts), altrimenti la dist
+			// sarebbe più nuova del binario e `pnpm collauda` salterebbe l'app vera (17/12/2026)
+			adapter: adapter({
+				fallback: 'index.html',
+				pages: process.env.REASONANCE_DIST || 'build',
+				assets: process.env.REASONANCE_DIST || 'build'
+			})
 		})
 	],
 	clearScreen: false,

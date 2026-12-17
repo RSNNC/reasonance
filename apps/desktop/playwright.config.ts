@@ -8,7 +8,7 @@ const porta = process.env.E2E_PORTA || '1420';
 // Le prove girano sull'APP COMPILATA (`vite build` + `vite preview`), non sul server di sviluppo (17/12/2026). Il server di
 // sviluppo manda ~240 moduli uno per uno a ogni pagina: a macchina carica la prima pagina passava i 5 s di `expect` e dava
 // rossi a caso (la ragione del `--workers=1`), e il giro intero durava 70 minuti. Compilata, la stessa suite con 4 worker
-// dura 17 minuti. La build va in `node_modules/.app-e2e`: non in `build/`, che Tauri incorpora e che `pnpm collauda` confronta
+// dura 17 minuti. La build va in `node_modules/.app-e2e` (REASONANCE_DIST): non in `build/`, che Tauri incorpora e che `pnpm collauda` confronta
 // col binario. Si ricompila a ogni giro (mai riusare un server vecchio: proverebbe il codice di prima).
 // E2E_SVILUPPO=1 → tutto sul server di sviluppo, come prima (per iterare su un file senza ricompilare).
 const sviluppo = !!process.env.E2E_SVILUPPO;
@@ -89,7 +89,9 @@ export default defineConfig({
 			? []
 			: [
 					{
-						command: `pnpm exec vite build --outDir ${APP_E2E} --emptyOutDir --logLevel warn && pnpm exec vite preview --outDir ${APP_E2E} --port ${portaApp} --strictPort --host 127.0.0.1`,
+						command: `pnpm exec vite build --logLevel warn && pnpm exec vite preview --port ${portaApp} --strictPort --host 127.0.0.1`,
+						// SvelteKit ignora `--outDir`: la cartella dell'adattatore si sceglie con REASONANCE_DIST (vite.config.ts)
+						env: { REASONANCE_DIST: APP_E2E },
 						url: sullApp,
 						reuseExistingServer: false,
 						timeout: 300_000
