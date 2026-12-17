@@ -7,7 +7,8 @@
 	Le parole che si vedono sono quelle che sente chi usa il lettore di schermo («Claude Ragionamento: Alto» è il nome del comando, con uno spazio
 	solo suo al posto del separatore; nessuna frase d'annuncio in più: il fuoco torna al comando che dice il livello). Il separatore comincia con un U+2060 (`&#8288;`, largo zero e che non spezza):
 	uno spazio all'inizio del suffisso è, per il browser, lo spazio all'inizio di un pezzo di testo, e la sottolineatura puntinata del comando lo
-	salta (si vedeva «Claude» sottolineato, un vuoto, «· Alto» sottolineato); col U+2060 davanti corre intera.
+	salta (si vedeva «Claude» sottolineato, un vuoto, «· Alto» sottolineato); col U+2060 davanti corre intera. Il nome del livello non va a capo in mezzo
+	(«Molto alto», spazio che non spezza); dopo i due punti sì: al testo 200% di un telefono «Ragionamento: Molto alto» non sta in una riga.
 -->
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
@@ -83,8 +84,8 @@
 	>{#if mostrato}<span aria-hidden="true">&#8288;&nbsp;·&nbsp;</span><span class="solo-lettore"
 			>&nbsp;</span
 		><span
-			>{m
-				.conversazione_livello_in_frase({ livello: nomeLivello(mostrato) })
-				.replace(/ /g, '\u00a0')}</span
+			>{m.conversazione_livello_in_frase({
+				livello: nomeLivello(mostrato).replace(/ /g, '\u00a0')
+			})}</span
 		>{/if}</span
 >

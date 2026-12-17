@@ -386,3 +386,39 @@ for (const [nome, W, H, tocco] of [
 		expect(Math.abs(cinque[0]! - sei[0]!)).toBeLessThanOrEqual(1);
 		await ctx.close();
 	});
+
+// giudizio dell'esame (17/12/2026): al testo 200% di un telefono «Ragionamento: Molto alto» non sta in una riga; con tutte le parole unite da spazi che non spezzano
+// si spezzava a metà parola («Molto», «Ragionamento»). Il nome del livello resta intero, e dopo i due punti si va a capo.
+test('al testo 200% su un telefono il livello nella frase non spezza nessuna parola a metà', async ({
+	browser
+}) => {
+	const ctx = await browser.newContext({
+		viewport: { width: 390, height: 844 },
+		hasTouch: true,
+		isMobile: true
+	});
+	const page = await ctx.newPage();
+	await conLivelli(page);
+	await page.evaluate(() => document.documentElement.setAttribute('data-misura', '200'));
+	await apri(page);
+	await gruppo(page).getByRole('radio', { name: 'Molto alto', exact: true }).tap();
+	await expect.poll(() => visto(aiNellaFrase(page))).toBe('Claude · Ragionamento: Molto alto');
+	await page.waitForTimeout(900);
+	const parole = await page.evaluate(() => {
+		const n = document.querySelector('.testata__livello span:last-child')!;
+		const t = n.firstChild as Text;
+		const out: [string, number][] = [];
+		const re = /[^\s\u00a0]+/g;
+		let m: RegExpExecArray | null;
+		while ((m = re.exec(t.data))) {
+			const r = document.createRange();
+			r.setStart(t, m.index);
+			r.setEnd(t, m.index + m[0].length);
+			out.push([m[0], new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size]);
+		}
+		return out;
+	});
+	expect(parole.length).toBeGreaterThanOrEqual(2);
+	expect(parole.filter((x) => x[1] > 1)).toEqual([]);
+	await ctx.close();
+});
