@@ -206,6 +206,35 @@ test('#425 il sito acceso dall’agente prende il posto della pagina che la rice
 	}
 });
 
+test('#425 il sito dell’agente con lo stesso indirizzo della pagina trovata dalla ricerca la ricarica (se no resta «non pronta»)', async () => {
+	// il proxy dà lo stesso indirizzo per la pagina della ricerca e per il sito annunciato: la cornice non si ricaricherebbe da
+	// sola, il ponte non direbbe più «pronta» e «Indica una parte» resterebbe spento (luoghi.spec «i luoghi della pagina»)
+	cadenzaServer.cerca = 30;
+	cadenzaServer.trovato = 30;
+	rust.devServer = { pid: 111, port: 5173, url: 'http://127.0.0.1:5173/' };
+	rust.upstream = () => 'http://127.0.0.1:7001/';
+	const { valore: f, ferma } = inUnaRadice(() => {
+		const f = new Finestra();
+		f.store.setProjectDir(f.store.currentId ?? '', '/progetti/ristorante');
+		f.collega();
+		return f;
+	});
+	try {
+		await vi.waitFor(() => expect(f.previewStore.source?.value).toBe('http://127.0.0.1:7001/'), {
+			timeout: 3000
+		});
+		f.previewStore.setReady();
+		const giro = f.previewStore.giroRicarica;
+		await f.serverLocale('http://127.0.0.1:5173');
+		expect(f.previewStore.source?.label).toBe('http://127.0.0.1:5173');
+		expect(f.previewStore.giroRicarica, 'chi mostra la pagina la ricarica').toBe(giro + 1);
+	} finally {
+		ferma();
+		cadenzaServer.cerca = 4000;
+		cadenzaServer.trovato = 10_000;
+	}
+});
+
 test('#425 il link a un sito del computer in una risposta lo apre nell’anteprima e la ricerca non lo scalza', async () => {
 	const f = await conLaChat();
 	await f.apriSito('http://localhost:8765/');

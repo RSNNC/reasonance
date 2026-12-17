@@ -321,7 +321,12 @@ export class Finestra {
 		this.#urlAgganciati.add(annusato);
 		try {
 			const url = await server.serveUpstream(annusato);
-			this.#mostra({ kind: 'url', value: url, label: annusato }, riannuncio);
+			// lo stesso indirizzo della pagina trovata dalla ricerca: la cornice non si ricaricherebbe da sola e l'anteprima
+			// resterebbe «non pronta» (Indica una parte spento): la si riaggancia, cioè la si ricarica
+			this.#mostra(
+				{ kind: 'url', value: url, label: annusato },
+				riannuncio || (dallaRicerca && sorgente?.value === url)
+			);
 			this.#agganciata = { annusato, valore: url };
 			if (dallaRicerca) this.#dalProgetto = null;
 			if (!riannuncio) this.#anteprimaPronta();
@@ -333,7 +338,10 @@ export class Finestra {
 		if (!dir) return;
 		try {
 			const url = await server.serveFolder(dir);
-			this.#mostra({ kind: 'folder', value: url, label: nomeCartella(dir), path: dir }, riannuncio);
+			this.#mostra(
+				{ kind: 'folder', value: url, label: nomeCartella(dir), path: dir },
+				riannuncio || (dallaRicerca && sorgente?.value === url)
+			);
 			this.#agganciata = { annusato, valore: url };
 			if (dallaRicerca) this.#dalProgetto = null;
 			if (!riannuncio) this.#anteprimaPronta();
@@ -482,6 +490,8 @@ export class Finestra {
 		const server = this.previewServer;
 		if (!server) return;
 		const sorgente = this.previewStore.source?.value;
+		// due URL letti e buttati (solo l'origine): non sono stato da rendere reattivo
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
 		const nostro = !!sorgente && new URL(sorgente).origin === new URL(indirizzo).origin;
 		try {
 			await this.#staccaIndirizzo(nostro ? indirizzo : await server.serveUpstream(indirizzo));
