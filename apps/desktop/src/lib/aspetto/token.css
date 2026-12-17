@@ -101,14 +101,6 @@
   /* ── Misure della composizione ──────────────────────────────────────────── */
   --barra-titolo: 2.5rem;        /* la barra disegnata dall'app (Wayland non la dà) */
   --colonna-conversazione: clamp(17rem, 30vw, 27rem); /* si stringe fra 1440 e 800 px, perché il risultato resti grande */
-  /* v1.8.25 (#418): il confine fra la conversazione e il risultato si trascina, e il risultato si nasconde (componenti/colonne.css, colonne.js) */
-  --conversazione-minima: 17rem;  /* scelta (#418): il minimo che --colonna-conversazione ha già (272 px a 800 px, approvato con il percorso, D15); più stretta una risposta va a capo ogni quattro parole */
-  --risultato-minimo: 26rem;      /* scelta (#418): 416 px, il risultato più stretto che resta una pagina da guardare (il sito d'esempio a 416 px è quello del telefono largo, e la testata del risultato va su due righe senza tagliare); provato reso a 24, 26 e 30 rem (porting/colonne-418/foto/) */
-  --confine-larghezza: var(--s-6); /* il confine è la fessura che c'è già fra la colonna e il risultato (24 px): la presa è tutta lì e non copre né la chat né la pagina */
-  --confine-segno: 1.5rem;        /* scelta (#418): il segno a riposo, un trattino verticale di 24 px a metà della fessura: dice che lì si afferra senza disegnare un bordo che il percorso non ha */
-  --confine-passo: 1rem;          /* scelta (#418): una freccia sposta il confine di 16 px; con Maiusc di --confine-passo-lungo */
-  --confine-passo-lungo: 4rem;
-  --colonna-lettura: var(--colonna-stretta); /* #418: senza il risultato la chat è una colonna da leggere al centro, larga quanto la forma stretta in una finestra larga (P12): la stessa misura, non una nuova */
   --linea-altezza: 6.5rem;       /* la linea del lavoro sotto l'anteprima */
   --fotogramma-l: 5rem;           /* il fotogramma di un punto della linea */
   --fotogramma-a: 3.125rem;
