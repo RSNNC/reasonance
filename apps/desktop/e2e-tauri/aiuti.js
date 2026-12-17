@@ -214,10 +214,15 @@ export async function conClaude() {
 
 /** Aspetta che la frase della testata dica quell'AI («… con Antigravity»). */
 export async function aspettaAi(nome, { timeout = 10_000, timeoutMsg } = {}) {
-	await browser.waitUntil(async () => (await aiDellaChat()) === nome, {
-		timeout,
-		timeoutMsg: timeoutMsg ?? `la chat non è con ${nome}`
-	});
+	await browser
+		.waitUntil(async () => (await aiDellaChat()) === nome, {
+			timeout,
+			timeoutMsg: timeoutMsg ?? `la chat non è con ${nome}`
+		})
+		.catch(async (e) => {
+			// dice che cosa c'era invece: «la chat non è con opencode» senza sapere con chi era faceva cercare nel posto sbagliato
+			throw new Error(`${e.message} (la frase della testata dice «${await aiDellaChat()}»)`);
+		});
 }
 
 /** La conversazione: l'elenco dei turni («La conversazione»), occupato (`aria-busy`) mentre l'agente lavora. */

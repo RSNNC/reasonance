@@ -1,5 +1,9 @@
 import { test, expect } from 'vitest';
-import { LIVELLI_DI_RAGIONAMENTO, livelliDiRagionamento } from '../src/lib/chat/livelli';
+import {
+	LIVELLI_DI_RAGIONAMENTO,
+	livelliDiRagionamento,
+	nomeLivello
+} from '../src/lib/chat/livelli';
 
 // #417 — quali livelli la persona vede: quelli di ragionamento che la CLI dice per il modello, dal più basso al più alto.
 // Codex mette nello stesso elenco anche «ultra» e «persistent»: cambiano il modo di lavorare (più agenti, lavoro lungo), non
@@ -45,4 +49,16 @@ test('«ultra» e «persistent» non sono livelli di ragionamento e non si mostr
 
 test('senza livelli (Haiku, Antigravity, Qwen, le chiavi API) il gruppo non c’è', () => {
 	expect(livelliDiRagionamento([])).toEqual([]);
+});
+
+test('ogni livello ha il suo nome, quello di messages/it.json', () => {
+	expect(LIVELLI_DI_RAGIONAMENTO.map(nomeLivello)).toEqual([
+		'Niente',
+		'Minimo',
+		'Basso',
+		'Medio',
+		'Alto',
+		'Molto alto',
+		'Massimo'
+	]);
 });

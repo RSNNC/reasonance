@@ -1,5 +1,5 @@
 <!--
-	Il livello di ragionamento nella frase della testata (design system, `percorso-v1.8.22`, RG35): «Lavoriamo nella cartella … con
+	Il livello di ragionamento nella frase della testata (design system, `percorso-v1.8.23`, RG35): «Lavoriamo nella cartella … con
 	Claude · Alto». Sta dentro il comando dell'AI, dopo il suo nome, con lo stesso filetto: a menu chiuso è l'unico posto in cui si
 	vede, e al telefono la frase va a capo. Con Automatico (`livello` vuoto) non dice niente. Compare, cambia ed esce in dissolvenza
 	(`aspetto/livelli.ts`: entra con la dissolvenza dei token, da un livello a un altro il vecchio sfuma e il nuovo entra, esce con
@@ -12,7 +12,7 @@
 	import { tick, untrack } from 'svelte';
 	import { dissolvi } from '../../aspetto/livelli';
 	import { m } from '../../paraglide/messages.js';
-	import { nomeLivello } from '../menu/livelli';
+	import { nomeLivello } from '../../chat/livelli';
 
 	let { livello = '' }: { livello?: string } = $props();
 

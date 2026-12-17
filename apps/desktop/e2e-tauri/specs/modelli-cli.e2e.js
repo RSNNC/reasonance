@@ -58,10 +58,16 @@ describe('I modelli di ogni CLI (#350)', () => {
 		await azzeraChat();
 		await campo();
 		if (sulPath('claude')) {
-			const claude = await invocaApp('cli_models', { cli: 'claude' });
+			const detti = await invocaApp('cli_models', { cli: 'claude' });
+			// la voce `default` (Automatico) la dice anche la CLI, dal 16/12/2026 (#417): porta i livelli di ragionamento di Automatico e non è un modello
+			// del menu (`automatico: true`); Automatico lo aggiunge il menu
+			expect(detti.filter((m) => m.id === 'default').every((m) => m.automatico === true)).toBe(
+				true
+			);
+			const claude = detti.filter((m) => !m.automatico);
 			const ids = claude.map((m) => m.id);
 			for (const alias of ['opus', 'sonnet', 'haiku']) expect(ids).toContain(alias);
-			expect(ids).not.toContain('default'); // Automatico lo aggiunge il menu
+			expect(ids).not.toContain('default');
 			// il menu della frase della home ha Automatico e i nomi che ha detto la CLI, nell'ordine
 			// l'elenco arriva qualche secondo dopo l'avvio (la sonda dell'app lancia claude coi suoi hook): si aspetta.
 			// Il menu si riapre se intanto si è chiuso: qui si prova l'elenco, non quanto resta aperto un menu all'avvio

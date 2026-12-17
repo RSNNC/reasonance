@@ -4,7 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import ChiLavora from '../src/lib/interfaccia/menu/ChiLavora.svelte';
 import type { ModelOption } from '../src/lib/chat/modelSelection';
 
-// #417 — «Quanto ragiona» dentro «Chi lavora con te» (design system `percorso-v1.8.22`): sotto i modelli della riga dell'AI di
+// #417 — «Quanto ragiona» dentro «Chi lavora con te» (design system `percorso-v1.8.23`): sotto i modelli della riga dell'AI di
 // adesso, Automatico e i livelli che la CLI dice per il modello scelto; un modello senza livelli non ha il gruppo. Come ogni scelta
 // del menu, scegliere un livello lo chiude. Le frecce restano dentro il gruppo, Tab ci passa, il lettore di schermo lo sente come un
 // gruppo di scelta con il suo nome e la sua nota.
@@ -188,4 +188,34 @@ test('tastiera: le frecce giù passano dai modelli ai livelli, destra e sinistra
 	await expect.element(gruppo(screen).getByRole('radio', { name: 'Massimo' })).toHaveFocus();
 	await userEvent.keyboard('{Enter}');
 	expect(onLivello).toHaveBeenCalledWith('max');
+});
+
+test('i livelli sono quelli di quando il menu si è aperto: la CLI li dice dopo e il gruppo non spinge giù le righe sotto la mano', async () => {
+	const screen = await render(ChiLavora, {
+		aperto: true,
+		ancora,
+		opzioni: OPZIONI,
+		scelto: 'sub:opus',
+		livelli: [],
+		livello: 'default',
+		onScegli: () => {},
+		onLivello: () => {},
+		onCollega: () => {}
+	});
+	await expect.element(screen.getByRole('radiogroup', { name: 'Modelli di Claude' })).toBeVisible();
+	const codex = screen.getByRole('button', { name: /^Codex/ });
+	const prima = codex.element().getBoundingClientRect().top;
+	// la CLI dice i livelli a menu aperto: il gruppo non compare e la riga di Codex resta dov'è
+	await screen.rerender({ livelli: CINQUE });
+	await expect.element(gruppo(screen)).not.toBeInTheDocument();
+	expect(codex.element().getBoundingClientRect().top).toBe(prima);
+	// alla prossima apertura c'è
+	await screen.rerender({ aperto: false });
+	await expect.element(menu(screen)).not.toBeInTheDocument();
+	await screen.rerender({ aperto: true });
+	await expect.element(gruppo(screen)).toBeVisible();
+	expect(nomi(screen)).toEqual(['Automatico', 'Basso', 'Medio', 'Alto', 'Molto alto', 'Massimo']);
+	// e a menu aperto non cambia nemmeno se la CLI ne dice altri
+	await screen.rerender({ livelli: ['low', 'max'] });
+	expect(nomi(screen)).toEqual(['Automatico', 'Basso', 'Medio', 'Alto', 'Molto alto', 'Massimo']);
 });

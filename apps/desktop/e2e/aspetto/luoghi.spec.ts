@@ -83,7 +83,7 @@ const STATI = {
 	'com-era-scheda': '#scheda',
 	'com-era': '#com-era',
 	'com-era-cartella': '#cartella',
-	// «Quanto ragiona» (#417, percorso-v1.8.22): il menu col gruppo dei livelli, il livello che il nuovo modello non ha, un modello senza livelli,
+	// «Quanto ragiona» (#417, percorso-v1.8.23): il menu col gruppo dei livelli, il livello che il nuovo modello non ha, un modello senza livelli,
 	// la frase della testata col livello scelto
 	'casa-chi-livelli': '#casa-chi-livello',
 	'casa-chi-livello-perso': '#casa-chi-livello-perso',
@@ -293,7 +293,7 @@ for (const tema of TEMI)
 			await page.getByRole('button', { name: 'Annulla' }).click();
 		});
 
-// «Quanto ragiona» (#417, `percorso-v1.8.22`): il menu «Chi lavora con te» col gruppo dei livelli, in ogni stato che il disegno ha, e la frase
+// «Quanto ragiona» (#417, `percorso-v1.8.23`): il menu «Chi lavora con te» col gruppo dei livelli, in ogni stato che il disegno ha, e la frase
 // della testata col livello. Le CLI dicono i livelli (il computer finto li recita come le vere: `MODELLI_CON_LIVELLI`).
 for (const tema of TEMI)
 	for (const m of MISURE)

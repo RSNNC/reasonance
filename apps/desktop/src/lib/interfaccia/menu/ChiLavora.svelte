@@ -12,14 +12,7 @@
 	import Menu from '../../aspetto/Menu.svelte';
 	import Icona from '../../aspetto/Icona.svelte';
 	import { stretta } from '../../aspetto/radice';
-	import {
-		altezzaChePassa,
-		gruppoEntra,
-		gruppoEsce,
-		segmentoEntra,
-		segmentoEsce
-	} from '../../aspetto/livelli';
-	import { nomeLivello } from './livelli';
+	import { nomeLivello } from '../../chat/livelli';
 	import type { ModelOption } from '../../chat/modelSelection';
 	import {
 		accountDellaFamiglia,
@@ -79,12 +72,20 @@
 	 * l'alto, aspettano la prossima apertura). La foto si prende prima del disegno e si toglie alla chiusura.
 	 */
 	let viste = $state.raw<FamigliaAi[] | null>(null);
+	/**
+	 * Lo stesso vale per i livelli di «Quanto ragiona» (#417): sono quelli di quando il menu si è aperto. La CLI li dice qualche secondo
+	 * dopo l'avvio; un gruppo che arriva a menu aperto spingerebbe giù le righe che la persona sta per toccare (è il difetto di `righeFerme`:
+	 * il clic cadeva sulla riga che prendeva il posto). Alla prossima apertura il gruppo c'è.
+	 */
+	let livelliFermi = $state.raw<readonly string[] | null>(null);
 	$effect.pre(() => {
 		const sta = aperto;
 		untrack(() => {
 			viste = sta ? (viste ?? ora) : null;
+			livelliFermi = sta ? (livelliFermi ?? livelli) : null;
 		});
 	});
+	const livelliVisti = $derived(livelliFermi ?? livelli);
 	const tutte = $derived(viste ? righeFerme(viste, ora, !stretta()) : ora);
 	/**
 	 * L'account della chat va in cima alle righe della sua AI (il disegno, `disegnaMenu` di `account.js`: il blocco con i modelli
@@ -196,15 +197,14 @@
 							{/each}
 						</div>
 					{/if}
-					{#if livelli.length}
-						<div class="menu__livelli" in:gruppoEntra out:gruppoEsce>
+					{#if livelliVisti.length}
+						<div class="menu__livelli">
 							<p class="menu__livelli-titolo" aria-hidden="true">{m.menu_chi_livelli_titolo()}</p>
 							<div
 								class="segmenti menu__scala"
 								role="radiogroup"
 								aria-label={m.menu_chi_livelli_di({ nome: f.nome })}
 								aria-describedby={idNota}
-								use:altezzaChePassa={livelli}
 							>
 								<button
 									type="button"
@@ -213,14 +213,12 @@
 									data-livello="default"
 									onclick={() => scegliLivello('default')}>{m.chat_modello_automatico()}</button
 								>
-								{#each livelli as l (l)}
+								{#each livelliVisti as l (l)}
 									<button
 										type="button"
 										role="radio"
 										aria-checked={livello === l}
 										data-livello={l}
-										in:segmentoEntra
-										out:segmentoEsce
 										onclick={() => scegliLivello(l)}>{nomeLivello(l)}</button
 									>
 								{/each}

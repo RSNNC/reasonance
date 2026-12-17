@@ -2,11 +2,10 @@ import { test, expect, type Page } from '@playwright/test';
 import { benvenutoVisto, campo } from '../aiuti';
 import { chiamate, computer, MODELLI_CON_LIVELLI } from '../personas/computer';
 
-// Il movimento pieno di «Quanto ragiona» (#417, `percorso-v1.8.22`; progetto «movimento-pieno» di playwright.config.ts): quando i livelli cambiano a
-// menu aperto (la CLI li dice qualche secondo dopo l'avvio, o un modello li cambia) il gruppo non salta. Il gruppo che arriva si apre in altezza
-// (`--t-entrata`, `--curva-entrata`) e si chiarisce (`--t-dissolvenza`); quello che se ne va sfuma e si chiude in altezza (`--t-uscita`); un livello
-// che esce si chiude in larghezza e sfuma, gli altri si spartiscono lo spazio; uno che arriva si apre. Il livello nella frase della testata entra, cambia ed
-// esce in dissolvenza. Letto dal runtime (`getAnimations()`), come lo fa il percorso (`porting/livello-417/misure/runtime-animazioni-*.json`).
+// Il movimento pieno di «Quanto ragiona» (#417, `percorso-v1.8.23`; progetto «movimento-pieno» di playwright.config.ts). Nel menu il gruppo non si muove
+// sotto la mano: i livelli sono quelli di quando il menu si è aperto (come le righe, `righeFerme`), il menu esce col gruppo com'era, e il gruppo segue
+// il modello a menu chiuso. Il livello nella frase della testata, fuori dal menu, entra, cambia ed esce in dissolvenza. Letto dal runtime
+// (`getAnimations()`), come lo fa il percorso (`porting/livello-417/misure/runtime-animazioni-*.json`).
 
 const aiNellaFrase = (page: Page) => page.locator('.conversazione__dove .testata__scelta').nth(1);
 const menu = (page: Page) => page.getByRole('dialog', { name: 'Chi lavora con te' });
@@ -68,7 +67,7 @@ const dice = (page: Page, livelli: string[]) =>
 		startupState.setModelli('claude', lista);
 	}, livelli);
 
-test('i livelli che cambiano a menu aperto: il gruppo non salta, esce, entra; un livello esce e uno arriva', async ({
+test('i livelli che la CLI dice a menu aperto non spostano le righe: il gruppo c’è alla riapertura, e non si muove sotto la mano', async ({
 	page
 }) => {
 	await apri(page);
@@ -76,79 +75,35 @@ test('i livelli che cambiano a menu aperto: il gruppo non salta, esce, entra; un
 		menu(page)
 			.locator('.menu__scala [role="radio"]')
 			.evaluateAll((e) => e.map((x) => x.textContent?.trim()));
-	expect(await segmenti()).toEqual([
-		'Automatico',
-		'Basso',
-		'Medio',
-		'Alto',
-		'Molto alto',
-		'Massimo'
-	]);
+	const sei = ['Automatico', 'Basso', 'Medio', 'Alto', 'Molto alto', 'Massimo'];
+	expect(await segmenti()).toEqual(sei);
+	// la riga sotto il gruppo: «Collega un'altra AI», l'ultimo pulsante che non è un segmento né un modello
+	const sotto = menu(page).locator('button:not([role="radio"])').last();
+	const prima = await sotto.evaluate((e) => e.getBoundingClientRect().top);
 
-	// un livello che il modello non ha più: esce sfumando e chiudendosi in larghezza (--t-uscita, --curva-uscita), gli altri restano
-	await dice(page, ['low', 'medium', 'high', 'max']);
-	await page.waitForTimeout(60);
-	const esce = await inCorso(page, '#menu-ai .menu__scala');
-	const xhigh = esce.find((x) => x.bersaglio === 'xhigh');
-	expect(xhigh, `nessuna animazione sul livello che esce: ${JSON.stringify(esce)}`).toBeTruthy();
-	expect(xhigh!.props).toContain('maxWidth');
-	expect(xhigh!.props).toContain('opacity');
-	expect(xhigh!.durata).toBe(300);
-	expect(xhigh!.curva).toBe('ease-in-out');
-	// l'altro livello non si muove
-	expect(esce.filter((x) => x.bersaglio === 'high')).toHaveLength(0);
-	// mentre esce, non si raggiunge più (inerte): resta fuori dal giro del Tab
-	expect(
-		await menu(page)
-			.locator('[data-livello="xhigh"]')
-			.evaluate((e) => (e as HTMLElement).inert)
-	).toBe(true);
-	await page.waitForTimeout(450);
-	expect(await segmenti()).toEqual(['Automatico', 'Basso', 'Medio', 'Alto', 'Massimo']);
+	// la CLI cambia i livelli a menu aperto (sono quelli di quando si è aperto): il gruppo resta com'è, nessuna animazione, la riga sotto non si muove
+	await dice(page, ['low', 'max']);
+	await page.waitForTimeout(80);
+	expect(await segmenti()).toEqual(sei);
+	expect(await inCorso(page, '#menu-ai .menu__livelli', true)).toEqual([]);
+	expect(await sotto.evaluate((e) => e.getBoundingClientRect().top)).toBe(prima);
+	await page.waitForTimeout(700);
+	expect(await sotto.evaluate((e) => e.getBoundingClientRect().top)).toBe(prima);
 
-	// uno che arriva: si apre (--t-entrata, --curva-entrata) mentre sfuma
-	await dice(page, ['low', 'medium', 'high', 'xhigh', 'max']);
-	await page.waitForTimeout(60);
-	const entra = (await inCorso(page, '#menu-ai .menu__scala')).find((x) => x.bersaglio === 'xhigh');
-	expect(entra?.durata).toBe(500);
-	expect(entra?.curva).toBe('cubic-bezier(0.22, 1, 0.36, 1)');
-	await page.waitForTimeout(650);
-	expect(await segmenti()).toEqual([
-		'Automatico',
-		'Basso',
-		'Medio',
-		'Alto',
-		'Molto alto',
-		'Massimo'
-	]);
-	// arrivato, il segmento è tornato com'è: nessun tetto alla larghezza e niente ritaglio rimasti dell'animazione
-	await expect(menu(page).locator('[data-livello="xhigh"]')).toHaveCSS('max-width', 'none');
-	await expect(menu(page).locator('[data-livello="xhigh"]')).toHaveCSS('overflow', 'visible');
+	// alla riapertura il gruppo è quello nuovo
+	await page.keyboard.press('Escape');
+	await expect(menu(page)).toBeHidden();
+	await aiNellaFrase(page).click();
+	await expect(menu(page)).toBeVisible();
+	expect(await segmenti()).toEqual(['Automatico', 'Basso', 'Massimo']);
 
-	// nessun livello: il gruppo intero esce (opacità lineare e altezza, 300 ms)
+	// e senza livelli il gruppo non c'è più, alla riapertura
 	await dice(page, []);
-	await page.waitForTimeout(60);
-	const via = await inCorso(page, '#menu-ai .menu__livelli');
-	const viaOp = via.find((x) => x.props === 'opacity');
-	const viaH = via.find((x) => x.props.includes('height'));
-	expect(viaOp?.durata).toBe(300);
-	expect(viaOp?.curva).toBe('linear');
-	expect(viaH?.durata).toBe(300);
-	expect(viaH?.curva).toBe('ease-in-out');
-	await expect(menu(page).locator('.menu__livelli')).toHaveCount(0, { timeout: 2000 });
-
-	// ritorna: il gruppo entra (altezza in --t-entrata, opacità in --t-dissolvenza)
-	await dice(page, ['low', 'medium', 'high', 'xhigh', 'max']);
-	await page.waitForTimeout(60);
-	const torna = await inCorso(page, '#menu-ai .menu__livelli');
-	const tornaH = torna.find((x) => x.props.includes('height'));
-	const tornaOp = torna.find((x) => x.props === 'opacity');
-	expect(tornaH?.durata).toBe(500);
-	expect(tornaH?.curva).toBe('cubic-bezier(0.22, 1, 0.36, 1)');
-	expect(tornaOp?.durata).toBe(400);
-	expect(tornaOp?.curva).toBe('ease');
-	await page.waitForTimeout(650);
-	expect(await segmenti()).toHaveLength(6);
+	await page.keyboard.press('Escape');
+	await expect(menu(page)).toBeHidden();
+	await aiNellaFrase(page).click();
+	await expect(menu(page)).toBeVisible();
+	await expect(menu(page).locator('.menu__livelli')).toHaveCount(0);
 });
 
 test('il livello nella frase della testata entra sfumando, cambia sfumando e esce sfumando', async ({

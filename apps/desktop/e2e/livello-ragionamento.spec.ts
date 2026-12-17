@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { benvenutoVisto, campo, log } from './aiuti';
 import { chiamate, computer, MODELLI_CON_LIVELLI, type Computer } from './personas/computer';
 
-// #417 — il livello di ragionamento nel menu «Chi lavora con te» (design system `percorso-v1.8.22`): le CLI dicono per ogni modello
+// #417 — il livello di ragionamento nel menu «Chi lavora con te» (design system `percorso-v1.8.23`): le CLI dicono per ogni modello
 // quanto può ragionare (Claude `low … max`, Codex per modello con il suo livello di serie), il menu lo offre sotto i modelli, la scelta
 // vale dal messaggio dopo e arriva al trasporto (`agent_start` con `effort`, o `agent_set_effort` sul processo vivo), la chat lo ricorda.
 // Il computer finto recita le CLI come le dicono quelle vere (`MODELLI_CON_LIVELLI`, le forme di `claude.rs`: `livelli_di_…`).

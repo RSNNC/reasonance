@@ -8,11 +8,13 @@
    Movimento: entra salendo di poco e sfumando (500 ms, curva d'entrata; opacità 400 ms ease), esce sfumando con passo
    costante (300 ms lineare), come la scheda: R01 apre il menu in 267 ms ed esce in 266 ms, sfumando. Esc chiude e il
    fuoco torna al comando. Movimento ridotto: solo la dissolvenza.
-   «Quanto ragiona» (v1.8.22, #417): nella riga dell'AI della chat, sotto i modelli, il gruppo dei livelli di ragionamento che la CLI dice per il
+   «Quanto ragiona» (v1.8.23, #417): nella riga dell'AI della chat, sotto i modelli, il gruppo dei livelli di ragionamento che la CLI dice per il
    modello scelto (Automatico e poi i livelli, in una riga di segmenti che va a capo e riempie la riga), con una nota di una frase. Un modello senza
    livelli non ha il gruppo. Come ogni scelta del menu chiude il menu; il livello scelto, se non è Automatico, si legge nella frase della testata
-   dopo il nome dell'AI. Quando i livelli cambiano a menu aperto (la CLI li dice qualche secondo dopo l'avvio) il gruppo non salta: entra, esce o perde il
-   livello che non c'è più (si chiude in larghezza e sfuma). Scegliendo un modello il menu si chiude: esce col gruppo com'era, e il gruppo segue il modello a menu chiuso.
+   dopo il nome dell'AI. Nel menu il gruppo non si muove sotto la mano: i livelli sono quelli di quando il menu si è aperto, come le righe (`righeFerme` nell'app: la CLI
+   li dice qualche secondo dopo l'avvio, e un gruppo che arrivasse a menu aperto spingerebbe giù le righe che la persona sta per toccare); alla riapertura ci sono. Scegliendo un
+   modello il menu si chiude: esce col gruppo com'era, e il gruppo segue il modello a menu chiuso. Dove i livelli cambiano a menu visibile (il catalogo) il gruppo non salta:
+   entra, esce o perde il livello che non c'è più (si chiude in larghezza e sfuma).
    La conferma è una finestra al centro, sopra un velo: per le scelte che cambiano qualcosa sul disco (il nome della
    cartella nuova al primo invio, P3; eliminare, giro 4). */
 
@@ -56,7 +58,7 @@ button.menu__voce:hover, a.menu__voce:hover { background: var(--c-fondo); }
 .menu__modello .icona { color: var(--c-accento); opacity: 0; }
 .menu__modello[aria-checked="true"] { color: var(--c-testo); font-weight: var(--peso-medio); }
 .menu__modello[aria-checked="true"] .icona { opacity: 1; }
-/* v1.8.22 (#417): «Quanto ragiona», sotto i modelli della riga dell'AI. Nessun valore nuovo: i filetti, gli spazi e il testo minimo sono quelli del menu, i segmenti sono
+/* v1.8.23 (#417): «Quanto ragiona», sotto i modelli della riga dell'AI. Nessun valore nuovo: i filetti, gli spazi e il testo minimo sono quelli del menu, i segmenti sono
    `.segmenti` (che già va a capo e porta il suo scelto, anche coi colori forzati). Un filetto lo stacca dai modelli; il titolo è piccolo e quieto come «Sul computer»; la
    riga dei segmenti riempie la larghezza (ogni segmento si allarga: anche a capo resta un blocco pieno, e col testo grande una colonna); la nota, di una frase, va a capo
    (`.menu__nota` è su una riga sola e starebbe fuori). I livelli che escono si chiudono in larghezza (livelli.js) e il gruppo intero entra ed esce in altezza. */
