@@ -34,7 +34,7 @@
 	import {
 		Collegamento,
 		NOMI_PASSI,
-		NOTA_MODO,
+		notaModo,
 		type Doppione,
 		type PassoCollega
 	} from '../../transport/collega.svelte';
@@ -410,7 +410,7 @@
 				aria-checked={col.segnato === m.id}
 				onclick={() => (col.segnato = m.id)}
 				><span class="modo__punto" aria-hidden="true"></span><span class="modo__testo"
-					><b>{m.label}</b><span>{NOTA_MODO[m.kind]}</span></span
+					><b>{m.label}</b><span>{notaModo(m, nome)}</span></span
 				></button
 			>
 		{/each}

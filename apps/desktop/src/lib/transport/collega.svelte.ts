@@ -179,6 +179,17 @@ export const NOTA_MODO: Record<LoginMethod['kind'], string> = {
 	}
 };
 
+/**
+ * La nota sotto un modo (#391). Una chiave che la CLI riceve una volta e conserva da sé (`key.via: 'stdin'`, Codex la salva
+ * nei suoi file) non sta nel portachiavi: la nota lo dice con il nome dell'AI. Quella che passa per l'ambiente la tiene
+ * Reasonance, nel portachiavi del sistema.
+ */
+export function notaModo(modo: LoginMethod, nome: string): string {
+	if (modo.kind === 'api-key' && modo.key?.via === 'stdin')
+		return m.transport_collega_nota_chiave_cli({ nome });
+	return NOTA_MODO[modo.kind];
+}
+
 /** Ciò che la macchina riceve dalla finestra. Si leggono sempre da qui: con i getter restano vivi. */
 export interface PropsCollega {
 	motore: MotoreLogin;
