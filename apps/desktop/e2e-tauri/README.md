@@ -43,6 +43,24 @@ risponde, e se non parte dice perché; `ferma()` aspetta che esca e che la porta
 (un giro interrotto, un `timeout`) se ne va da solo (`finto-vita.mjs`, `FINTO_PADRE`). `tools/finti.test.mjs` prova tutto questo
 senza l'app, ed è rossa se una prova torna ad accendere un finto da sola.
 
+## La giornata tipo (#426): l'app usata come la usa una persona
+
+`specs/giornata-tipo.e2e.js`, gruppo «la giornata tipo» di `senza-account.mjs` (dentro `pnpm collauda`; da sola:
+`tools/collauda-senza-schermo.sh node apps/desktop/e2e-tauri/senza-account.mjs --solo giornata-tipo`). Deciso dal proprietario il
+17/12/2026, dopo #423 e #425 trovati da lui sulla 2.2.0 e mai dalle prove (regola 9 di CLAUDE.md).
+
+- **Avvio come da un terminale**: un lanciatore fa `cd <progetto>` ed `exec` del binario con «.» (`REASONANCE_E2E_BINARIO`); la
+  cartella di lavoro dell'app è il progetto. Il driver delle prove resta fuori dal progetto: ascolta su loopback, e la ricerca dei
+  server lo prenderebbe per il sito.
+- **Progetto vero**: una copia fresca di `progetti/sito-statico/` (vedi `progetti/README.md`), nessun file di prova dentro.
+- **CLI vera**: Claude Code col finto modello; `PROVA-SITO <porta>` le fa accendere `python3 -m http.server <porta>` in sottofondo e
+  rispondere col link `http://localhost:<porta>/`, come un agente vero.
+- **Gesti sbagliati e uso lungo**: doppio clic su Invia, il link cliccato mentre si guarda la cartella, l'app chiusa e riaperta.
+- **Si guarda ciò che vede la persona**: il testo dentro l'anteprima, una foto per passo in `screenshot-app-test/giornata-tipo/`.
+
+**Ogni difetto che una persona trova da sola diventa un passo qui, prima di correggerlo.** Il primo giro, sulla 2.2.0, ha trovato
+anche #431 (aperta con `reasonance .`, il primo invio chiedeva una cartella nuova).
+
 ## Prove a richiesta, senza account (finti server)
 
 **Tutte insieme:** `node apps/desktop/e2e-tauri/senza-account.mjs` (lo fa anche `pnpm collauda`, passo «coi finti server»):

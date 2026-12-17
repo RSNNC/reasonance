@@ -19,7 +19,7 @@
  * `specs/` e dei quattro passi che non sono WebdriverIO: `atspi`, `notifiche`, `dialoghi`, `microfono`.
  */
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { classificaSaltate, cliMancanti } from './saltate.mjs';
@@ -98,6 +98,39 @@ const GRUPPI = [
 				REASONANCE_E2E_ISTRUZIONI: '1',
 				REASONANCE_E2E_DA_FUORI: radice,
 				REASONANCE_E2E_ARGOMENTI: JSON.stringify([join(radice, 'negozio-da-fuori')])
+			};
+		}
+	},
+	{
+		nome: 'la giornata tipo: l’app aperta dal terminale dentro un progetto vero, con Claude vera (#426, D-Bus privato)',
+		specs: ['giornata-tipo'],
+		prima: ['dbus-run-session', '--'],
+		env: () => {
+			// una copia fresca del progetto, com'è sul computer di una persona: nessun file di prova dentro
+			const radice = casa('giornata');
+			const progetto = join(radice, 'sito-statico');
+			cpSync(join(import.meta.dirname, 'progetti', 'sito-statico'), progetto, { recursive: true });
+			// il «browser del sistema»: un `xdg-open` finto, primo nel PATH, che annota che cosa gli si chiede di aprire
+			const d = casa('apri');
+			writeFileSync(join(d, 'xdg-open'), '#!/bin/sh\necho "$*" >> "$(dirname "$0")/aperti.log"\n');
+			chmodSync(join(d, 'xdg-open'), 0o755);
+			// `cd sito-statico && reasonance .`: un lanciatore che entra nel progetto e avvia l'app; l'app ha la cartella di lavoro
+			// del progetto, l'argomento è «.». Il driver delle prove (tauri-driver, WebKitWebDriver) resta fuori dal progetto: ascolta
+			// su loopback, e con la cwd del progetto la ricerca dei server lo prenderebbe per il sito (visto il 17/12/2026), cosa che
+			// sul computer di una persona non c'è.
+			const binario = resolve(DESKTOP, 'src-tauri/target/debug/reasonance');
+			const lanciatore = join(d, 'reasonance');
+			writeFileSync(lanciatore, `#!/bin/sh\ncd '${progetto}' || exit 1\nexec '${binario}' "$@"\n`);
+			chmodSync(lanciatore, 0o755);
+			return {
+				REASONANCE_E2E_HOME: casa('casa'),
+				REASONANCE_E2E_ISTRUZIONI: '1',
+				REASONANCE_E2E_GIORNATA: progetto,
+				REASONANCE_E2E_DA_FUORI: radice,
+				REASONANCE_E2E_BINARIO: lanciatore,
+				REASONANCE_E2E_ARGOMENTI: JSON.stringify(['.']),
+				REASONANCE_E2E_APRI: join(d, 'aperti.log'),
+				PATH: `${d}:${process.env.PATH}`
 			};
 		}
 	}

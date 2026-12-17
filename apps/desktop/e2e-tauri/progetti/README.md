@@ -1,0 +1,8 @@
+# Progetti tipici della giornata tipo (#426)
+
+Le cartelle che una persona apre con Reasonance, come le ha sul suo computer: nessun file di prova dentro, nessuna
+preparazione. `senza-account.mjs` ne fa una copia fresca a ogni giro e lancia l'app **dentro** la copia
+(`cd sito-statico && reasonance .`, la cwd del processo è il progetto), come fa una persona dal terminale.
+
+- `sito-statico/`: un sito di tre file (HTML e CSS), il caso più comune di chi chiede «fammi vedere la pagina».
+  La parola `GIORNATA-TIPO-SITO` nella pagina dice alla prova che l'anteprima mostra il sito del progetto e non altro.

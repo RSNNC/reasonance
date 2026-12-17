@@ -115,6 +115,28 @@ const chiedeCommit = (messaggi) => {
 	return u?.role === 'user' && senzaNota(c).includes(COMMIT) && !c.includes('"tool_result"');
 };
 
+// La frase-spia PROVA-SITO <porta> (la giornata tipo, #426): il «modello» fa ciò che fa un agente vero quando la persona chiede
+// «fammi vedere il sito» (il caso di #425, 17/12/2026): avvia `python3 -m http.server <porta>` nella cartella del progetto con lo
+// strumento dei comandi, in sottofondo, e poi risponde con il link `http://localhost:<porta>/`. Il server lo tiene acceso la CLI,
+// come con una persona; la prova guarda se l'anteprima si apre sul sito e dove va il clic sul link.
+const SITO = /PROVA-SITO (\d{2,5})/;
+const portaDelSito = (messaggi) => {
+	const u = messaggi.at(-1);
+	const c = JSON.stringify(u?.content ?? '');
+	if (u?.role !== 'user' || c.includes('"tool_result"')) return null;
+	return SITO.exec(senzaNota(c))?.[1] ?? null;
+};
+/** La porta del sito avviato nel turno, se l'ultima domanda della persona la chiedeva e lo strumento ha già risposto. */
+const sitoAvviato = (messaggi) => {
+	const persona = [...messaggi]
+		.reverse()
+		.find((m) => m.role === 'user' && !JSON.stringify(m.content ?? '').includes('"tool_result"'));
+	const p = SITO.exec(senzaNota(JSON.stringify(persona?.content ?? '')))?.[1];
+	return p && JSON.stringify(messaggi.at(-1)?.content ?? '').includes('"tool_result"') ? p : null;
+};
+const testoDelSito = (porta) =>
+	`Ho acceso il sito. Lo vedi qui: [http://localhost:${porta}/](http://localhost:${porta}/)`;
+
 // La frase-spia PROVA-RAGIONA (#377): il «modello» manda prima un ragionamento con la parola SPIA-PENSIERO, nel formato
 // di ciascuna API, poi risponde «ok». Serve a vedere se la CLI lo passa nel suo flusso e se il lettore lo raccoglie.
 const RAGIONA = 'PROVA-RAGIONA';
@@ -314,12 +336,29 @@ function anthropic(res, j) {
 	const parole = j.stream ? paroleDellaDomanda(messaggi, j, giaFatto) : null;
 	const ripristino = j.stream && chiedeRipristino(messaggi);
 	const commit = j.stream && chiedeCommit(messaggi);
-	if ((j.stream && chiedeAzioni(messaggi) && !giaFatto) || ripristino || commit) {
-		const azioni = commit
-			? [{ nome: 'Bash', args: { command: COMANDO_COMMIT, description: 'Commit the work' } }]
-			: ripristino
-				? [{ nome: 'Bash', args: { command: COMANDO_RIPRISTINO, description: 'Rewrite the page' } }]
-				: azioniPer(j);
+	const sito = j.stream ? portaDelSito(messaggi) : null;
+	if ((j.stream && chiedeAzioni(messaggi) && !giaFatto) || ripristino || commit || sito) {
+		const azioni = sito
+			? [
+					{
+						nome: 'Bash',
+						args: {
+							command: `python3 -m http.server ${sito}`,
+							description: 'Start a local server for the site',
+							run_in_background: true
+						}
+					}
+				]
+			: commit
+				? [{ nome: 'Bash', args: { command: COMANDO_COMMIT, description: 'Commit the work' } }]
+				: ripristino
+					? [
+							{
+								nome: 'Bash',
+								args: { command: COMANDO_RIPRISTINO, description: 'Rewrite the page' }
+							}
+						]
+					: azioniPer(j);
 		const eventi = [
 			{
 				type: 'message_start',
@@ -384,7 +423,12 @@ function anthropic(res, j) {
 			{
 				type: 'content_block_delta',
 				index: 0,
-				delta: { type: 'text_delta', text: parole ?? testoPer(messaggi) }
+				delta: {
+					type: 'text_delta',
+					text:
+						parole ??
+						(sitoAvviato(messaggi) ? testoDelSito(sitoAvviato(messaggi)) : testoPer(messaggi))
+				}
 			},
 			{ type: 'content_block_stop', index: 0 },
 			{
