@@ -50,6 +50,7 @@
 	import Tessere from '../casa/Tessere.svelte';
 	import PrimoInvio from '../casa/PrimoInvio.svelte';
 	import Linea from '../linea/Linea.svelte';
+	import { colonne } from '../../aspetto/colonne.svelte';
 	import ChiLavora from '../menu/ChiLavora.svelte';
 	import DoveLavoriamo from '../menu/DoveLavoriamo.svelte';
 	import MenuProgetto from '../menu/MenuProgetto.svelte';
@@ -698,6 +699,8 @@
 	{menuCartella}
 	{menuAi}
 	anteprima={!inCasa}
+	nascosto={colonne.nascostoVisto}
+	novita={ui.novitaRisultato}
 	bind:ancoraProgetto
 	bind:ancoraCartella
 	bind:ancoraAi

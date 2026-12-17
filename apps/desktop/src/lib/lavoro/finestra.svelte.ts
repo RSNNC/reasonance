@@ -241,13 +241,16 @@ export class Finestra {
 
 	// ---------- Il palco ----------
 	/** Apre il palco su un modo: l'Anteprima, il Codice o l'Attività. */
-	modo = (t: PanelTab): void => {
+	modo = (t: PanelTab, { riapri = true }: { riapri?: boolean } = {}): void => {
 		preferences.setPanelTab(t);
 		preferences.setPanelOpen(true);
+		// la persona ha chiesto di vedere: col risultato nascosto (al computer) si riapre; non per rimettere la vista di prima
+		if (riapri) ui.chiediRisultato();
 	};
 	mostraAnteprima = (): void => {
 		preferences.setPanelTab('preview');
 		preferences.setPanelOpen(true);
+		ui.chiediRisultato();
 	};
 	/**
 	 * L'anteprima pronta da sola (il server dell'agente, quello del progetto): al computer il palco si apre accanto alla
@@ -256,7 +259,9 @@ export class Finestra {
 	 */
 	#anteprimaPronta(): void {
 		preferences.setPanelTab('preview');
-		if (!ui.stretta) preferences.setPanelOpen(true);
+		// Col risultato nascosto (#418) l'anteprima pronta non lo riapre in faccia alla persona: accende il segno su «La pagina»
+		// e lei lo apre quando vuole. Altrimenti com'è sempre stato: al computer il palco si segna aperto, al telefono no.
+		if (ui.contenutoNuovoPerIlRisultato() === 'apri') preferences.setPanelOpen(true);
 	}
 
 	/**

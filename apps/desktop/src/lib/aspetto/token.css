@@ -101,6 +101,17 @@
   /* ── Misure della composizione ──────────────────────────────────────────── */
   --barra-titolo: 2.5rem;        /* la barra disegnata dall'app (Wayland non la dà) */
   --colonna-conversazione: clamp(17rem, 30vw, 27rem); /* si stringe fra 1440 e 800 px, perché il risultato resti grande */
+  /* v1.8.25 (#418): il confine fra la conversazione e il risultato si trascina, e il risultato si nasconde (componenti/colonne.css, colonne.js) */
+  --conversazione-minima: 17rem;  /* scelta (#418): il minimo che --colonna-conversazione ha già (272 px a 800 px, approvato con il percorso, D15); più stretta una risposta va a capo ogni quattro parole */
+  --risultato-minimo: 26rem;      /* scelta (#418): 416 px, il risultato più stretto che resta una pagina da guardare (il sito d'esempio a 416 px è quello del telefono largo, e la testata del risultato va su due righe senza tagliare); provato reso a 24, 26 e 30 rem (porting/colonne-418/foto/) */
+  --confine-larghezza: var(--s-6); /* il confine è la fessura che c'è già fra la colonna e il risultato (24 px): la presa è tutta lì e non copre né la chat né la pagina */
+  --confine-segno: 1.5rem;        /* scelta (#418): il segno a riposo, un trattino verticale di 24 px a metà della fessura: dice che lì si afferra senza disegnare un bordo che il percorso non ha */
+  --confine-passo: 5%;            /* scelta (#418, dopo il giudizio): una freccia sposta il confine del 5% della finestra, e il valore letto cambia di 5 (con 16 px cambiava di 1: dal 30 al 70% servivano 40 pressioni); con Maiusc di --confine-passo-lungo */
+  --confine-passo-lungo: 20%;
+  --t-colonne: var(--t-dissolvenza); /* scelta (#418, dopo il giudizio): la chat che prende o lascia il posto del risultato scivola in 400 ms, non 500 (--t-entrata): è un gesto che si ripete molte volte al giorno (Ctrl B) e deve stare vicino alle Impostazioni (433/417 ms visibili); la curva resta --curva-entrata */
+  --tocco-lungo: 500ms;           /* scelta (#418, minore B del secondo giudizio): al tocco non c'è il passaggio del mouse, e il nome di «Mostra solo la chat» si legge tenendo il dito sul comando; 500 ms è la soglia del tocco lungo dei sistemi (iOS 500, Android 400-500): più breve confonderebbe un tocco lento con una richiesta */
+  --nome-tocco-durata: 2400ms;    /* scelta (#418): il nome resta letto a tocco lungo per il tempo di una frase di quattro parole letta con calma (e più in là, come ogni suggerimento, se la persona tocca altrove o se la finestra cambia); poi esce come entra */
+  --colonna-lettura: var(--colonna-stretta); /* #418: senza il risultato la chat è una colonna da leggere al centro, larga quanto la forma stretta in una finestra larga (P12): la stessa misura, non una nuova */
   --linea-altezza: 6.5rem;       /* la linea del lavoro sotto l'anteprima */
   --fotogramma-l: 5rem;           /* il fotogramma di un punto della linea */
   --fotogramma-a: 3.125rem;
@@ -388,6 +399,8 @@
 /* Al telefono e nella finestra stretta */
 @custom-media --stretta (max-width: 48rem);
 @custom-media --bassa (max-height: 42rem);
+@custom-media --menu-largo (min-width: 36rem); /* scelta (#417, v1.8.24; la soglia stava scritta a mano in componenti/menu.css e controlla-sorgenti la segnalava): dove il menu «Chi lavora con te» è largo almeno 36 rem (576 px) i livelli di ragionamento stanno in una riga sola, sotto in colonne uguali */
+@custom-media --altezza-corta (height < 48rem); /* scelta (#418, minore A del secondo giudizio): sotto i 768 px d'altezza col risultato nascosto la linea del lavoro prende la forma compatta (forma.js: data-altezza-corta; app.js, impagina): con la linea intera sotto il campo la chat starebbe sotto i 21 rem (336 px) di altezza, meno di una richiesta e una risposta di media lunghezza; compatta, ne tiene 72 px in più. Sopra, la linea resta intera. */
 @custom-media --sito-stretto (max-width: 40rem);
 @custom-media --molto-stretta (max-width: 24rem); /* scelta (P2): sotto i 384 px quattro fotogrammi della linea non ci stanno senza toccarsi: la linea prende la forma compatta (punti e ore) già decisa per il testo grande */
 @custom-media --media (max-width: 64rem);

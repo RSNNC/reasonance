@@ -34,7 +34,8 @@ export const ICONE = [
 	'immagine',
 	'programma',
 	'albero',
-	'bici'
+	'bici',
+	'nascondi-risultato'
 ] as const;
 export type NomeIcona = (typeof ICONE)[number];
 

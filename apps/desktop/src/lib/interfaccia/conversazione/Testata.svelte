@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
 	import Icona from '../../aspetto/Icona.svelte';
+	import { TASTI, segnoNovita } from '../../aspetto/colonne.svelte';
 	import { m } from '../../paraglide/messages.js';
 	import { SEGNI, pezzi } from '../Frase.svelte';
 	import LivelloInFrase from './LivelloInFrase.svelte';
@@ -19,6 +20,8 @@
 		menuCartella = false,
 		menuAi = false,
 		anteprima = false,
+		nascosto = false,
+		novita = false,
 		ancoraProgetto = $bindable(),
 		ancoraCartella = $bindable(),
 		ancoraAi = $bindable(),
@@ -39,6 +42,10 @@
 		menuAi?: boolean;
 		/** C'è un risultato da aprire (al telefono). */
 		anteprima?: boolean;
+		/** Il risultato è nascosto (al computer, #418): «La pagina» è il comando che lo riapre. */
+		nascosto?: boolean;
+		/** Col risultato nascosto c'è qualcosa di nuovo da guardare: il segno su «La pagina» (#418). */
+		novita?: boolean;
 		ancoraProgetto?: HTMLElement | undefined;
 		ancoraCartella?: HTMLElement | undefined;
 		ancoraAi?: HTMLElement | undefined;
@@ -72,8 +79,19 @@
 			>
 		</h1>
 		{#if anteprima && onAnteprima}
-			<button type="button" class="comando comando--discreto solo-telefono" onclick={onAnteprima}
-				><Icona nome="occhio" />{m.conversazione_testata_la_pagina()}</button
+			<!-- al telefono apre il risultato a tutto schermo; col risultato nascosto, al computer, lo riapre al suo posto (#418);
+			     se c'è qualcosa di nuovo il comando prende il filetto e un punto nell'accento, e il suo nome lo dice -->
+			<button
+				type="button"
+				class="comando comando--discreto solo-telefono"
+				data-apri-anteprima
+				data-novita={novita || undefined}
+				aria-label={novita ? m.risultato_pagina_novita() : undefined}
+				title={nascosto ? m.risultato_mostra_scorciatoia({ tasti: TASTI }) : undefined}
+				onclick={onAnteprima}
+				>{#if novita}<span class="novita" use:segnoNovita></span>{/if}<Icona
+					nome="occhio"
+				/>{m.conversazione_testata_la_pagina()}</button
 			>
 		{/if}
 	</div>

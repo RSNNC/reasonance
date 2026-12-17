@@ -15,6 +15,8 @@
  * - `data-linea-compatta`: la linea con punti e ore: stretta con l'altezza vera ≤ 40 rem, o la larghezza vera ≤ 24 rem.
  * - `data-media`: la finestra piccola, larghezza vera ≤ 64 rem (anche la cartella: l'albero si chiude).
  * - `data-schermo-basso`: lo schermo basso, altezza vera ≤ 42 rem.
+ * - `data-altezza-corta`: l'altezza che non basta alla chat senza il risultato (#418): altezza vera sotto i 48 rem (768 px).
+ *   Col risultato nascosto la linea del lavoro sta sotto il campo e prende la forma compatta (`Linea.svelte`).
  * - `data-testo-grande`: il corpo della radice è di almeno 23 px (dal sistema, dal browser o dalla scelta).
  *
  * La forma è giusta già al primo disegno: lo script di `app.html` fa lo stesso conto prima che l'app ci sia (la prova
@@ -31,7 +33,8 @@ export const QUERY = {
 	compatta:
 		'(max-width: 48rem) and (max-height: 40rem), (max-width: 24rem), (max-height: 28rem) and (pointer: coarse)',
 	media: '(max-width: 64rem)',
-	basso: '(max-height: 42rem)'
+	basso: '(max-height: 42rem)',
+	corta: '(height < 48rem)'
 } as const;
 
 /** Che cosa serve al conto: la finestra in px, il corpo della radice in px, le media query di prima. */
@@ -49,6 +52,7 @@ export interface Forma {
 	'data-linea-compatta': boolean;
 	'data-media': boolean;
 	'data-schermo-basso': boolean;
+	'data-altezza-corta': boolean;
 	'data-testo-grande': boolean;
 }
 
@@ -58,6 +62,7 @@ export const ATTRIBUTI = [
 	'data-linea-compatta',
 	'data-media',
 	'data-schermo-basso',
+	'data-altezza-corta',
 	'data-testo-grande'
 ] as const satisfies readonly (keyof Forma)[];
 
@@ -73,6 +78,7 @@ export function formaDa({ larghezza, altezza, corpo, query }: Misure): Forma {
 		'data-linea-compatta': query.compatta || (stretta && H <= 40) || W <= 24,
 		'data-media': query.media || W <= 64,
 		'data-schermo-basso': query.basso || H <= 42,
+		'data-altezza-corta': query.corta || H < 48,
 		'data-testo-grande': px >= 23
 	};
 }
@@ -88,7 +94,8 @@ export function misura(root: HTMLElement = document.documentElement): Forma {
 			bassa: matchMedia(QUERY.bassa).matches,
 			compatta: matchMedia(QUERY.compatta).matches,
 			media: matchMedia(QUERY.media).matches,
-			basso: matchMedia(QUERY.basso).matches
+			basso: matchMedia(QUERY.basso).matches,
+			corta: matchMedia(QUERY.corta).matches
 		}
 	});
 }

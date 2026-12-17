@@ -881,6 +881,16 @@ export class Turno {
 			: '';
 		return [azioni, file].filter(Boolean).join(', ');
 	}
+	/**
+	 * Se l'AI ha cambiato dei file, ciò che il risultato mostra è cambiato (#418): col risultato nascosto la persona lo viene a
+	 * sapere dal segno su «La pagina»; il risultato non si riapre da sé. Solo per la chat che si guarda.
+	 */
+	#risultatoCambiato(): void {
+		if (ui.messaggi !== this.messages) return;
+		const ultimo = this.messages.at(-1);
+		if (ultimo?.role !== 'assistant') return;
+		if (fileToccati(passiDi(ultimo.blocks)).length) ui.contenutoNuovoPerIlRisultato();
+	}
 	/** «Fatto. 2 azioni, 1 file cambiato.»: ciò che dice la testata del lavoro a turno finito, per lo screen reader. */
 	#annunciaLaFine(): void {
 		const riepilogo = this.#riepilogoDelLavoro();
@@ -1109,6 +1119,7 @@ export class Turno {
 						this.#alSistema('finito');
 						this.turnStatus = m.chat_turno_risposta_completata();
 						this.#annunciaLaFine();
+						this.#risultatoCambiato();
 					}
 				}
 				this.#finishTurn();

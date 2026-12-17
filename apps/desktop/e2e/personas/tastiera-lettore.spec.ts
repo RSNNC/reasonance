@@ -1067,3 +1067,86 @@ test('quanto ragiona Claude solo con la tastiera: il gruppo è un gruppo di scel
 	expect((await fuoco(page)).nome).toMatch(/Ragionamento:\s*Alto$/);
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+test('la chat più grande solo con la tastiera: il confine ha un nome e un valore, «Mostra solo la chat» si trova con Tab, e si sente che il risultato si nasconde e si riapre (#418)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, { cli: { claude: { installata: true, collegata: true } } });
+	await page.goto('/');
+	await campo(page).fill('Leggi il progetto');
+	await campo(page).press('Enter');
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	if (await cartella.isVisible().catch(() => false)) await page.keyboard.press('Enter');
+	await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 15_000 });
+
+	// dal campo, con Tab: «Mostra solo la chat», poi il confine, poi il risultato (nell'ordine in cui stanno a vista)
+	await campo(page).focus();
+	await tabFino(page, 'Mostra solo la chat');
+	await expectNoPageA11yViolations(page);
+	const comando = await page.evaluate(() => ({
+		scorciatoia: document.activeElement?.getAttribute('aria-keyshortcuts')
+	}));
+	expect(comando.scorciatoia).toMatch(/^(Control|Meta)\+B$/);
+	await page.keyboard.press('Tab');
+	expect(await fuoco(page)).toMatchObject({
+		nome: 'Larghezza della chat',
+		ruolo: 'separator',
+		anello: true
+	});
+	// il lettore sente il valore come una frase, e cambia a ogni freccia
+	const valore = () =>
+		page.evaluate(() => document.activeElement?.getAttribute('aria-valuetext') ?? '');
+	expect(await valore()).toBe('30 per cento della larghezza della finestra');
+	await page.keyboard.press('ArrowRight');
+	expect(await valore()).toBe('35 per cento della larghezza della finestra');
+	await page.keyboard.press('Shift+ArrowLeft');
+	// il limite: 17 rem di 1280 px sono il 21%, e più in là non si va
+	expect(await valore()).toBe('21 per cento della larghezza della finestra');
+	await page.keyboard.press('End');
+	await expect.poll(valore).toBe('68 per cento della larghezza della finestra'); // il risultato non sotto 26 rem
+	await page.keyboard.press('Home');
+	await expect.poll(valore).toBe('21 per cento della larghezza della finestra');
+	await foto(page, PERSONA, 'colonne-1-confine-col-fuoco');
+	// Invio sul confine nasconde il risultato: si sente, e il fuoco va a «La pagina»
+	await page.keyboard.press('Enter');
+	await expect(page.locator('html')).toHaveAttribute('data-senza-risultato', '');
+	await expect.poll(() => annunci(page)).toContain('Risultato nascosto.');
+	expect(await fuoco(page)).toMatchObject({ nome: 'La pagina', ruolo: 'button', anello: true });
+	// il confine non c'è più nel giro del Tab
+	const giro: string[] = [];
+	await campo(page).focus();
+	for (let i = 0; i < 12; i++) {
+		await page.keyboard.press('Tab');
+		giro.push((await fuoco(page)).ruolo);
+	}
+	expect(giro).not.toContain('separator');
+	// Invio su «La pagina» riapre: si sente, e il fuoco va a «Mostra solo la chat»
+	await page.locator('.conversazione__testa [data-apri-anteprima]').focus();
+	await page.keyboard.press('Enter');
+	await expect(page.locator('html')).not.toHaveAttribute('data-senza-risultato', '');
+	await expect.poll(() => annunci(page)).toContain('Risultato aperto.');
+	expect(await fuoco(page)).toMatchObject({ nome: 'Mostra solo la chat', anello: true });
+	await foto(page, PERSONA, 'colonne-2-di-nuovo-aperto');
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+test('col testo al 200% è la forma del telefono: il confine e «Mostra solo la chat» non ci sono, e Ctrl B non fa niente (#418)', async ({
+	page
+}) => {
+	await page.addInitScript(() => {
+		localStorage.setItem('reasonance.benvenuto', 'si');
+		localStorage.setItem('reasonance-font-size', 'double');
+	});
+	await computer(page, { cli: { claude: { installata: true, collegata: true } } });
+	await page.goto('/');
+	await expect(campo(page)).toBeVisible();
+	await expect(page.locator('html')).toHaveAttribute('data-stretta', '');
+	await expect(page.getByRole('separator', { name: 'Larghezza della chat' })).toBeHidden();
+	await expect(page.getByRole('button', { name: 'Mostra solo la chat' })).toBeHidden();
+	await campo(page).focus();
+	await page.keyboard.press('Control+b');
+	await page.waitForTimeout(300);
+	await expect(page.locator('html')).not.toHaveAttribute('data-senza-risultato', '');
+});

@@ -668,7 +668,11 @@
 			<!-- una domanda che aspetta la risposta sta da sola (percorso, #domanda-agente): né «Guarda la pagina» né copia, leggi,
 			     rifai (giudizio b21: «Rifai» su una domanda a cui non si è risposto confonde) -->
 			{#if anteprima && onAnteprima && !sospesa}
-				<button type="button" class="comando solo-telefono" onclick={onAnteprima}
+				<button
+					type="button"
+					class="comando solo-telefono"
+					data-apri-anteprima
+					onclick={onAnteprima}
 					><Icona nome="occhio" />{m.conversazione_turno_guarda_la_pagina()}</button
 				>
 			{/if}

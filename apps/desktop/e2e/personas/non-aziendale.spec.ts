@@ -516,3 +516,44 @@ test('quanto ragiona Claude: lo sceglie dal menu, la frase glielo ricorda, e val
 	);
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+test('la chat più grande: allarga la chat col mouse, nasconde la pagina quando legge, e la riapre da «La pagina» (#418)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, { cli: { claude: { installata: true, collegata: true } } });
+	await page.goto('/');
+	await primaPagina(page, 'clic', PERSONA);
+	const chat = () =>
+		page.evaluate(() => {
+			const c = document.querySelector('.app__corpo');
+			return c ? parseFloat(getComputedStyle(c).gridTemplateColumns) : 0;
+		});
+	const separatore = page.getByRole('separator', { name: 'Larghezza della chat' });
+	const prima = await chat();
+	expect(prima).toBeCloseTo(384, 0); // 30% di 1280
+	// «metterei la possibilità di aprire la chat più grande»: la prende per il trattino e la porta dove vuole
+	const b = (await separatore.boundingBox())!;
+	await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(b.x + b.width / 2 + 180, b.y + b.height / 2, { steps: 10 });
+	await page.mouse.up();
+	expect(await chat()).toBeCloseTo(prima + 180, 0);
+	await foto(page, PERSONA, 'colonne-1-chat-piu-larga');
+	// poi «c'è troppo spazio per i file che potrebbe non servire»: li nasconde con il comando che dice che cosa fa
+	await page.getByRole('button', { name: 'Mostra solo la chat' }).click();
+	await expect(page.locator('html')).toHaveAttribute('data-senza-risultato', '');
+	await expect(page.locator('#palco')).toBeHidden();
+	expect(await chat()).toBeCloseTo(1280, 0);
+	await foto(page, PERSONA, 'colonne-2-solo-la-chat');
+	// la riapre dalla testata della chat: «La pagina»
+	await page.locator('.conversazione__testa').getByRole('button', { name: 'La pagina' }).click();
+	await expect(page.locator('html')).not.toHaveAttribute('data-senza-risultato', '');
+	await expect(page.locator('#palco')).toBeVisible();
+	// al prossimo avvio la chat è larga come l'aveva voluta
+	await page.reload();
+	await expect(campo(page)).toBeVisible();
+	expect(await chat()).toBeCloseTo(prima + 180, 0);
+	expect(errori, 'errori della pagina').toEqual([]);
+});

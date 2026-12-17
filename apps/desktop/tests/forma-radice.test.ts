@@ -20,7 +20,14 @@ import {
  * primo disegno), e i fogli portati che la leggono.
  */
 
-const nessuna = { telefono: false, bassa: false, compatta: false, media: false, basso: false };
+const nessuna = {
+	telefono: false,
+	bassa: false,
+	compatta: false,
+	media: false,
+	basso: false,
+	corta: false
+};
 const forma = (larghezza: number, altezza: number, misura: number, query = nessuna) =>
 	formaDa({ larghezza, altezza, corpo: (16 * misura) / 100, query });
 
@@ -51,14 +58,15 @@ test('al 100% la soglia resta di 48rem (768 stretta, 769 due colonne)', () => {
 	expect(forma(769, 900, 100)['data-stretta']).toBe(false);
 });
 
-test('gli altri cinque attributi seguono la stessa misura vera', () => {
-	// 1366×640 al 150%: 56,9 × 26,7rem → stretta, bassa (≤ 30), linea compatta (≤ 40), media (≤ 64), schermo basso
+test('gli altri attributi seguono la stessa misura vera', () => {
+	// 1366×640 al 150%: 56,9 × 26,7rem → stretta, bassa (≤ 30), linea compatta (≤ 40), media (≤ 64), schermo basso, altezza corta
 	expect(forma(1366, 640, 150)).toEqual({
 		'data-stretta': true,
 		'data-bassa': true,
 		'data-linea-compatta': true,
 		'data-media': true,
 		'data-schermo-basso': true,
+		'data-altezza-corta': true,
 		'data-testo-grande': true
 	} satisfies Forma);
 	// 1440×900 al 100%: nulla
@@ -81,6 +89,22 @@ test('gli altri cinque attributi seguono la stessa misura vera', () => {
 	expect(formaDa({ larghezza: 1440, altezza: 900, corpo: 23, query: nessuna })).toMatchObject({
 		'data-testo-grande': true
 	});
+});
+
+test("l'altezza corta (#418): sotto i 48 rem veri, 768 px al 100%; col testo più grande la soglia sale", () => {
+	// 1366×768 al 100%: 48rem, non è sotto: la linea resta intera col risultato nascosto
+	expect(forma(1366, 768, 100)['data-altezza-corta']).toBe(false);
+	expect(forma(1366, 767, 100)['data-altezza-corta']).toBe(true);
+	expect(forma(1366, 736, 100)['data-altezza-corta']).toBe(true); // una finestra massimizzata su uno schermo 768
+	expect(forma(1440, 900, 100)['data-altezza-corta']).toBe(false);
+	expect(forma(800, 600, 100)['data-altezza-corta']).toBe(true);
+	// 1366×1000 al 150%: 41,7rem veri; al 100% sono 62,5
+	expect(forma(1366, 1000, 150)['data-altezza-corta']).toBe(true);
+	expect(forma(1366, 1000, 100)['data-altezza-corta']).toBe(false);
+	// anche la media query vale, dove lo script non c'è
+	expect(
+		formaDa({ larghezza: 1440, altezza: 900, corpo: 16, query: { ...nessuna, corta: true } })
+	).toMatchObject({ 'data-altezza-corta': true });
 });
 
 test('le media query di prima valgono ancora (il telefono girato, al tocco)', () => {
@@ -162,8 +186,9 @@ test('lo script di app.html (prima del primo disegno) fa lo stesso conto di radi
 		for (const corpo of [14, 16, 20, 24, 28, 32])
 			for (const query of [
 				nessuna,
-				{ telefono: true, bassa: true, compatta: true, media: true, basso: true },
-				{ ...nessuna, media: true, basso: true }
+				{ telefono: true, bassa: true, compatta: true, media: true, basso: true, corta: true },
+				{ ...nessuna, media: true, basso: true },
+				{ ...nessuna, corta: true }
 			])
 				casi.push({ larghezza: w, altezza: h, corpo, query });
 	for (const c of casi)
@@ -230,4 +255,38 @@ test('i fogli portati leggono gli attributi: il fotogramma senza transizioni, la
 	const doppioni =
 		composizione.match(/P12: lo stesso con la misura vera \(\[data-stretta\]\)/g)?.length ?? 0;
 	expect(doppioni).toBe(telefono);
+});
+
+test('lo script di app.html mette il risultato nascosto e la misura della chat prima del primo disegno (#418)', () => {
+	const codice = appHtml.match(/<script>([\s\S]*?)<\/script>/)![1]!;
+	const r = document.documentElement;
+	const stile = r.getAttribute('style');
+	const prova = (memoria: Record<string, string>) => {
+		r.removeAttribute('data-senza-risultato');
+		r.style.removeProperty('--colonna-scelta');
+		new Function('innerWidth', 'innerHeight', 'matchMedia', 'localStorage', codice)(
+			1440,
+			900,
+			() => ({ matches: false }),
+			{ getItem: (k: string) => memoria[k] ?? null }
+		);
+		return {
+			nascosto: r.hasAttribute('data-senza-risultato'),
+			colonna: r.style.getPropertyValue('--colonna-scelta')
+		};
+	};
+	expect(prova({})).toEqual({ nascosto: false, colonna: '' });
+	expect(prova({ 'reasonance-risultato': 'nascosto', 'reasonance-colonna': '33.5' })).toEqual({
+		nascosto: true,
+		colonna: '33.5rem'
+	});
+	// ciò che non è una misura non entra nella pagina
+	expect(prova({ 'reasonance-colonna': 'larga' }).colonna).toBe('');
+	expect(prova({ 'reasonance-colonna': '-4' }).colonna).toBe('');
+	expect(prova({ 'reasonance-colonna': '9999' }).colonna).toBe('');
+	expect(prova({ 'reasonance-risultato': 'forse' }).nascosto).toBe(false);
+	r.removeAttribute('data-senza-risultato');
+	r.style.removeProperty('--colonna-scelta');
+	if (stile === null) r.removeAttribute('style');
+	else r.setAttribute('style', stile);
 });

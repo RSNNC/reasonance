@@ -3,7 +3,9 @@ import { chiamate, computer, MODELLI_CON_LIVELLI } from './computer';
 import { curriculum } from '../fixtures/documenti';
 import {
 	aggiungiAccount,
+	campo,
 	codexAnnullatoDaUnAltroAccesso,
+	conversazione,
 	menuChiLavora,
 	domandaAlTelefono,
 	chiediIDocumenti,
@@ -316,5 +318,41 @@ test('quanto ragiona Claude: si sceglie a tocchi dal foglio, e i segmenti stanno
 		() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
 	);
 	expect(diLato, 'la pagina scorre di lato').toBe(false);
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+test('la chat più grande non cambia il telefono: niente confine, niente «Mostra solo la chat», «La pagina» apre il foglio (Pixel 7, #418)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	// una scelta fatta al computer (risultato nascosto, chat larga) non cambia il telefono: resta ricordata per quando la finestra torna larga
+	await page.addInitScript(() => {
+		localStorage.setItem('reasonance.benvenuto', 'si');
+		localStorage.setItem('reasonance-risultato', 'nascosto');
+		localStorage.setItem('reasonance-colonna', '40');
+	});
+	await computer(page, { cli: { claude: { installata: true, collegata: true } } });
+	await page.goto('/');
+	await campo(page).fill('Leggi il progetto');
+	await campo(page).press('Enter');
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	if (await cartella.isVisible().catch(() => false)) await page.keyboard.press('Enter');
+	await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 15_000 });
+	await expect(page.getByRole('separator', { name: 'Larghezza della chat' })).toBeHidden();
+	await expect(page.getByRole('button', { name: 'Mostra solo la chat' })).toBeHidden();
+	// la chat occupa tutta la larghezza, come sempre
+	const larghezza = await page.evaluate(() => ({
+		chat: document.querySelector('.conversazione__testa')!.getBoundingClientRect().width,
+		finestra: innerWidth,
+		scorre: document.documentElement.scrollWidth
+	}));
+	expect(larghezza.chat).toBeCloseTo(larghezza.finestra, 0);
+	expect(larghezza.scorre).toBeLessThanOrEqual(larghezza.finestra);
+	// «La pagina» apre il risultato a tutto schermo e «Torna alla chat» lo richiude
+	await page.locator('.conversazione__testa').getByRole('button', { name: 'La pagina' }).tap();
+	await expect(page.locator('#palco')).toBeVisible();
+	await page.getByRole('button', { name: 'Torna alla chat' }).tap();
+	await expect(page.locator('#palco')).toBeHidden();
+	expect(await page.evaluate(() => localStorage.getItem('reasonance-risultato'))).toBe('nascosto');
 	expect(errori, 'errori della pagina').toEqual([]);
 });

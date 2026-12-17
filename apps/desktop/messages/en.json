@@ -1398,5 +1398,15 @@
 	"crash_avviso_errore_titolo": "Reasonance had an internal error last time",
 	"crash_avviso_frase": "“Report” opens a pre-filled GitHub issue in your browser to review, edit if needed, and submit from your account.",
 	"crash_segnala": "Report",
-	"crash_vedi_i_dettagli": "See details"
+	"crash_vedi_i_dettagli": "See details",
+	"risultato_nascondi": "Show chat only",
+	"risultato_nascondi_scorciatoia": "Show chat only ({tasti})",
+	"risultato_mostra_scorciatoia": "Show result ({tasti})",
+	"colonne_confine_nome": "Chat width",
+	"colonne_confine_valore": "{n} percent of the window width",
+	"risultato_pagina_novita": "Page, new content",
+	"risultato_annuncio_novita": "There’s new content in the result. Press {tasti} to open it.",
+	"risultato_annuncio_nascosto": "Result hidden.",
+	"risultato_annuncio_aperto": "Result opened.",
+	"risultato_annuncio_aperto_novita": "Result opened. There’s new content."
 }

@@ -43,6 +43,12 @@
 					if (c === 'normale') e.setAttribute('data-contrasto', 'normale');
 					if (l.getItem('reasonance-calm') === 'on') e.setAttribute('data-tranquilla', '');
 					if (m) e.setAttribute('data-misura', m);
+					// #418: il risultato nascosto e la larghezza della chat si ricordano e valgono prima del primo disegno
+					// (nessun salto all'avvio); le chiavi sono quelle di preferences.svelte.ts
+					if (l.getItem('reasonance-risultato') === 'nascosto')
+						e.setAttribute('data-senza-risultato', '');
+					var cs = parseFloat(l.getItem('reasonance-colonna'));
+					if (cs > 0 && cs <= 400) e.style.setProperty('--colonna-scelta', cs + 'rem');
 				} catch (_) {}
 				// La forma della finestra con la misura vera del testo (percorso-v1.6, P12), prima del primo disegno: la stessa
 				// regola di src/lib/aspetto/radice.ts (formaDa), che poi la tiene giusta. forma-radice.test.ts li confronta.
@@ -76,6 +82,7 @@
 					);
 					r.toggleAttribute('data-media', q('(max-width: 64rem)') || W <= 64);
 					r.toggleAttribute('data-schermo-basso', q('(max-height: 42rem)') || H <= 42);
+					r.toggleAttribute('data-altezza-corta', q('(height < 48rem)') || H < 48);
 					r.toggleAttribute('data-testo-grande', px >= 23);
 				} catch (_) {}
 			})();

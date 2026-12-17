@@ -89,7 +89,11 @@ const STATI = {
 	'casa-chi-livello-automatico': '#casa-chi-livello-automatico',
 	'casa-chi-livello-perso': '#casa-chi-livello-perso',
 	'casa-chi-livelli-nessuno': '#casa-chi-livelli-nessuno',
-	'casa-livello-testata': '#casa-livello-testata'
+	'casa-livello-testata': '#casa-livello-testata',
+	// «La chat più grande» (#418, percorso-v1.8.25): il risultato nascosto, e la chat ai due limiti (al telefono niente cambia)
+	'colonne-nascosto': '#senza-risultato',
+	'colonne-larga': '#colonna-larga',
+	'colonne-minima': '#colonna-minima'
 } as const;
 type Stato = keyof typeof STATI;
 
@@ -133,7 +137,11 @@ async function guarda(page: Page, stato: Stato, tema: Tema, m: Misura): Promise<
 	);
 	expect(diLato, `${stato} a ${m.nome}: scorre di lato`).toBe(false);
 	// l'etichetta «dopo» non sfuma più (percorso-v1.8.6): passa il contrasto come ogni altro testo
-	if (tema === 'giorno' && m.nome === '1440x900') await expectNoPageA11yViolations(page);
+	// con la chat al limite più largo il risultato è al suo minimo (26 rem) e la pagina d'esempio nella cornice, che è una pagina di
+	// chiunque e va a capo come ogni pagina stretta, ha un suo collegamento sotto i 24 px (iframe #info, 167×22): non è
+	// l'interfaccia di Reasonance, e il resto della finestra si controlla
+	if (tema === 'giorno' && m.nome === '1440x900')
+		await expectNoPageA11yViolations(page, undefined, stato === 'colonne-larga' ? ['iframe'] : []);
 	// i controlli della skill del design system (`controlli-skill.ts`): ciò che sembra un pulsante lo è, una transizione nuova
 	// non ne cancella un'altra, un link dentro una frase si vede
 	await controllaIlDisegno(page, stato, tema, m.nome);
@@ -593,6 +601,50 @@ for (const tema of TEMI)
 			await page.locator('form.campo').dispatchEvent('dragenter', { dataTransfer: dt });
 			await expect(page.locator('.trascina')).toBeVisible();
 			await guarda(page, 'trascina', tema, m);
+		});
+
+// «La chat più grande» (#418, percorso-v1.8.25), alle quattro misure e nei due temi: il risultato nascosto (la chat al centro, la
+// linea sotto il campo, compatta a schermo basso), la chat al limite più largo e al più stretto; al telefono una scelta ricordata
+// dal computer non cambia niente (il confine e «Mostra solo la chat» non ci sono).
+for (const tema of TEMI)
+	for (const m of MISURE)
+		test(`i luoghi delle colonne (${tema}, ${m.nome})`, async ({ page }) => {
+			test.setTimeout(120_000);
+			const telefono = m.width <= 768;
+			if (telefono)
+				await page.addInitScript(() => {
+					localStorage.setItem('reasonance-risultato', 'nascosto');
+					localStorage.setItem('reasonance-colonna', '40');
+				});
+			await apri(page, tema, m, { fotoDellaPagina: true });
+			await campo(page).fill(
+				'Fammi una pagina per il mio ristorante: orari, menù e come prenotare'
+			);
+			await page.getByRole('button', { name: 'Invia', exact: true }).click();
+			const nome = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+			await expect(nome).toBeVisible();
+			await nome.getByRole('button', { name: 'Crea e comincia' }).click();
+			await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
+			const html = page.locator('html');
+			const separatore = page.getByRole('separator', { name: 'Larghezza della chat' });
+			if (telefono) {
+				await expect(separatore).toBeHidden();
+				await expect(page.getByRole('button', { name: 'Mostra solo la chat' })).toBeHidden();
+				await guarda(page, 'colonne-nascosto', tema, m);
+				return;
+			}
+			await separatore.focus();
+			await page.keyboard.press('End');
+			await page.waitForTimeout(700);
+			await guarda(page, 'colonne-larga', tema, m);
+			await page.keyboard.press('Home');
+			await page.waitForTimeout(700);
+			await guarda(page, 'colonne-minima', tema, m);
+			await page.keyboard.press('Control+b');
+			await expect(html).toHaveAttribute('data-senza-risultato', '');
+			await expect(page.locator('#palco')).toBeHidden();
+			await page.waitForTimeout(500);
+			await guarda(page, 'colonne-nascosto', tema, m);
 		});
 
 /** Le foto dello stesso stato nella pagina viva del percorso, e le due insieme, fianco a fianco. */

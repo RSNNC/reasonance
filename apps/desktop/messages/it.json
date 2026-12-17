@@ -1398,5 +1398,15 @@
 	"crash_avviso_errore_titolo": "L'ultima volta Reasonance ha avuto un errore interno",
 	"crash_avviso_frase": "Con «Segnala» si apre nel browser una segnalazione GitHub precompilata, da leggere ed eventualmente modificare prima di inviarla con il proprio account.",
 	"crash_segnala": "Segnala",
-	"crash_vedi_i_dettagli": "Vedi i dettagli"
+	"crash_vedi_i_dettagli": "Vedi i dettagli",
+	"risultato_nascondi": "Mostra solo la chat",
+	"risultato_nascondi_scorciatoia": "Mostra solo la chat ({tasti})",
+	"risultato_mostra_scorciatoia": "Mostra il risultato ({tasti})",
+	"colonne_confine_nome": "Larghezza della chat",
+	"colonne_confine_valore": "{n} per cento della larghezza della finestra",
+	"risultato_pagina_novita": "La pagina, ci sono novità",
+	"risultato_annuncio_novita": "Ci sono novità nel risultato. Premi {tasti} per aprirlo.",
+	"risultato_annuncio_nascosto": "Risultato nascosto.",
+	"risultato_annuncio_aperto": "Risultato aperto.",
+	"risultato_annuncio_aperto_novita": "Risultato aperto. Ci sono novità."
 }

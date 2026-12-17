@@ -948,3 +948,54 @@ test('quanto ragiona: Claude e Codex dicono i loro livelli, e la scelta arriva a
 	});
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+test('la chat più grande: Ctrl B dal campo, la misura segue il testo, e dopo il riavvio resta com’era (#418)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, { cli: { claude: { installata: true, collegata: true } } });
+	await page.goto('/');
+	await campo(page).fill('Leggi il progetto');
+	await campo(page).press('Enter');
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	if (await cartella.isVisible().catch(() => false))
+		await cartella.getByRole('button', { name: 'Crea e comincia' }).click();
+	await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 15_000 });
+	const chat = () =>
+		page.evaluate(() =>
+			parseFloat(getComputedStyle(document.querySelector('.app__corpo')!).gridTemplateColumns)
+		);
+	const separatore = page.getByRole('separator', { name: 'Larghezza della chat' });
+	// la scelta è in rem: con il testo più grande la chat cresce con lui (Ctrl + è la misura del testo, non lo zoom)
+	await separatore.focus();
+	await page.keyboard.press('Shift+ArrowRight'); // 30% → 50% di 1440 = 720 px = 45 rem
+	expect(await chat()).toBeCloseTo(720, 0);
+	await page.keyboard.press('Control+=');
+	await expect
+		.poll(() =>
+			page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
+		)
+		.toBeGreaterThan(16);
+	const corpo = await page.evaluate(() =>
+		parseFloat(getComputedStyle(document.documentElement).fontSize)
+	);
+	expect(await chat()).toBeCloseTo(45 * corpo, 0);
+	await page.keyboard.press('Control+0');
+	await expect.poll(() => chat()).toBeCloseTo(720, 0);
+	// Ctrl B dal campo con una frase a metà: niente si perde, il fuoco resta, e vale al riavvio
+	await campo(page).fill('Un messaggio che non ho ancora mandato');
+	await campo(page).focus();
+	await page.keyboard.press('Control+b');
+	await expect(page.locator('html')).toHaveAttribute('data-senza-risultato', '');
+	await expect(campo(page)).toBeFocused();
+	await expect(campo(page)).toHaveValue('Un messaggio che non ho ancora mandato');
+	await page.reload();
+	await expect(page.locator('html')).toHaveAttribute('data-senza-risultato', '');
+	await campo(page).focus();
+	await page.keyboard.press('Control+b');
+	await expect(page.locator('html')).not.toHaveAttribute('data-senza-risultato', '');
+	expect(await chat()).toBeCloseTo(720, 0); // la misura scelta prima è rimasta
+	await foto(page, PERSONA, 'colonne-ctrl-b');
+	expect(errori, 'errori della pagina').toEqual([]);
+});

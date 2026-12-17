@@ -1,0 +1,140 @@
+/* Colonne — .confine (il confine fra la conversazione e il risultato), [data-nascondi-risultato], :root[data-senza-risultato]
+   v1.8.25 (#418, «la chat più grande»). Regola: al computer il confine fra la chat e il risultato si afferra e si sposta, e il
+   risultato si fa da parte quando si lavora parlando. L'idea: la chat si prende la scrivania. Il risultato esce a destra, la
+   conversazione diventa una colonna da leggere al centro (larga quanto la forma stretta in una finestra larga, P12) e la linea
+   del lavoro si distende per tutta la larghezza sotto il campo: il lavoro non sparisce mai, ha solo più spazio.
+   Il confine è la fessura che c'è già fra la colonna e il risultato (24 px, --confine-larghezza): a riposo un trattino di 24 px a
+   metà altezza; sopra, la riga intera si accende nel grigio dei filetti e il puntatore diventa la doppia freccia; afferrato, riga e
+   trattino prendono l'accento; al limite il trattino si accorcia (si preme contro qualcosa) e il puntatore dice l'unico verso che
+   resta; col fuoco da tastiera il trattino ha l'anello. Separatore secondo il modello «Window Splitter» di WAI-ARIA APG: frecce
+   (5% della finestra, con Maiusc 20%), Home e Fine ai limiti, Invio nasconde o riapre il risultato, doppio clic torna alla misura di serie.
+   Limiti: la chat non sotto --conversazione-minima (17 rem), il risultato non sotto --risultato-minimo (26 rem); li tiene il CSS
+   (clamp), anche quando la finestra si stringe dopo. La misura si ricorda (in rem: segue la misura del testo).
+   Fonte: la ricerca non ha un confine trascinabile (nessun riferimento lo mostra: R13, R04, R20 sono visti dal sito pubblico, non
+   dentro l'editor); è una scelta, dalla convenzione delle superfici di lavoro con due pannelli e dal modello APG. Il comando
+   «Mostra solo la chat» sta in cima alla fessura, all'altezza delle schede del risultato (correzione dopo il giudizio: in fondo
+   ai comandi del risultato mandava a capo la riga fra 800 e 849 px e la pagina perdeva 44 px): è sul confine, dove si capisce
+   che le colonne si muovono, e la riga dei comandi resta quella approvata. Al passaggio e col fuoco dice il suo nome e i tasti.
+   Il comando per riaprire è lo stesso «La pagina» che il telefono ha nella testata (P3, P14): col risultato nascosto il computer
+   parla come il telefono.
+   Telefono e finestra stretta (data-stretta, sotto 48 rem): non cambiano. Il risultato è già a tutto schermo a richiesta; il
+   confine e il comando «nascondi» non ci sono, e la scelta del computer resta ricordata per quando la finestra torna larga. */
+
+.confine { display: none; }
+:root[data-scena="casa"] .confine { display: none; } /* nella casa a destra ci sono i progetti, non un risultato */
+[data-nascondi-risultato] { display: none; }
+
+@media not ((max-width: 48rem) or ((max-height: 28rem) and (pointer: coarse))) {
+  :where(:root:not([data-stretta])) .app__corpo { grid-template-columns: clamp(var(--conversazione-minima), var(--colonna-scelta, var(--colonna-conversazione)), 100% - var(--risultato-minimo)) minmax(0, 1fr); }
+  /* «Mostra solo la chat»: un comando a icona centrato nella fessura, all'altezza delle schede del risultato, davanti al confine */
+  :where(:root:not([data-stretta], [data-scena="casa"])) .confine-comando:not([hidden]) {
+    display: inline-flex; grid-column: 2; grid-row: 1; align-self: start; justify-self: start; position: relative; z-index: 3;
+    margin-block-start: var(--s-4); width: var(--confine-larghezza); /* largo quanto la fessura (24 px, il minimo di WCAG 2.5.8) e alto quanto un comando: non tocca la scheda «La pagina» accanto */
+  }
+  /* allo schermo basso il risultato ha meno margine in alto (composizione.css): il comando lo segue, all'altezza delle schede */
+  @media (max-height: 42rem) { :where(:root:not([data-stretta], [data-scena="casa"])) .confine-comando:not([hidden]) { margin-block-start: var(--s-3); } }
+  :where(:root[data-schermo-basso]:not([data-stretta], [data-scena="casa"])) .confine-comando:not([hidden]) { margin-block-start: var(--s-3); }
+  /* al tocco (minore B del secondo giudizio) l'area è di 44×44 px: alta 44, centrata sulla riga delle schede, e larga 44 verso la chat: il bordo
+     verso il risultato resta dov'è (la scheda «La pagina» comincia lì e non perde un pezzo del suo bersaglio), il resto è il margine libero a destra
+     della colonna della chat. Il segno (24 px) resta nella fessura, dove lo si vede anche col mouse: l'area si allarga, non il disegno. */
+  @media (pointer: coarse) {
+    :where(:root:not([data-stretta], [data-scena="casa"])) .confine-comando:not([hidden]) {
+      width: var(--bersaglio-tocco); margin-inline-start: calc(var(--confine-larghezza) - var(--bersaglio-tocco)); padding-inline-start: calc(var(--bersaglio-tocco) - var(--confine-larghezza));
+      margin-block-start: calc(var(--s-4) - (var(--comando-tocco) - var(--comando-altezza)) / 2);
+      -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; /* il tocco lungo dice il nome: non apre il menu del sistema e non seleziona */
+    }
+  }
+  /* il suo nome, visibile al passaggio (dopo un soffio, come il confine) e col fuoco: sotto il comando, come un menu piccolo */
+  .confine-comando__nome {
+    position: absolute; inset-block-start: calc(100% + var(--s-1)); inset-inline-start: 0; z-index: 1; white-space: nowrap; pointer-events: none;
+    padding: var(--s-1) var(--s-2); border-radius: var(--r-chip); background: var(--c-superficie-sopra); color: var(--c-testo);
+    font-size: var(--testo-piccolo); font-weight: var(--peso-normale); box-shadow: var(--ombra-sopra);
+    opacity: 0; translate: 0 calc(-1 * var(--s-1)); visibility: hidden;
+    transition: opacity var(--t-rapido) var(--curva-sfuma-via), translate var(--t-rapido) var(--curva-uscita), visibility 0s linear var(--t-rapido);
+  }
+  @media (hover: hover) { /* il passaggio vale col mouse: al tocco il «:hover» resta sul dito dopo il tocco e il nome non deve restare appeso */
+    .confine-comando:hover .confine-comando__nome {
+      opacity: 1; translate: 0 0; visibility: visible;
+      transition: opacity var(--t-breve) var(--curva-dissolvenza) var(--t-breve), translate var(--t-breve) var(--curva-entrata) var(--t-breve), visibility 0s linear var(--t-breve);
+    }
+  }
+  /* col fuoco da tastiera e col tocco lungo (colonne.js, data-mostra="nome") il nome arriva subito: la persona l'ha chiesto */
+  .confine-comando:is(:focus-visible, [data-mostra="nome"]) .confine-comando__nome {
+    opacity: 1; translate: 0 0; visibility: visible;
+    transition: opacity var(--t-breve) var(--curva-dissolvenza), translate var(--t-breve) var(--curva-entrata), visibility 0s linear;
+  }
+  /* la colonna da leggere: quando la chat è più larga di una riga comoda (trascinata, o col risultato nascosto) il testo sta in mezzo
+     alla colonna, largo al più --colonna-lettura; la scatola resta larga quanto la colonna (la rotella e la barra di scorrimento valgono
+     ovunque). Alla misura di serie (432 px) il margine è zero e niente si sposta: i padding sono quelli di composizione.css. */
+  :where(:root:not([data-stretta])) .app__corpo { --margine-lettura: max(0px, (100% - var(--colonna-lettura)) / 2); }
+  :where(:root:not([data-stretta], [data-scena="casa"])) .conversazione__testa { padding-inline: calc(var(--margine-lettura) + var(--s-6)); }
+  :where(:root:not([data-stretta], [data-scena="casa"])) .conversazione__turni { padding-inline: calc(var(--margine-lettura) + var(--s-2)) calc(var(--margine-lettura) + var(--s-6)); }
+  :where(:root:not([data-stretta], [data-scena="casa"])) .conversazione__campo { padding-inline: calc(var(--margine-lettura) + var(--s-6)); }
+
+  /* il confine: tutta l'altezza del corpo, nella fessura a sinistra del risultato */
+  :where(:root:not([data-stretta])) .confine:not([hidden]) {
+    display: block; grid-column: 2; grid-row: 1 / -1; justify-self: start; z-index: 2;
+    position: relative; width: var(--confine-larghezza); cursor: col-resize; touch-action: none; outline: none;
+    color: var(--c-linea-forte);
+  }
+  .confine::before { /* la riga intera */
+    content: ""; position: absolute; inset-block: var(--s-4); inset-inline-start: 50%; width: var(--filetto-forte); translate: -50% 0;
+    border-radius: var(--r-tondo); background: currentColor; opacity: 0;
+    transition: opacity var(--t-rapido) var(--curva-standard), background-color var(--t-rapido) var(--curva-standard);
+  }
+  .confine::after { /* il trattino che si afferra */
+    content: ""; position: absolute; top: 50%; inset-inline-start: 50%; width: calc(2 * var(--filetto-forte)); height: var(--confine-segno); translate: -50% -50%;
+    border-radius: var(--r-tondo); background: var(--c-testo-3); /* correzione dopo il giudizio: a riposo nel grigio delle note (5:1 sul piano; con «Più contrasto» il colore del testo), non in quello dei filetti (1,35:1): il confine si trova senza passarci sopra */
+    transition: background-color var(--t-rapido) var(--curva-standard), height var(--t-breve) var(--curva-entrata), box-shadow var(--t-rapido) var(--curva-standard);
+  }
+  /* sopra: dopo un soffio (chi passa col mouse da una colonna all'altra non accende niente) */
+  .confine:is(:hover, [data-mostra="sopra"])::before { opacity: 1; transition-delay: var(--t-rapido); }
+  .confine:is(:hover, [data-mostra="sopra"])::after { background: var(--c-testo); transition-delay: var(--t-rapido); }
+  /* afferrato */
+  .confine[data-preso] { color: var(--c-accento); }
+  .confine[data-preso]::before { opacity: 1; transition-delay: 0s; }
+  .confine[data-preso]::after { background: var(--c-accento); transition-delay: 0s; }
+  /* al limite: il trattino si accorcia, la riga torna grigia; il puntatore dice il verso che resta */
+  .confine[data-al-limite]::after { height: var(--s-3); }
+  .confine[data-preso][data-al-limite] { color: var(--c-testo-3); }
+  :root[data-confine-preso], :root[data-confine-preso] * { cursor: col-resize !important; user-select: none !important; }
+  :root[data-confine-preso="min"], :root[data-confine-preso="min"] * { cursor: e-resize !important; }
+  :root[data-confine-preso="max"], :root[data-confine-preso="max"] * { cursor: w-resize !important; }
+  :root[data-confine-preso] iframe { pointer-events: none; } /* nell'app il sito è un iframe: non si prende il puntatore a metà gesto */
+  /* (il catalogo mostra gli stati fermi con data-mostra="sopra" e data-mostra="fuoco": le stesse regole di :hover e :focus-visible) */
+  /* il fuoco da tastiera: l'anello sul trattino, non un rettangolo alto come la finestra */
+  .confine:is(:focus-visible, [data-mostra="fuoco"]) { color: var(--c-accento); }
+  .confine:is(:focus-visible, [data-mostra="fuoco"])::before { opacity: 1; transition-delay: 0s; }
+  .confine:is(:focus-visible, [data-mostra="fuoco"])::after { background: var(--c-accento); box-shadow: 0 0 0 var(--anello-scarto) var(--c-fondo), 0 0 0 calc(var(--anello-scarto) + var(--anello)) var(--c-accento); }
+  /* al tocco (tablet): la presa è larga 44 px, metà nella fessura e il resto sopra i bordi delle due colonne */
+  @media (pointer: coarse) { .confine::after { width: var(--filetto-forte); } :where(:root:not([data-stretta])) .confine:not([hidden]) { margin-inline-start: calc((var(--confine-larghezza) - var(--bersaglio-tocco)) / 2); width: var(--bersaglio-tocco); } }
+
+  /* ── Il risultato nascosto: la chat si prende la scrivania ───────────────────────────────────────────── */
+  :where(:root[data-senza-risultato]:not([data-stretta], [data-scena="casa"])) .app__corpo {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "testa" "turni" "campo" "linea";
+  }
+  :where(:root[data-senza-risultato]:not([data-stretta], [data-scena="casa"])) :is(.anteprima, .confine:not([hidden]), .confine-comando:not([hidden])) { display: none; } /* :not([hidden]) perché vinca sulle regole che li mostrano (stessa specificità, venuta dopo); colonne.js mette anche hidden sul confine */
+  .anteprima[data-esce] { display: grid; pointer-events: none; } /* mentre esce resta dov'era, fermo sopra la composizione nuova (colonne.js) */
+  :where(:root[data-senza-risultato]:not([data-stretta], [data-scena="casa"])) .conversazione__campo { padding-block-end: var(--s-4); background: transparent; } /* la fascia è larga quanto la finestra: trasparente, perché salendo davanti alla linea (colonne.js) non ne copra un pezzo */
+  /* «La pagina» nella testata e «Guarda la pagina» nei turni: i comandi del telefono, che qui riaprono il risultato al suo posto */
+  :where(:root[data-senza-risultato]:not([data-stretta], [data-scena="casa"])) .comando.solo-telefono[data-apri-anteprima] { display: inline-flex; }
+}
+
+/* la riapertura dice che c'è qualcosa di nuovo da vedere (l'AI ha cambiato la pagina, ha aperto un sito o un file): il comando
+   prende il filetto di un comando secondario e un punto nell'accento sull'icona. Il risultato non si riapre da sé. */
+.comando:has(> .novita) { position: relative; }
+.comando[data-novita]:has(> .novita) { --comando-fondo: var(--c-superficie-alta); --comando-bordo: var(--c-linea-forte); --comando-testo: var(--c-testo); }
+.comando[data-novita]:has(> .novita):hover { --comando-fondo: var(--c-superficie-sopra); --comando-bordo: var(--c-testo-3); }
+.novita { position: absolute; top: calc(var(--s-1) + var(--filetto)); inset-inline-start: calc(var(--s-2) + var(--s-3)); width: var(--s-2); height: var(--s-2); border-radius: var(--r-tondo); background: var(--c-accento); box-shadow: 0 0 0 var(--filetto-forte) var(--comando-fondo); pointer-events: none; }
+.novita[hidden] { display: none; }
+
+@media (forced-colors: active) {
+  .confine::before { background: var(--fc-bordo); }
+  .confine::after { background: var(--fc-bordo); }
+  .confine[data-preso]::before, .confine[data-preso]::after, .confine:focus-visible::before, .confine:is(:focus-visible, [data-mostra="fuoco"])::after { background: var(--fc-evidenza); }
+  .confine-comando__nome { border: var(--filetto) solid var(--fc-bordo); }
+  .confine:focus-visible::after { box-shadow: none; outline: var(--anello) solid var(--fc-evidenza); outline-offset: var(--anello-scarto); }
+  .novita { background: var(--fc-evidenza); box-shadow: none; forced-color-adjust: none; }
+}

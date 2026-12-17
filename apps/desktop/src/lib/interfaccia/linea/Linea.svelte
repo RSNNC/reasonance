@@ -20,6 +20,7 @@
 	import { escPrima, pista as tastieraPista } from '../../aspetto/tastiera';
 	import { durata, ridotto, token } from '../../aspetto/movimento';
 	import { stretta as formaStretta } from '../../aspetto/radice';
+	import { colonne } from '../../aspetto/colonne.svelte';
 	import {
 		disposizione,
 		linea,
@@ -152,6 +153,9 @@
 	/** Se le figurine, tutte, non ci stanno senza toccarsi la linea è compatta (punti e ore), come col testo grande. */
 	const compatta = $derived.by(() => {
 		if (!conFigurine) return true;
+		// col risultato nascosto la linea sta sotto il campo e non più accanto al risultato (#418): dove l'altezza è poca prende
+		// la forma compatta, e la chat tiene 72 px in più (design system, `percorso-v1.8.25`)
+		if (colonne.nascostoVisto && colonne.corta && !ui.stretta) return true;
 		const n = punti.length + (conAdesso ? 1 : 0);
 		return larghezza > 0 && n * misure.piena + (n - 1) * misure.gap > larghezza;
 	});

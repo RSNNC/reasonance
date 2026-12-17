@@ -13,6 +13,8 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { EVENTO_FORMA, guardaLaRadice, stretta as formaStretta } from '../aspetto/radice';
 	import { durata } from '../aspetto/movimento';
+	import { TASTI, colonne } from '../aspetto/colonne.svelte';
+	import { annuncia } from '../annunci.svelte';
 	import type { ArchivioChat, CaricoArchivio } from '../chat/archivio';
 	import { inTauri } from '../transport/cli';
 	import { preferences, fontSizeAccanto, type PanelTab } from '../preferences.svelte';
@@ -22,6 +24,7 @@
 	import ProgettiEChat from './elenco/ProgettiEChat.svelte';
 	import Avvisi from './avvisi/Avvisi.svelte';
 	import Palco from './Palco.svelte';
+	import Confine from './risultato/Confine.svelte';
 	import Pagina from './risultato/Pagina.svelte';
 	import { nomeDellaParte } from '../preview/parti';
 	import Storia from './risultato/Storia.svelte';
@@ -133,6 +136,25 @@
 			smetti();
 		};
 	});
+	// ---------- Le colonne (#418): la chat larga quanto vuole la persona, il risultato che si nasconde ----------
+	// app.html ha già messo prima del primo disegno la misura e il risultato nascosto; qui si allinea lo stato
+	onMount(() => colonne.avvia());
+	// la persona ha chiesto di vedere qualcosa (un file, la pagina) col risultato nascosto: lo riapre col suo movimento. Si
+	// differisce di un giro: lo scambio dei pezzi (`flushSync`) non si fa dentro un effetto.
+	let richiestePrima = untrack(() => ui.richiestaRisultato);
+	$effect(() => {
+		const r = ui.richiestaRisultato;
+		if (r === richiestePrima) return;
+		richiestePrima = r;
+		void tick().then(() => colonne.mostra());
+	});
+	// qualcosa di nuovo nel risultato nascosto: il segno sta su «La pagina» (Testata); al lettore di schermo lo dice una volta
+	let novitaPrima = false;
+	$effect(() => {
+		const n = ui.novitaRisultato;
+		if (n && !novitaPrima) annuncia(m.risultato_annuncio_novita({ tasti: TASTI }));
+		novitaPrima = n;
+	});
 	/** Dopo il cambio di forma il comando che ha il fuoco (la misura nelle Impostazioni) resta in vista. */
 	function tieniInVistaIlFuoco(): void {
 		const f = document.activeElement;
@@ -214,7 +236,7 @@
 		untrack(() => {
 			if (!g) {
 				if (vistaDiPrima && vistaMessa && preferences.panelTab === vistaMessa)
-					finestra.modo(vistaDiPrima);
+					finestra.modo(vistaDiPrima, { riapri: false });
 				vistaDiPrima = vistaMessa = null;
 				return;
 			}
@@ -265,7 +287,15 @@
 	}
 	/** «La pagina» dalla testa o dalla risposta. Nella forma stretta il risultato copre la chat: il fuoco va su «Torna
 	 *  alla chat», che lo richiude (il percorso, P12), invece di restare su un comando nascosto sotto. */
-	async function apriAnteprima(): Promise<void> {
+	async function apriAnteprima(e?: Event): Promise<void> {
+		// col risultato nascosto, al computer, «La pagina» (e «Guarda la pagina») lo riapre al suo posto (#418); da «La pagina»
+		// nella testata il fuoco va a «Mostra solo la chat», da dove si è partiti per nascondere
+		if (!stretta && colonne.nascostoVisto) {
+			preferences.setPanelTab('preview');
+			const dallaTestata = !!(e?.target as Element | null)?.closest?.('.conversazione__testa');
+			colonne.mostra({ fuoco: dallaTestata ? 'comando' : null });
+			return;
+		}
 		finestra.mostraAnteprima();
 		if (!stretta) return;
 		await tick();
@@ -283,6 +313,20 @@
 		else document.querySelector<HTMLElement>('#domanda')?.focus();
 	}
 	function tasti(e: KeyboardEvent) {
+		// Ctrl B (⌘B sul Mac) nasconde e riapre il risultato da qualunque punto, anche dal campo della domanda (il fuoco resta
+		// dov'è); non sopra una finestra con il velo, non al telefono, non nella casa (#418)
+		if (
+			(e.ctrlKey || e.metaKey) &&
+			!e.shiftKey &&
+			!e.altKey &&
+			e.key.toLowerCase() === 'b' &&
+			!stretta &&
+			!finestra.vuota &&
+			!document.querySelector('dialog[open]')
+		) {
+			e.preventDefault();
+			colonne.alterna({ da: 'tasti' });
+		}
 		if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
 			e.preventDefault();
 			nuova();
@@ -371,6 +415,7 @@
 		{/key}
 
 		{#if !finestra.vuota}
+			<Confine />
 			<Palco
 				{stretta}
 				aperto={risultatoAperto}

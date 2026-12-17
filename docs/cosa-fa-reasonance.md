@@ -64,6 +64,12 @@ tablet, pieghevoli: il telefono non è un computer piccolo).
 
 - **L'anteprima** di ciò che l'AI costruisce: i siti serviti in locale si vedono dentro Reasonance mentre crescono; si
   possono scegliere elementi della pagina per commentarli all'AI; l'anteprima si può staccare in una finestra sua.
+- **La chat più grande** (#418): al computer il confine fra la chat e il risultato si trascina (col mouse, col dito su un
+  tablet, con le frecce: il 5% della finestra, Maiusc il 20%; il doppio clic torna alla misura di serie) e la larghezza si
+  ricorda; «Mostra solo la chat» (Ctrl B, ⌘B sul Mac) nasconde il risultato e la chat diventa una colonna da leggere, con
+  la linea del lavoro sotto il campo (compatta se la finestra è più bassa di 768 px); si riapre da «La pagina». Se
+  l'AI cambia qualcosa mentre il risultato è nascosto non lo riapre in faccia: un segno su «La pagina» lo dice. Al
+  telefono e nella finestra stretta niente cambia.
 - **Il codice**: l'albero dei file del progetto, un file aperto con i colori del codice, un markdown anche «letto»;
   un'immagine si guarda (adattata o a grandezza vera, con le misure).
 - I **file nominati in una risposta** si aprono: il testo nel codice alla riga giusta, le immagini in anteprima

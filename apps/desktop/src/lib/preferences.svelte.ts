@@ -17,6 +17,7 @@
 import type { Verbosity } from './chat/types';
 import { ALTRE_CLI, type AltraCli } from './transport/cli';
 import { m } from './paraglide/messages.js';
+import { larghezzaRicordata } from './lavoro/colonne';
 
 /** Le misure del testo: fino al 200% (decisione del proprietario, `docs/cosa-fa-reasonance.md`; #383). */
 export type FontSize = 'small' | 'normal' | 'medium' | 'large' | 'xlarge' | 'xxlarge' | 'double';
@@ -57,6 +58,9 @@ const LS_ENABLED_MODELS = 'reasonance-enabled-models';
 const LS_PROVIDER_MODELS = 'reasonance-provider-models-v2';
 const LS_PANEL_TAB = 'reasonance-panel-tab';
 const LS_PANEL_OPEN = 'reasonance-panel-open';
+/** #418: quanto è larga la chat (in rem, come nel design system) e se il risultato è nascosto; le stesse chiavi dello script di `app.html`, che le legge prima del primo disegno. */
+const LS_COLONNA = 'reasonance-colonna';
+const LS_RISULTATO = 'reasonance-risultato';
 const LS_AGGIORNAMENTI_AUTOMATICI = 'reasonance-aggiornamenti-automatici';
 /** Reasonance coautore dei commit che le AI fanno (10/12/2026): acceso di serie, si spegne dalle Impostazioni. */
 const LS_COAUTORE = 'reasonance-coautore';
@@ -260,6 +264,14 @@ function readChannels(): Channels {
 	}
 }
 
+function togli(key: string): void {
+	if (typeof localStorage === 'undefined') return;
+	try {
+		localStorage.removeItem(key);
+	} catch {
+		/* storage non disponibile */
+	}
+}
 function write(key: string, value: string): void {
 	if (typeof localStorage === 'undefined') return;
 	try {
@@ -315,6 +327,17 @@ class Preferences {
 	panelOpen = $state<boolean>(false);
 	panelTab = $state<PanelTab>('preview');
 	/**
+	 * Quanto è larga la chat accanto al risultato, in rem (la misura segue il testo); `null` = la misura di serie (#418).
+	 * I limiti non sono qui: li tiene il CSS (`clamp` fra `--conversazione-minima` e `--risultato-minimo`), anche se la
+	 * finestra si stringe dopo.
+	 */
+	colonnaChat = $state<number | null>(null);
+	/**
+	 * Il risultato è nascosto (#418, «Mostra solo la chat», Ctrl B): vale al computer; al telefono il risultato è già un
+	 * foglio a richiesta e la scelta resta ricordata per quando la finestra torna larga.
+	 */
+	risultatoNascosto = $state<boolean>(false);
+	/**
 	 * L'AI dell'ultima chat cominciata, come scelta serializzata (`sub:default`, `cli:codex:default`,
 	 * `api:groq:…`): la chat nuova riparte da lì (#351). Vuota finché non se ne è usata nessuna.
 	 */
@@ -340,6 +363,8 @@ class Preferences {
 		this.enabledModels = readEnabledModels();
 		this.panelOpen = readBool(LS_PANEL_OPEN, false);
 		this.panelTab = read(LS_PANEL_TAB, PANEL_TAB_VALUES, 'preview');
+		this.colonnaChat = larghezzaRicordata(readText(LS_COLONNA));
+		this.risultatoNascosto = readText(LS_RISULTATO) === 'nascosto';
 		this.ultimaAi = readText(LS_ULTIMA_AI);
 		this.ultimoLivello = readText(LS_ULTIMO_LIVELLO);
 		applyFontSize(this.fontSize);
@@ -353,6 +378,19 @@ class Preferences {
 	setPanelTab(t: PanelTab): void {
 		this.panelTab = t;
 		write(LS_PANEL_TAB, t);
+	}
+
+	/** La chat larga `rem` rem; `null` torna alla misura di serie e cancella il ricordo (doppio clic sul confine). */
+	setColonnaChat(rem: number | null): void {
+		this.colonnaChat = rem;
+		if (rem === null) togli(LS_COLONNA);
+		else write(LS_COLONNA, rem.toFixed(3));
+	}
+
+	setRisultatoNascosto(v: boolean): void {
+		this.risultatoNascosto = v;
+		if (v) write(LS_RISULTATO, 'nascosto');
+		else togli(LS_RISULTATO);
 	}
 
 	setUltimaAi(id: string): void {

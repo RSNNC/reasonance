@@ -4,7 +4,8 @@
  * `preferences`; qui solo ciò che vive finché l'app è aperta.
  */
 import type { Snippet } from 'svelte';
-import type { PanelTab } from '../preferences.svelte';
+import { preferences, type PanelTab } from '../preferences.svelte';
+import { cheFaUnContenutoNuovo } from './colonne';
 import type { UiMessage } from '../chat/types';
 import type { IdentitaAi } from '../transport/ai';
 import type { CliId } from '../transport/cli';
@@ -118,6 +119,33 @@ class StatoInterfaccia {
 	attivitaVerso = $state<string | null>(null);
 	/** Cresce a ogni cambio di colonne (palco, colonna delle chat): la domanda fa il passo breve con la conversazione. */
 	colonne = $state(0);
+	/**
+	 * Il risultato è nascosto e c'è qualcosa di nuovo da guardare (#418): il segno sul comando «La pagina». Il risultato
+	 * non si riapre da sé; la persona lo apre quando vuole, e il segno si toglie.
+	 */
+	novitaRisultato = $state(false);
+	/**
+	 * La logica chiede di riaprire il risultato nascosto (la persona ha chiesto di vedere un file o la pagina): cresce a ogni
+	 * richiesta, la finestra lo vede e lo riapre col suo movimento (`aspetto/colonne.svelte.ts`).
+	 */
+	richiestaRisultato = $state(0);
+
+	/**
+	 * Un contenuto nuovo per il risultato, che la persona non ha chiesto (la pagina pronta, un file cambiato dall'AI): dice
+	 * che cosa fare (`cheFaUnContenutoNuovo`) e, col risultato nascosto, accende il segno senza riaprire niente.
+	 */
+	contenutoNuovoPerIlRisultato(): 'apri' | 'novita' | 'niente' {
+		const che = cheFaUnContenutoNuovo({
+			nascosto: preferences.risultatoNascosto,
+			stretta: this.stretta
+		});
+		if (che === 'novita') this.novitaRisultato = true;
+		return che;
+	}
+	/** La persona ha chiesto di vedere qualcosa nel risultato: se è nascosto (al computer) si riapre. */
+	chiediRisultato(): void {
+		if (!this.stretta && preferences.risultatoNascosto) this.richiestaRisultato++;
+	}
 	/**
 	 * Il cancello d'avvio è sopra (il primo avvio, o le sonde in corso): dietro non si tocca niente, tranne la barra del
 	 * titolo con i comandi della finestra (prima era spenta anche lei: al primo avvio Chiudi non rispondeva).
