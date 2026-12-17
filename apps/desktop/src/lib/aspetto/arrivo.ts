@@ -112,7 +112,7 @@ function anima(
 
 /**
  * L'arrivo della Casa (percorso `arrivo()` con `scena === 'casa'`): la barra appare, poi salgono in fila la testata, il
- * saluto con gli esempi, i progetti e il campo, e la linea appare. Sfalsati di `--t-scatto`; con meno movimento solo
+ * saluto con gli esempi, i progetti (e con loro sfuma il confine, #423) e il campo, e la linea appare. Sfalsati di `--t-scatto`; con meno movimento solo
  * dissolvenze. `dove` è la finestra (`.app`): i pezzi si cercano lì.
  */
 export function arrivoDellaCasa(dove: ParentNode): void {
@@ -124,6 +124,7 @@ export function arrivoDellaCasa(dove: ParentNode): void {
 	anima(q('.conversazione__testa'), true, E, S);
 	anima(q('.casa__inizio'), true, E, S * 2);
 	anima(q('.casa__progetti'), true, E, S * 3);
+	anima(q('[data-confine]'), false, E, S * 3); // #423: il confine arriva con i progetti, sfuma e non si sposta
 	anima(q('.conversazione__campo'), true, E, S * 6);
 	anima(q('section.linea'), false, M, S * 4);
 }

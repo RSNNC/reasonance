@@ -105,7 +105,12 @@
   --conversazione-minima: 17rem;  /* scelta (#418): il minimo che --colonna-conversazione ha già (272 px a 800 px, approvato con il percorso, D15); più stretta una risposta va a capo ogni quattro parole */
   --risultato-minimo: 26rem;      /* scelta (#418): 416 px, il risultato più stretto che resta una pagina da guardare (il sito d'esempio a 416 px è quello del telefono largo, e la testata del risultato va su due righe senza tagliare); provato reso a 24, 26 e 30 rem (porting/colonne-418/foto/) */
   --confine-larghezza: var(--s-6); /* il confine è la fessura che c'è già fra la colonna e il risultato (24 px): la presa è tutta lì e non copre né la chat né la pagina */
-  --confine-segno: 1.5rem;        /* scelta (#418): il segno a riposo, un trattino verticale di 24 px a metà della fessura: dice che lì si afferra senza disegnare un bordo che il percorso non ha */
+  --confine-segno: 3.5rem;        /* scelta (#423, era 1,5 rem in #418): l'impugnatura a riposo, una pastiglia verticale di 56 px a metà della fessura. Con 24 px il proprietario non l'ha trovata («sta cosa non c'è», 17/12); provata resa a 40, 48 e 56 px (porting/confine-423/abbozzi): a 56 si trova a colpo d'occhio e resta più corta di una riga di comandi */
+  --confine-presa: calc(3 * var(--filetto-forte)); /* scelta (#423): la pastiglia è larga 6 px (era un trattino di 4): piena e tonda, si legge come un'impugnatura e non come un filetto in più */
+  --confine-riga: var(--c-linea-forte); /* scelta (#423): a riposo la riga intera c'è, sottile (--filetto) nel grigio dei filetti forti: dice che le due parti sono due colonne, come il filetto sopra la linea; sopra passa al grigio delle note e al --filetto-forte. Con «Più contrasto» (data-contrasto="alto" e prefers-contrast: more) è il testo terzo, cioè il colore del testo: più giù, nei due blocchi del contrasto */
+  --confine-colletto: var(--s-1); /* scelta (#423): intorno alla pastiglia la riga si interrompe di 4 px (un colletto del colore del piano): pastiglia e riga si leggono come due pezzi, la presa e il confine */
+  --confine-segno-limite: var(--s-8); /* scelta (#423): al limite la pastiglia si accorcia a 32 px (era a 12 di 24): si preme contro qualcosa */
+  --progetti-minimo: 26rem;       /* scelta (#423): il minimo di «I tuoi progetti» nella casa, il limite destro del confine lì: due colonne di tessere (la prima è doppia, casa.css), cioè 2 × --tessera-min + --s-4 + 2 × --s-6 = 22 + 1 + 3 rem. È la stessa misura di --risultato-minimo: la chat allargata nella casa resta com'è quando arriva il risultato, e viceversa (porting/confine-423/foto) */
   --confine-passo: 5%;            /* scelta (#418, dopo il giudizio): una freccia sposta il confine del 5% della finestra, e il valore letto cambia di 5 (con 16 px cambiava di 1: dal 30 al 70% servivano 40 pressioni); con Maiusc di --confine-passo-lungo */
   --confine-passo-lungo: 20%;
   --t-colonne: var(--t-dissolvenza); /* scelta (#418, dopo il giudizio): la chat che prende o lascia il posto del risultato scivola in 400 ms, non 500 (--t-entrata): è un gesto che si ripete molte volte al giorno (Ctrl B) e deve stare vicino alle Impostazioni (433/417 ms visibili); la curva resta --curva-entrata */
@@ -280,12 +285,14 @@
   --c-testo-2: var(--c-testo);
   --c-testo-3: var(--c-testo-2);
   --c-linea: var(--c-linea-forte);
+  --confine-riga: var(--c-testo-3); /* #423: la riga a riposo del confine, che nel grigio dei filetti forti (1,35:1) con «Più contrasto» restava uguale, diventa il testo terzo, cioè il colore del testo */
 }
 @media (prefers-contrast: more) {
   :root:not([data-contrasto="normale"]) {
     --c-testo-2: var(--c-testo);
     --c-testo-3: var(--c-testo-2);
     --c-linea: var(--c-linea-forte);
+    --confine-riga: var(--c-testo-3);
   }
 }
 

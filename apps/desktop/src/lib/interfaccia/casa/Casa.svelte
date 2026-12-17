@@ -36,7 +36,7 @@
 	}
 </script>
 
-<section class="casa__inizio" aria-labelledby="casa-saluto">
+<section class="casa__inizio" id="casa-inizio" aria-labelledby="casa-saluto">
 	<p class="casa__saluto" id="casa-saluto">{saluto}</p>
 	<p class="casa__domanda">
 		{m.casa_domanda({ ai })}

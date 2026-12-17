@@ -37,6 +37,12 @@ async function foto(nome) {
 	await browser.saveScreenshot(resolve(FOTO, `${String(n).padStart(2, '0')}-${nome}.png`));
 }
 
+/** La larghezza della chat: la prima colonna del corpo. */
+const larghezzaChat = () =>
+	browser.execute(() =>
+		parseFloat(getComputedStyle(document.querySelector('.app__corpo')).gridTemplateColumns)
+	);
+
 /** Il processo dell'app sotto prova: l'ultimo `reasonance` partito dal binario di debug. */
 function pidApp() {
 	const righe = execFileSync('pgrep', ['-n', '-f', 'target/debug/reasonance'], {
@@ -126,11 +132,20 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 		await foto('apertura');
 	});
 
+	let larghezzaCasa;
 	it('nella schermata iniziale il confine fra la chat e la destra c’è e si vede (#423)', async () => {
 		const confine = await $('[data-confine]');
 		await expect(confine).toBeDisplayed({
 			message: 'nella schermata iniziale non c’è il confine da trascinare (#423)'
 		});
+		// da fermo si vede: la pastiglia (e la riga) del disegno, non un trattino che a occhio nudo non c'è (la 2.2.0)
+		const pastiglia = await browser.execute(() => {
+			const p = getComputedStyle(document.querySelector('[data-confine]'), '::after');
+			return [p.width, p.height];
+		});
+		expect(pastiglia).toEqual(['6px', '56px']);
+		larghezzaCasa = await larghezzaChat();
+		await foto('casa-con-il-confine');
 	});
 
 	it('il doppio clic su Invia manda la domanda una volta sola', async () => {
@@ -149,6 +164,11 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 		await aspettaRisposta(1);
 		expect((await domande()).length).toBe(1);
 		await foto('prima-risposta');
+		// la chat non salta passando dalla casa al lavoro (la stessa misura ricordata, #423)
+		const dopo = await larghezzaChat();
+		expect(
+			Math.abs(dopo - larghezzaCasa) < 2 ? 'uguale' : `casa ${larghezzaCasa}px, lavoro ${dopo}px`
+		).toBe('uguale');
 	});
 
 	it('l’anteprima non mostra mai Reasonance stessa («usa POST /mcp», #425)', async () => {

@@ -1132,6 +1132,66 @@ test('la chat più grande solo con la tastiera: il confine ha un nome e un valor
 	expect(errori, 'errori della pagina').toEqual([]);
 });
 
+test('la chat più grande nella casa solo con la tastiera: il confine sta fra la chat e i progetti, ha un nome e un valore, e Invio e Ctrl B non nascondono niente (#423)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, { cli: { claude: { installata: true, collegata: true } } });
+	await page.goto('/');
+	// la casa: la prima cosa che si vede aprendo l'app (e la prima in cui chi usa la tastiera cerca di allargare la chat)
+	await expect(page.locator('html')).toHaveAttribute('data-scena', 'casa');
+	await expect(campo(page)).toBeFocused();
+	await expectNoPageA11yViolations(page);
+	// dal campo, con Tab: il confine viene subito dopo il campo e prima di «I tuoi progetti» (non in fondo a tutto, dopo le tessere)
+	const giro: string[] = [];
+	for (let i = 0; i < 12; i++) {
+		await page.keyboard.press('Tab');
+		const f = await fuoco(page);
+		giro.push(f.ruolo === 'separator' ? 'confine' : f.nome);
+		if (f.ruolo === 'separator') break;
+	}
+	expect(giro.at(-1), `il Tab arriva al confine: ${giro.join(' | ')}`).toBe('confine');
+	expect(await fuoco(page)).toMatchObject({
+		nome: 'Larghezza della chat',
+		ruolo: 'separator',
+		anello: true
+	});
+	// non c'è «Mostra solo la chat»: nella casa non c'è un risultato da nascondere
+	expect(giro).not.toContain('Mostra solo la chat');
+	// il lettore sente il valore come una frase, e cambia a ogni freccia
+	const valore = () =>
+		page.evaluate(() => document.activeElement?.getAttribute('aria-valuetext') ?? '');
+	const controlla = () =>
+		page.evaluate(() => document.activeElement?.getAttribute('aria-controls') ?? '');
+	expect(await controlla()).toBe('casa-inizio');
+	expect(await valore()).toBe('30 per cento della larghezza della finestra');
+	await page.keyboard.press('ArrowRight');
+	expect(await valore()).toBe('35 per cento della larghezza della finestra');
+	await page.keyboard.press('End');
+	// a destra «I tuoi progetti» non scendono sotto 26 rem: 416 px di 1280
+	await expect.poll(valore).toBe('68 per cento della larghezza della finestra');
+	await page.keyboard.press('Home');
+	await expect.poll(valore).toBe('21 per cento della larghezza della finestra');
+	await foto(page, PERSONA, 'casa-1-confine-col-fuoco');
+	// Invio e Ctrl B: niente da nascondere, niente annuncio, il fuoco resta dov'è
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('Control+b');
+	await page.waitForTimeout(300);
+	await expect(page.locator('html')).not.toHaveAttribute('data-senza-risultato', '');
+	expect(await annunci(page)).not.toContain('Risultato nascosto.');
+	expect(await fuoco(page)).toMatchObject({ nome: 'Larghezza della chat', ruolo: 'separator' });
+	// col Tab subito dopo, la prima tessera: «I tuoi progetti» si raggiungono dopo il confine
+	await page.keyboard.press('Tab');
+	const dopo = await page.evaluate(() => ({
+		inProgetti: !!document.activeElement?.closest('.casa__progetti')
+	}));
+	expect(dopo.inProgetti, 'dopo il confine, la prima tessera').toBe(true);
+	await page.keyboard.press('Shift+Tab');
+	expect(await fuoco(page)).toMatchObject({ nome: 'Larghezza della chat', ruolo: 'separator' });
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
 test('col testo al 200% è la forma del telefono: il confine e «Mostra solo la chat» non ci sono, e Ctrl B non fa niente (#418)', async ({
 	page
 }) => {
