@@ -171,3 +171,46 @@ test('#286 una pagina chiusa mentre il server del progetto è già noto non si r
 		cadenzaServer.trovato = 10_000;
 	}
 });
+
+test('#425 il sito acceso dall’agente prende il posto della pagina che la ricerca del progetto aveva aperto da sola', async () => {
+	// aperta dal terminale nel progetto, la ricerca trova un server con la cwd del progetto e apre la sua pagina da sola; poi la
+	// persona chiede il sito, l'agente lo accende e lo dice: è quello che lei vuole vedere, non la pagina trovata prima
+	cadenzaServer.cerca = 30;
+	cadenzaServer.trovato = 30;
+	rust.devServer = { pid: 111, port: 38169, url: 'http://127.0.0.1:38169' };
+	rust.upstream = (u) =>
+		u.includes('38169') ? 'http://127.0.0.1:7004/' : 'http://127.0.0.1:7001/';
+	const { valore: f, ferma } = inUnaRadice(() => {
+		const f = new Finestra();
+		f.store.setProjectDir(f.store.currentId ?? '', '/progetti/negozio');
+		f.collega();
+		return f;
+	});
+	try {
+		await vi.waitFor(() => expect(f.previewStore.source?.value).toBe('http://127.0.0.1:7004/'), {
+			timeout: 3000
+		});
+		await f.serverLocale('http://127.0.0.1:8765');
+		expect(f.previewStore.source).toMatchObject({
+			kind: 'url',
+			value: 'http://127.0.0.1:7001/',
+			label: 'http://127.0.0.1:8765'
+		});
+		// e la ricerca, che continua a girare, non la rimette com'era
+		await new Promise((r) => setTimeout(r, 200));
+		expect(f.previewStore.source?.label).toBe('http://127.0.0.1:8765');
+	} finally {
+		ferma();
+		cadenzaServer.cerca = 4000;
+		cadenzaServer.trovato = 10_000;
+	}
+});
+
+test('#425 il link a un sito del computer in una risposta lo apre nell’anteprima e la ricerca non lo scalza', async () => {
+	const f = await conLaChat();
+	await f.apriSito('http://localhost:8765/');
+	expect(f.previewStore.source).toMatchObject({ kind: 'url', label: 'http://localhost:8765/' });
+	// un annuncio dopo non prende il posto della scelta della persona
+	await f.serverLocale('http://127.0.0.1:3000');
+	expect(f.previewStore.source?.label).toBe('http://localhost:8765/');
+});

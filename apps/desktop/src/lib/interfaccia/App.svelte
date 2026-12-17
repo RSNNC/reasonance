@@ -301,6 +301,11 @@
 		await tick();
 		document.querySelector<HTMLElement>('#palco .anteprima__chiudi')?.focus();
 	}
+	/** Un link a un sito di questo computer, in una risposta (#425): il sito nell'anteprima, e l'anteprima davanti. */
+	async function apriSito(indirizzo: string): Promise<void> {
+		await finestra.apriSito(indirizzo);
+		await apriAnteprima();
+	}
 	async function chiudiRisultato(): Promise<void> {
 		// al telefono «Torna alla chat» riporta anche ad adesso (il percorso, `chiudiAnteprima`): a foglio sceso, non prima
 		// (mentre scende si vede ancora com'era), e il fuoco va al punto che si guardava, non nel campo
@@ -405,6 +410,7 @@
 					onCasa={nuova}
 					onElenco={() => (elenco = true)}
 					onAnteprima={apriAnteprima}
+					onSito={apriSito}
 					onFile={finestra.apriFile}
 					onAttivita={finestra.apriAttivita}
 					{parti}

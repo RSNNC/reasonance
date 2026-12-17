@@ -557,3 +557,36 @@ test('la chat più grande: allarga la chat col mouse, nasconde la pagina quando 
 	expect(await chat()).toBeCloseTo(prima + 180, 0);
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+// #425 (17/12/2026): Claude scrive «La vedi su http://localhost:5173». Lei, che sta guardando la cartella, clicca il link: si aspetta di
+// vedere la sua pagina, lì accanto. Prima il clic andava al browser del sistema (che nel contenitore di vibedrive non apre niente) e lei
+// restava senza pagina. Il sito del progetto si guarda nell'anteprima; i siti di fuori restano al browser.
+test('clicca il link al sito nella risposta: la pagina si apre accanto, non nel browser', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await computer(page, { cli: { claude: { installata: true, collegata: false } } });
+	await primoAvvioCollegaClaude(page, 'clic', PERSONA);
+	await primaPagina(page, 'clic', PERSONA);
+	// guarda la cartella, poi il link
+	const cartella = page.locator('#palco').getByRole('tab', { name: 'La cartella' });
+	if (await cartella.isVisible().catch(() => false)) await cartella.click();
+	const link = page.locator('#turni').getByRole('link', { name: /localhost:5173/ });
+	await link.click();
+	await expect(page.locator('#palco').getByRole('tab', { name: 'La pagina' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect
+		.poll(async () =>
+			(await chiamate(page, 'preview_serve')).some((c) =>
+				String(c.args?.upstream ?? '').includes('5173')
+			)
+		)
+		.toBe(true);
+	// il browser del sistema si è aperto solo per l'accesso a Claude, all'inizio: mai per il sito
+	const fuori = (await chiamate(page, 'plugin:opener|open_url')).map((c) => String(c.args?.url));
+	expect(fuori.filter((u) => u.includes('localhost'))).toEqual([]);
+	await foto(page, PERSONA, '10-link-al-sito-nell-anteprima');
+	expect(errori, 'errori della pagina').toEqual([]);
+});

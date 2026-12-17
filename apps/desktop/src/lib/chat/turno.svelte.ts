@@ -11,6 +11,7 @@
  * Si crea mentre la schermata nasce (una conversazione per chat, come prima: la schermata si rimonta a ogni chat), poi
  * `collega()` durante l'inizializzazione e `ascolta()` al montaggio.
  */
+import { untrack } from 'svelte';
 import type { Adapter, AgentEvent, ImageAttachment } from '@reasonance/transport-contract';
 import type { ToolAction } from '@reasonance/addon-contract';
 import { avvisa } from '../avvisi.svelte';
@@ -665,6 +666,16 @@ export class Turno {
 	collega(): void {
 		$effect(() => {
 			ui.agenteLavora = this.streaming;
+		});
+		// La cartella data alla chat da fuori, dopo che la conversazione è nata (#426, la giornata tipo, 17/12/2026): con
+		// `reasonance .` la cartella arriva quando la chat vuota è già sullo schermo (`Finestra.apriDaFuori` la scrive nella
+		// chat, la conversazione non rinasce). La testata la diceva, ma il primo invio chiedeva «Come chiamo la cartella?» e il
+		// lavoro finiva in una cartella nuova. Finché la chat non ha messaggi, la sua cartella è quella della chat.
+		$effect(() => {
+			const dir = this.#p.projectDir;
+			if (!dir || this.messages.length > 0 || untrack(() => this.boundFolder) === dir) return;
+			this.boundFolder = dir;
+			this.#currentProjectDir = dir;
 		});
 		// I messaggi di questa chat all'Attività, a montaggio finito. Prima si scrivevano durante la nascita del componente:
 		// cambiando chat la scrittura della nuova andava persa, la vecchia morendo ritrovava i suoi messaggi e li azzerava,

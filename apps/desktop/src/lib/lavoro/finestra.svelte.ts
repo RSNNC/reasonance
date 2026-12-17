@@ -292,13 +292,17 @@ export class Finestra {
 		const nostra = this.#agganciata;
 		const riannuncio =
 			!!sorgente && !!nostra && nostra.annusato === annusato && sorgente.value === nostra.valore;
-		if (sorgente && !riannuncio) return; // la pagina della persona
+		// la pagina che ha aperto da sola la ricerca del server del progetto non è una scelta della persona: il sito che l'agente
+		// ha appena acceso, perché lei l'ha chiesto, ne prende il posto (#425: prima restava la pagina trovata dalla ricerca)
+		const dallaRicerca = !!sorgente && this.#dalProgetto?.valore === sorgente.value;
+		if (sorgente && !riannuncio && !dallaRicerca) return; // la pagina della persona
 		if (!sorgente && this.#urlAgganciati.has(annusato)) return; // il sito spento dalla persona
 		this.#urlAgganciati.add(annusato);
 		try {
 			const url = await server.serveUpstream(annusato);
 			this.#mostra({ kind: 'url', value: url, label: annusato }, riannuncio);
 			this.#agganciata = { annusato, valore: url };
+			if (dallaRicerca) this.#dalProgetto = null;
 			if (!riannuncio) this.#anteprimaPronta();
 			return;
 		} catch {
@@ -310,6 +314,7 @@ export class Finestra {
 			const url = await server.serveFolder(dir);
 			this.#mostra({ kind: 'folder', value: url, label: nomeCartella(dir), path: dir }, riannuncio);
 			this.#agganciata = { annusato, valore: url };
+			if (dallaRicerca) this.#dalProgetto = null;
 			if (!riannuncio) this.#anteprimaPronta();
 		} catch {
 			/* né un server vivo né un sito statico */
@@ -415,6 +420,15 @@ export class Finestra {
 		this.previewStore.setSource(null);
 		const dir = this.store.current?.projectDir;
 		if (dir) this.devSuggestion = await server.suggestDevCommand(dir).catch(() => null);
+	};
+	/**
+	 * Un link a un sito di questo computer (`http://localhost:8765/`) toccato in una risposta (#425): il sito del progetto si
+	 * guarda nell'anteprima, non nel browser del sistema (deciso il 14-15/12/2026: il progetto nell'anteprima, i siti esterni
+	 * fuori). È una scelta della persona: prende il posto della pagina in vista, e la ricerca non la tocca più.
+	 */
+	apriSito = async (indirizzo: string): Promise<void> => {
+		this.#dalProgetto = null;
+		await this.apriIndirizzo(indirizzo);
 	};
 	apriIndirizzo = async (target: string): Promise<void> => {
 		const server = this.previewServer;

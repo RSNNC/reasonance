@@ -10,6 +10,8 @@ export interface Progetto {
 	readonly base: string | undefined;
 	/** Apre nel Codice un file della cartella (percorso relativo) alla riga. */
 	nelCodice: NelCodice;
+	/** Apre nell'anteprima un sito di questo computer (`http://localhost:8765/`), toccato in una risposta (#425). */
+	nelSito?: (indirizzo: string) => void;
 }
 
 const CHIAVE = Symbol('progetto');

@@ -88,6 +88,7 @@
 		onCasa,
 		onElenco,
 		onAnteprima,
+		onSito,
 		onFile,
 		onAttivita
 	}: {
@@ -136,6 +137,8 @@
 		/** «Tutte le chat»: Progetti e chat. */
 		onElenco?: () => void;
 		onAnteprima?: () => void;
+		/** Un sito di questo computer toccato in una risposta (`http://localhost:8765/`): si guarda nell'anteprima (#425). */
+		onSito?: (indirizzo: string) => void;
 		/** Un file da mostrare nella cartella del risultato: il percorso e la riga (#376). */
 		onFile?: (percorso: string, riga?: number) => void;
 		/** Apre la storia; con la risposta, al suo turno (#381). */
@@ -519,7 +522,8 @@
 		nelCodice: (rel, riga) => {
 			const b = turno.cartellaChat?.replace(/[\\/]+$/, '');
 			onFile?.(b ? `${b}/${rel}` : rel, riga);
-		}
+		},
+		nelSito: (indirizzo) => onSito?.(indirizzo)
 	});
 	const conCartella = $derived(progetti.filter((p) => p.cartella));
 

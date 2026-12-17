@@ -18,7 +18,7 @@
 
 	// i file nominati nella risposta si aprono (#376): la cartella la dà la conversazione
 	const pr = progetto();
-	const opzioniLink = $derived({ base: pr?.base, nelCodice: pr?.nelCodice });
+	const opzioniLink = $derived({ base: pr?.base, nelCodice: pr?.nelCodice, nelSito: pr?.nelSito });
 	const opzioniFile = $derived({ base: pr?.base, linkFocusable: !inArrivo });
 
 	const tutto = $derived([...blocco.sentences, blocco.draft].join(''));

@@ -96,6 +96,14 @@ fn listening_loopback() -> Vec<(u32, u16, &'static str)> {
     out
 }
 
+/// Le porte in ascolto tolte quelle del processo `noi` (Reasonance stessa): vedi `find_for_project`.
+fn senza_reasonance(
+    porte: Vec<(u32, u16, &'static str)>,
+    noi: u32,
+) -> Vec<(u32, u16, &'static str)> {
+    porte.into_iter().filter(|(pid, _, _)| *pid != noi).collect()
+}
+
 /// La cwd di un processo è la cartella del progetto? `root` è già nella forma di `dunce::canonicalize`.
 ///
 /// Prima il confronto diretto, che non tocca il disco; solo se non torna si prova `risolvi` (di norma
@@ -119,7 +127,12 @@ pub fn find_for_project(project_dir: &Path) -> Option<DevServer> {
     // dev-server veniva riconosciuto, per nessuno (#274). `dunce` porta i due lati alla stessa
     // forma; su Unix è `std::fs::canonicalize` e non cambia nulla.
     let root = dunce::canonicalize(project_dir).ok()?;
-    let candidates = listening_loopback();
+    // ⚠️ Mai Reasonance stessa (#425, 17/12/2026). Chi apre l'app dal terminale dentro il progetto (`reasonance .`) le dà
+    // la cwd del progetto, e Reasonance ascolta su loopback con i suoi server (lo strumento dell'anteprima per le AI,
+    // `mcp_server.rs`, il server dell'anteprima, il proxy): la ricerca la scambiava per il sito, e l'anteprima mostrava
+    // «usa POST /mcp». I server di Reasonance stanno tutti nel suo processo; i figli no (il server che l'agente accende
+    // nasce sotto la CLI, che nasce sotto Reasonance: è proprio quello da trovare).
+    let candidates = senza_reasonance(listening_loopback(), std::process::id());
     if candidates.is_empty() {
         return None;
     }
@@ -562,6 +575,38 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&a);
         let _ = std::fs::remove_dir_all(&b);
+    }
+
+    /// #425: aperta dal terminale dentro il progetto, Reasonance ha la cwd del progetto e ascolta su loopback (lo strumento
+    /// dell'anteprima, il server dell'anteprima). La ricerca non deve mai dare Reasonance stessa come sito del progetto.
+    /// Qui «Reasonance» è il processo della prova: ascolta su loopback, e la sua cwd è la cartella che si cerca.
+    #[test]
+    fn non_trova_mai_reasonance_stessa_anche_con_la_cwd_del_progetto() {
+        let nostra = std::net::TcpListener::bind("127.0.0.1:0").expect("una porta per la prova");
+        let porta = nostra.local_addr().unwrap().port();
+        let cwd = std::env::current_dir().unwrap();
+        let trovato = find_for_project(&cwd);
+        assert!(
+            trovato
+                .as_ref()
+                .is_none_or(|s| s.pid != std::process::id() && s.port != porta),
+            "la ricerca ha preso il processo stesso come sito del progetto: {trovato:?}"
+        );
+        drop(nostra);
+    }
+
+    #[test]
+    fn senza_reasonance_toglie_solo_le_porte_del_processo_dato() {
+        let porte = vec![
+            (10, 8000, "127.0.0.1"),
+            (42, 38169, "127.0.0.1"),
+            (11, 5173, "[::1]"),
+            (42, 39629, "127.0.0.1"),
+        ];
+        assert_eq!(
+            senza_reasonance(porte, 42),
+            vec![(10, 8000, "127.0.0.1"), (11, 5173, "[::1]")]
+        );
     }
 
     /// #274: il chiamante non deve pre-canonicalizzare. Chi ci passa la cartella la prende dalla
