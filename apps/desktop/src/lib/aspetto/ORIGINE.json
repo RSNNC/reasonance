@@ -2,9 +2,9 @@
 	"$commento": "Scritto da tools/porta-design.mjs: non si tocca a mano. La copia di sola lettura del design system (RSNNC/reasonance-design-system, cartella percorso/); aspetto-origine.test.ts controlla le impronte.",
 	"versione": "percorso-v1.8.24",
 	"etichetta": "percorso-v1.8.24",
-	"commit": "47cbade54a1f44c12d7829f5cccbd2583e50ebb0",
+	"commit": "aaab0dd421461e156d9b10aa49c95d2cf6f7eac2",
 	"da": "git",
-	"portato": "2026-12-17T03:52:39.164Z",
+	"portato": "2026-12-17T04:24:47.069Z",
 	"nonSalvatiNellaRepo": [],
 	"file": {
 		"token.css": "d9041bbae3d5506ee18c4f4b61a89706daad0b9ab871160384648314bd2d00b5",

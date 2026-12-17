@@ -4,11 +4,12 @@
 	vede, e al telefono la frase va a capo. Con «Decide l'AI» (`livello` vuoto) non dice niente. Compare, cambia ed esce in dissolvenza
 	(`aspetto/livelli.ts`: entra con la dissolvenza dei token, da un livello a un altro il vecchio sfuma e il nuovo entra, esce con
 	passo costante); quando fa andare a capo il comando, la riga cresce e il comando scivola dal posto di prima al nuovo (`scivola`).
-	Le parole che si vedono sono quelle che sente chi usa il lettore di schermo («Claude Ragionamento: Alto» è il nome del comando, con uno spazio
-	solo suo al posto del separatore; nessuna frase d'annuncio in più: il fuoco torna al comando che dice il livello). Il separatore comincia con un U+2060 (`&#8288;`, largo zero e che non spezza):
+	Le parole che si vedono sono quelle che sente chi usa il lettore di schermo («Claude Ragionamento: Alto» è il nome del comando: il separatore non si
+	legge, lo spazio dopo di lui sì; nessuna frase d'annuncio in più: il fuoco torna al comando che dice il livello). Il separatore comincia con un U+2060 (`&#8288;`, largo zero e che non spezza):
 	uno spazio all'inizio del suffisso è, per il browser, lo spazio all'inizio di un pezzo di testo, e la sottolineatura puntinata del comando lo
 	salta (si vedeva «Claude» sottolineato, un vuoto, «· Alto» sottolineato); col U+2060 davanti corre intera. Il nome del livello non va a capo in mezzo
-	(«Molto alto», spazio che non spezza); dopo i due punti sì: al testo 200% di un telefono «Ragionamento: Molto alto» non sta in una riga.
+	(«Molto alto», spazio che non spezza); dopo il separatore e dopo i due punti sì: al testo 200% di un telefono «Claude · Ragionamento: Molto alto» non sta
+	in una riga, e con tutto unito da spazi che non spezzano «Ragionamento» si spezzava a metà parola.
 -->
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
@@ -81,9 +82,8 @@
 </script>
 
 <span bind:this={el} class="testata__livello" hidden={nascosto}
-	>{#if mostrato}<span aria-hidden="true">&#8288;&nbsp;·&nbsp;</span><span class="solo-lettore"
-			>&nbsp;</span
-		><span
+	>{#if mostrato}<span aria-hidden="true">&#8288;&nbsp;·</span>
+		<span
 			>{m.conversazione_livello_in_frase({
 				livello: nomeLivello(mostrato).replace(/ /g, '\u00a0')
 			})}</span
