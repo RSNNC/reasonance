@@ -43,10 +43,22 @@ fn spawn_capture(vad: Option<tauri::AppHandle>) -> Result<Recording, String> {
 
 	let thread = std::thread::spawn(move || {
 		let host = cpal::default_host();
-		let Some(device) = host.default_input_device() else {
+		let device = host.default_input_device();
+		let nel_nulla = crate::audio::predefinito_nel_nulla(crate::audio::Verso::Ingresso);
+		// quale strada ha preso la dettatura (#427): nel registro dell'app, per capire perché un microfono non arriva
+		eprintln!(
+			"microfono: host {:?}, dispositivo {:?}, nel nulla: {nel_nulla}",
+			host.id(),
+			device.as_ref().and_then(|d| d.description().ok()).map(|d| d.to_string())
+		);
+		let Some(device) = device else {
 			let _ = ready_tx.send(Err(parola!("rust_mic_nessun_microfono")));
 			return;
 		};
+		if nel_nulla {
+			let _ = ready_tx.send(Err(parola!("rust_audio_ingresso_nel_nulla")));
+			return;
+		}
 		let config = match device.default_input_config() {
 			Ok(c) => c,
 			Err(e) => {

@@ -94,7 +94,11 @@ sherpa-onnx = "2.0"
 sha2 = "0.11"
 # Cattura microfono per la dettatura (voce #5): ALSA/PipeWire su Linux, CoreAudio su macOS,
 # WASAPI su Windows. Su Linux richiede libasound2-dev al build.
-cpal = "0.18"
+# #427 (17/12/2026): su Linux anche l'host PulseAudio di cpal (0.18, il protocollo scritto in Rust, crate `pulseaudio`: nessuna
+# libreria di sistema in più). Con lui `default_host()` sceglie Pulse (anche quello di PipeWire, `pipewire-pulse`) prima di ALSA:
+# dove ALSA non ha il ponte verso il server audio (il contenitore di vibedrive: ALSA su «null») la voce suonava e ascoltava il
+# silenzio senza un errore. L'host PipeWire nativo no: vuole libpipewire.
+cpal = { version = "0.18", features = ["pulseaudio"] }
 # Riproduzione audio della voce neurale Kokoro (campioni f32 → uscita); niente decoder
 # (default-features off): suoniamo solo buffer grezzi. Usa cpal sotto.
 rodio = { version = "0.23", default-features = false, features = ["playback"] }
@@ -143,6 +147,9 @@ webkit2gtk = "=2.0.2"
 cairo-rs = { version = "0.18", features = ["png"] }
 glib = "0.18"
 gio = "0.18"
+# #427: dire se il dispositivo predefinito di ALSA è il PCM «null» (`audio.rs`). È già nell'albero con cpal (stessa versione):
+# nessuna libreria di sistema in più.
+alsa = "0.11"
 
 [profile.release]
 panic = "abort"

@@ -16,9 +16,11 @@ import { avviaFinto } from '../finti.mjs';
 import {
 	avviaRumore,
 	chiAscolta,
+	chiSuona,
 	collegamenti,
 	disponibile,
 	formatoDelFlusso,
+	FLUSSO_APP,
 	suona
 } from '../microfono-virtuale/microfono.mjs';
 import {
@@ -55,6 +57,7 @@ const frasi = JSON.parse(
 	readFileSync(resolve(import.meta.dirname, '../microfono-virtuale/frasi.json'), 'utf8')
 );
 const PARAKEET = 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8';
+const SUPERTONIC = 'sherpa-onnx-supertonic-3-tts-int8-2026-05-11';
 const COSA = '(#385: serve il microfono virtuale, `microfono-virtuale.sh`)';
 const FOTO = '../../screenshot-app-test/microfono-virtuale';
 /** I livelli (valore efficace, 0-1) della stanza e del parlato: il parlato di FLEURS a 0,05 come nelle misure del taglio (#407, `voice-spec.md` §3). */
@@ -64,6 +67,11 @@ const VENTOLA = 0.016; // 10 dB sotto il parlato, sopra la soglia fissa di prima
 // una voce piano in una stanza quieta. Il livello è l'RMS dell'intera frase, sotto la soglia fissa di prima (0,015), ma le sillabe forti la superano: sul binario
 // di prima di #407 questa prova PASSA (9/12/2026), quindi non distingue quel difetto; per farlo servirebbe una voce con i picchi sotto 0,015 (forse RMS 0,006: da provare)
 const VOCE_BASSA = 0.012;
+
+/** Il principio del nome del flusso della lettura: `alsa_playback.` per ALSA, `cpal-pulseaudio-` per Pulse (#427). */
+const SUONA_APP = process.env.REASONANCE_AUDIO_COME_VIBEDRIVE
+	? 'cpal-pulseaudio-'
+	: 'alsa_playback.';
 
 const MIC = 'form.campo button[aria-label="Detta a voce"]';
 const FERMA = 'form.campo button[aria-label="Ferma la dettatura"]';
@@ -175,7 +183,7 @@ describe('Reasonance — voce: il microfono (virtuale) → l’app vera → il t
 		await browser.keys('Backspace');
 	}
 
-	/** Un clic sul microfono, e si aspetta «Ti ascolto». Dice anche a chi è collegata la sorgente: l'app, per ALSA, o la prova non vale. */
+	/** Un clic sul microfono, e si aspetta «Ti ascolto». Dice anche a chi è collegata la sorgente: l'app (per ALSA, o per Pulse come in vibedrive), o la prova non vale. */
 	async function cominciaADettare() {
 		const mic = await $(MIC);
 		await mic.waitForClickable({ timeout: 15_000 });
@@ -186,7 +194,7 @@ describe('Reasonance — voce: il microfono (virtuale) → l’app vera → il t
 		});
 		let ascoltano = [];
 		await browser.waitUntil(
-			async () => (ascoltano = chiAscolta()).some((n) => n.startsWith('alsa_capture.')),
+			async () => (ascoltano = chiAscolta()).some((n) => n.startsWith(FLUSSO_APP)),
 			{
 				timeout: 8_000,
 				timeoutMsg: `l'app non è collegata al microfono virtuale. Collegamenti:\n${collegamenti()}`
@@ -369,5 +377,45 @@ describe('Reasonance — voce: il microfono (virtuale) → l’app vera → il t
 		);
 		expect(r.percento).toBeLessThanOrEqual(25);
 		await aspettaRisposte(3);
+	});
+
+	// #427: in vibedrive la lettura «riusciva» e non si sentiva (ALSA su «null»). Qui il suono deve arrivare al server audio: il flusso
+	// dell'app è collegato alla sua uscita. Ultimo apposta: la voce si installa solo qui e non cambia i casi di prima.
+	it(`la lettura ad alta voce arriva al server audio, anche quando c'è solo per Pulse (#427) ${COSA}`, async function () {
+		if (!pronto) return this.skip();
+		this.timeout(120_000);
+		const voce = join(process.env.REASONANCE_E2E_MODELLI_VOCE, SUPERTONIC);
+		if (!existsSync(voce)) throw new Error(`manca la voce di prova in ${voce}`);
+		const dove = join(cartellaModelliDiProva(), 'supertonic-3-int8');
+		mkdirSync(dove, { recursive: true });
+		if (!existsSync(join(dove, SUPERTONIC))) symlinkSync(voce, join(dove, SUPERTONIC));
+		await impostazioni('Voce e lettura');
+		await (await perTesto('dialog.impostazioni button', 'Prova la voce')).click();
+		const corpo = async () => String(await $('dialog.impostazioni').getProperty('textContent'));
+		await browser.waitUntil(
+			async () => /voce naturale funziona|voce naturale non è disponibile/i.test(await corpo()),
+			{
+				timeout: 60_000,
+				interval: 500,
+				timeoutMsg: 'nessun esito da «Prova la voce» in 60 s'
+			}
+		);
+		const esito = (await corpo()).match(
+			/(La voce naturale funziona[^.]*\.|La voce naturale non è disponibile[^\n]*)/
+		)?.[1];
+		console.log(`la lettura: «${esito}»`);
+		let suonano = [];
+		await browser.waitUntil(
+			async () => (suonano = chiSuona()).some((n) => n.startsWith(SUONA_APP)),
+			{
+				timeout: 15_000,
+				interval: 100,
+				timeoutMsg: `la lettura non arriva all'uscita del server audio. Collegamenti:\n${collegamenti()}`
+			}
+		);
+		console.log(`l'uscita del server audio suona: ${suonano.join(', ')}`);
+		await browser.saveScreenshot(`${FOTO}/lettura-ad-alta-voce.png`);
+		await chiudiImpostazioni();
+		expect(esito).toMatch(/La voce naturale funziona/);
 	});
 });

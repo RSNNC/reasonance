@@ -291,15 +291,24 @@ if (gira('dialoghi')) {
 // Conversazione (il turno che si chiude da solo) dall'audio alla chat. Come le notifiche: display, D-Bus e casa suoi, e uscita 3 = manca un
 // pezzo (il server audio, il modello Parakeet, il parlato di FLEURS, uno spazio dei nomi senza root): non gira qui, e dice perché.
 // Il microfono fisico di una persona resta a lei (#385). Una prova saltata, qui, è rossa: lo script controlla i pezzi prima.
+// Due giri: il server audio com'è su un computer (l'app arriva per ALSA), e com'è nel contenitore di vibedrive (#427: solo per il
+// protocollo di Pulse, ALSA su «null»; `REASONANCE_AUDIO_COME_VIBEDRIVE=1`).
 let microfonoNonGira = '';
-if (gira('microfono')) {
-	console.log(
-		'\n▶ la voce dal microfono (virtuale): la dettatura e la Conversazione dall’audio alla chat, sull’app vera (#385)'
-	);
+const giriMicrofono = [
+	[
+		'',
+		'la voce dal microfono (virtuale): la dettatura e la Conversazione dall’audio alla chat, e la lettura, sull’app vera (#385)'
+	],
+	['1', 'la stessa voce col server audio come in vibedrive: solo Pulse, ALSA su «null» (#427)']
+];
+for (const [comeVibedrive, titolo] of gira('microfono') ? giriMicrofono : []) {
+	if (microfonoNonGira) break;
+	console.log(`\n▶ ${titolo}`);
 	const mic = spawnSync('bash', [join(DESKTOP, 'e2e-tauri/microfono-virtuale.sh')], {
 		cwd: DESKTOP,
 		encoding: 'utf8',
-		maxBuffer: 64 * 1024 * 1024
+		maxBuffer: 64 * 1024 * 1024,
+		env: { ...process.env, REASONANCE_AUDIO_COME_VIBEDRIVE: comeVibedrive }
 	});
 	const outMic = `${mic.stdout ?? ''}${mic.stderr ?? ''}`;
 	process.stdout.write(outMic);

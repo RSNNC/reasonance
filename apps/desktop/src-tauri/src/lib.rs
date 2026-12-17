@@ -3,6 +3,7 @@ mod agent_tools;
 mod anteprime;
 mod api_transport;
 mod archivio;
+mod audio;
 mod crash;
 mod claude;
 mod da_fuori;
@@ -97,6 +98,9 @@ pub fn run() {
 		// ne ha uno solo, quindi nessuno legge l'ambiente mentre lo cambiamo (edition 2024).
 		unsafe { std::env::set_var("__NV_DISABLE_EXPLICIT_SYNC", "1") };
 	}
+
+	// La voce su Linux: senza un cookie di Pulse l'host Pulse di cpal non si collega e ripiega su ALSA (#427, `audio.rs`).
+	audio::prepara_il_cookie_di_pulse();
 
 	// Grafica della webview: la rete di sicurezza NVIDIA (finestra bianca) e la scelta dell'utente
 	// sull'accelerazione sono DUE cose diverse, con DUE variabili diverse — e stanno tutte in

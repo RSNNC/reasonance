@@ -34,6 +34,31 @@ export function collegamenti() {
 	return `${r.stdout ?? ''}${r.stderr ?? ''}`;
 }
 
+/**
+ * Il principio del nome del nodo che PipeWire dà alla cattura dell'app: `alsa_capture.` se l'app arriva per ALSA (il server privato di
+ * sempre), `cpal-pulseaudio-` se arriva per il protocollo di Pulse, come in vibedrive (`REASONANCE_AUDIO_COME_VIBEDRIVE=1`, #427).
+ */
+export const FLUSSO_APP = process.env.REASONANCE_AUDIO_COME_VIBEDRIVE
+	? 'cpal-pulseaudio-'
+	: 'alsa_capture.';
+
+/**
+ * Chi suona nell'uscita del server privato adesso (`uscita_nulla`): i nomi dei nodi collegati al suo ingresso. La lettura ad alta voce
+ * dell'app, quando il suono arriva davvero al server, è uno di loro (#427: con ALSA su «null» non c'era nessuno).
+ */
+export function chiSuona() {
+	const righe = collegamenti().split('\n');
+	const nodi = [];
+	for (let i = 0; i < righe.length; i++) {
+		if (!righe[i].startsWith('uscita_nulla:')) continue;
+		for (let j = i + 1; j < righe.length && righe[j].startsWith('  '); j++) {
+			const m = righe[j].match(/\|<-\s+([^:]+):/);
+			if (m) nodi.push(m[1]);
+		}
+	}
+	return nodi;
+}
+
 /** I flussi che ascoltano il microfono virtuale adesso: i nomi dei loro nodi (`alsa_capture.reasonance` per l'app, ecc.). */
 export function chiAscolta() {
 	const sorgente = env().REASONANCE_MIC_SORGENTE;
@@ -54,7 +79,7 @@ export function chiAscolta() {
  * che cosa ha scelto cpal. `undefined` se `pw-dump` non c'è o il flusso non c'è.
  * @returns {{ nodo: string, rate: number, canali: number, formato: string } | undefined}
  */
-export function formatoDelFlusso(prefisso = 'alsa_capture.') {
+export function formatoDelFlusso(prefisso = FLUSSO_APP) {
 	const pwDump = env().REASONANCE_MIC_PW_DUMP;
 	if (!pwDump) return undefined;
 	const r = spawnSync(pwDump, [], { encoding: 'utf8', env: env(), maxBuffer: 16 * 1024 * 1024 });

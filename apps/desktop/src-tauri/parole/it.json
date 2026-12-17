@@ -101,6 +101,8 @@
 	"rust_tts_cartella_non_trovata": "cartella del modello voce non trovata",
 	"rust_tts_modello_non_caricabile": "modello voce non caricabile",
 	"rust_tts_uscita_audio": "uscita audio non disponibile: {e}",
+	"rust_audio_uscita_nel_nulla": "non sentiresti nulla (l’uscita audio predefinita è «null»)",
+	"rust_audio_ingresso_nel_nulla": "registrerei solo silenzio (l’ingresso audio predefinito è «null»)",
 	"rust_tts_nessuna_frase": "nessun testo da leggere ad alta voce",
 	"rust_tts_sistema_non_disponibile": "voce di sistema non disponibile: {e}",
 	"rust_tts_thread_non_risponde": "non ho ricevuto risposta dalla lettura ad alta voce",

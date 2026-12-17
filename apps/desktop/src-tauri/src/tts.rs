@@ -132,6 +132,9 @@ fn neural_thread(rx: mpsc::Receiver<NeuralCmd>) {
 						engine = Some(create_supertonic(&dir)?);
 					}
 					if output.is_none() {
+						if crate::audio::predefinito_nel_nulla(crate::audio::Verso::Uscita) {
+							return Err(parola!("rust_audio_uscita_nel_nulla"));
+						}
 						output = Some(
 							rodio::DeviceSinkBuilder::open_default_sink()
 								.map_err(|e| parola!("rust_tts_uscita_audio", e = e))?,

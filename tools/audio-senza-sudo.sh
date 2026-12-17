@@ -1,7 +1,8 @@
 #!/bin/bash
 # Rimette senza `sudo` i pezzi audio che la prova del microfono virtuale vuole (#385), in una cartella della casa che resta dopo un
-# riavvio del contenitore (i pacchetti di sistema no: HANDOFF §4). Sono tre pacchetti di Arch, senza le loro dipendenze:
+# riavvio del contenitore (i pacchetti di sistema no: HANDOFF §4). Sono quattro pacchetti di Arch, senza le loro dipendenze:
 #   wireplumber + libwireplumber   il gestore di sessione di PipeWire: collega l'app alla sorgente predefinita
+#   pipewire-pulse                 il modulo Pulse di PipeWire: il server audio come lo vede un'app in vibedrive (#427)
 #   pipewire-audio                 `pw-cat` (suona e registra) e il plugin ALSA di PipeWire (`libasound_module_pcm_pipewire.so`):
 #                                  cpal, che nell'app apre il dispositivo «default» di ALSA, arriva così a PipeWire
 # `pipewire`, `libpipewire` e `alsa-lib` ci sono già nel contenitore (il server privato parte dal `pipewire` di sistema). Non si
@@ -15,13 +16,13 @@
 set -eu
 QUI=$(cd "$(dirname "$0")" && pwd)
 RADICE=${REASONANCE_AUDIO_RADICE:-$HOME/.local/arch-utente/audio}
-PACCHETTI="wireplumber libwireplumber pipewire-audio"
+PACCHETTI="wireplumber libwireplumber pipewire-audio pipewire-pulse"
 
 if [ "${1:-}" = "--controlla" ]; then
-	exec "$QUI/../apps/desktop/e2e-tauri/microfono-virtuale/audio-privato.sh" controlla
+	REASONANCE_AUDIO_COME_VIBEDRIVE=1 exec "$QUI/../apps/desktop/e2e-tauri/microfono-virtuale/audio-privato.sh" controlla
 fi
 # già tutto, nel sistema o nella radice: niente da scaricare
-if "$QUI/../apps/desktop/e2e-tauri/microfono-virtuale/audio-privato.sh" controlla > /dev/null 2>&1; then
+if REASONANCE_AUDIO_COME_VIBEDRIVE=1 "$QUI/../apps/desktop/e2e-tauri/microfono-virtuale/audio-privato.sh" controlla > /dev/null 2>&1; then
 	echo "c'è già tutto: niente da scaricare"
 	exit 0
 fi
@@ -59,4 +60,4 @@ echo "$ELENCO" | while read -r url; do
 	bsdtar -xf "$f" -C "$RADICE" --exclude='.PKGINFO' --exclude='.MTREE' --exclude='.BUILDINFO' --exclude='.INSTALL' --exclude='.CHANGELOG'
 done
 echo "fatto, in $RADICE. Controllo:"
-exec "$QUI/../apps/desktop/e2e-tauri/microfono-virtuale/audio-privato.sh" controlla
+REASONANCE_AUDIO_COME_VIBEDRIVE=1 exec "$QUI/../apps/desktop/e2e-tauri/microfono-virtuale/audio-privato.sh" controlla

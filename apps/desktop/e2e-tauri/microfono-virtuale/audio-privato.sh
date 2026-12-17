@@ -43,6 +43,13 @@ LIBRERIE_ALSA="/usr/lib/alsa-lib /usr/lib/x86_64-linux-gnu/alsa-lib /usr/lib64/a
 PLUGIN_ALSA=""
 for d in $LIBRERIE_ALSA; do [ -e "$d/libasound_module_pcm_pipewire.so" ] && { PLUGIN_ALSA="$d/libasound_module_pcm_pipewire.so"; break; }; done
 PLUGIN_ALSA_CTL=${PLUGIN_ALSA/pcm_pipewire/ctl_pipewire}
+# `REASONANCE_AUDIO_COME_VIBEDRIVE=1` (#427, 17/12/2026): il server audio come lo vede un'app nel contenitore di vibedrive, cioè solo per il
+# protocollo di Pulse (`PULSE_SERVER`, il modulo `protocol-pulse` di PipeWire, che sul computer è `pipewire-pulse`), e ALSA su «null» (l'immagine
+# non ha il ponte ALSA → Pulse, e non c'è /dev/snd). Lì un'app che parla ALSA suona e ascolta il silenzio senza un errore.
+COME_VIBEDRIVE=${REASONANCE_AUDIO_COME_VIBEDRIVE:-}
+MODULI_PW=""
+for d in /usr/lib/pipewire-0.3 /usr/lib/x86_64-linux-gnu/pipewire-0.3 /usr/lib64/pipewire-0.3; do [ -d "$d" ] && { MODULI_PW="$d"; break; }; done
+MODULO_PULSE=$(primo "$MODULI_PW/libpipewire-module-protocol-pulse.so" "$RADICE/usr/lib/pipewire-0.3/libpipewire-module-protocol-pulse.so" || true)
 DATI_WP=$(if [ -n "$SOLO_RADICE" ]; then primo "$RADICE/usr/share/wireplumber/wireplumber.conf"; else primo /usr/share/wireplumber/wireplumber.conf "$RADICE/usr/share/wireplumber/wireplumber.conf"; fi || true)
 DATI_WP=${DATI_WP%/wireplumber.conf}
 MODULI_WP=""
@@ -63,6 +70,8 @@ controlla() {
 	[ -n "$PW_CAT" ] || mancante "pw-cat" "pacman -S pipewire-audio; apt install pipewire-bin; senza sudo tools/audio-senza-sudo.sh"
 	[ -n "$PW_LINK" ] || mancante "pw-link" "pacman -S pipewire; apt install pipewire-bin"
 	[ -n "$PLUGIN_ALSA" ] || mancante "il plugin ALSA di PipeWire (libasound_module_pcm_pipewire.so)" "pacman -S pipewire-alsa pipewire-audio; apt install pipewire-alsa; senza sudo tools/audio-senza-sudo.sh"
+	[ -z "$COME_VIBEDRIVE" ] || [ -n "$MODULO_PULSE" ] \
+		|| mancante "il modulo Pulse di PipeWire (libpipewire-module-protocol-pulse.so)" "pacman -S pipewire-pulse; apt install pipewire-pulse; senza sudo tools/audio-senza-sudo.sh"
 	return $manca
 }
 
@@ -157,6 +166,17 @@ pcm.!default { type pipewire playback_node "-1" capture_node "-1" }
 ctl.!default { type pipewire }
 EOF
 
+# come in vibedrive: il server si raggiunge come Pulse (un socket suo, qui dentro), e ALSA va su «null»
+if [ -n "$COME_VIBEDRIVE" ]; then
+	# i moduli di PipeWire si caricano da una cartella sola: quelli del sistema più il modulo Pulse, se viene dalla radice
+	mkdir -p "$C/audio/moduli" "$C/run/pulse"
+	for f in "$MODULI_PW"/*; do ln -sf "$f" "$C/audio/moduli/"; done
+	ln -sf "$MODULO_PULSE" "$C/audio/moduli/"
+	printf 'context.modules = [\n    { name = libpipewire-module-protocol-pulse\n        args = { server.address = [ "unix:%s/run/pulse/native" ] }\n    }\n]\n' "$C" \
+		> "$C/audio/config/pipewire/pipewire.conf.d/20-pulse.conf"
+	printf 'pcm.!default { type null }\nctl.!default { type null }\n' > "$C/audio/alsa.conf"
+fi
+
 # l'ambiente di chi usa il server: l'app vera, pw-cat, pw-link, wpctl
 cat > "$C/ambiente.sh" << EOF
 export XDG_RUNTIME_DIR="$C/run" PIPEWIRE_RUNTIME_DIR="$C/run"
@@ -168,6 +188,9 @@ export REASONANCE_MIC_PW_CAT="$PW_CAT" REASONANCE_MIC_PW_LINK="$PW_LINK" REASONA
 export REASONANCE_MIC_INGRESSO="microfono_virtuale_ingresso" REASONANCE_MIC_SORGENTE="microfono_virtuale"
 export REASONANCE_MIC_WP_MODULI="$MODULI_WP" REASONANCE_MIC_WP_LIB="$LIB_RADICE"
 EOF
+# come in vibedrive: il server audio, per l'app, è il Pulse privato
+# (`REASONANCE_AUDIO_COME_VIBEDRIVE=senza-pulse`: ALSA su «null» e nessun server raggiungibile, il caso che l'app deve dire)
+[ -z "$COME_VIBEDRIVE" ] || [ "$COME_VIBEDRIVE" = senza-pulse ] || echo "export PULSE_SERVER=\"unix:$C/run/pulse/native\"" >> "$C/ambiente.sh"
 # shellcheck disable=SC1091
 . "$C/ambiente.sh"
 
@@ -175,7 +198,7 @@ EOF
 # stdin, stdout e stderr suoi: una subshell che li tenesse aperti terrebbe appeso chi legge l'uscita di questo script (`| tail`), e il suo `$!`
 # non sarebbe il demone.
 env -u WAYLAND_DISPLAY -u DISPLAY XDG_CONFIG_HOME="$C/audio/config" HOME="$C/audio/casa" PIPEWIRE_LOG="$C/audio/pipewire.log" PIPEWIRE_DEBUG=3 \
-	setsid "$PIPEWIRE" < /dev/null > "$C/audio/pipewire.out" 2>&1 &
+	${COME_VIBEDRIVE:+PIPEWIRE_MODULE_DIR="$C/audio/moduli"} setsid "$PIPEWIRE" < /dev/null > "$C/audio/pipewire.out" 2>&1 &
 echo $! > "$C/audio/pipewire.pid"
 for _ in $(seq 1 100); do [ -S "$C/run/pipewire-0" ] && break; sleep 0.1; done
 [ -S "$C/run/pipewire-0" ] || { echo "PipeWire privato non si apre (vedi $C/audio/pipewire.out)" >&2; "$0" ferma "$C"; exit 4; }
