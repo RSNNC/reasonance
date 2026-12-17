@@ -61,6 +61,11 @@ senza l'app, ed è rossa se una prova torna ad accendere un finto da sola.
 **Ogni difetto che una persona trova da sola diventa un passo qui, prima di correggerlo.** Il primo giro, sulla 2.2.0, ha trovato
 anche #431 (aperta con `reasonance .`, il primo invio chiedeva una cartella nuova).
 
+La seconda strada, **dal menu** (`specs/giornata-tipo-dal-menu.e2e.js`, `--solo giornata-tipo-dal-menu`): l'app parte nella casa della
+persona senza argomenti, il progetto nasce dalla prima domanda («Come chiamo la cartella?», doppio clic su «Crea e comincia»), il sito
+acceso dall'agente nella cartella nuova, la finestra stretta a 800×600 a metà lavoro, la riapertura che riporta la chat e la tessera del
+progetto nella casa. Il finto modello salta i messaggi `system` che Claude Code mette in coda alla prima richiesta di una sessione.
+
 ## Prove a richiesta, senza account (finti server)
 
 **Tutte insieme:** `node apps/desktop/e2e-tauri/senza-account.mjs` (lo fa anche `pnpm collauda`, passo «coi finti server»):

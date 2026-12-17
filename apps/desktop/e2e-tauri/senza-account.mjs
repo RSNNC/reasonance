@@ -133,6 +133,31 @@ const GRUPPI = [
 				PATH: `${d}:${process.env.PATH}`
 			};
 		}
+	},
+	{
+		nome: 'la giornata tipo dal menu: l’app aperta senza cartella, il progetto nasce dalla prima domanda (#426, D-Bus privato)',
+		specs: ['giornata-tipo-dal-menu'],
+		prima: ['dbus-run-session', '--'],
+		env: () => {
+			// dal menu del computer l'app parte nella casa della persona e senza argomenti: un lanciatore che entra nella casa
+			const home = casa('casa-menu');
+			const d = casa('apri-menu');
+			writeFileSync(join(d, 'xdg-open'), '#!/bin/sh\necho "$*" >> "$(dirname "$0")/aperti.log"\n');
+			chmodSync(join(d, 'xdg-open'), 0o755);
+			const binario = resolve(DESKTOP, 'src-tauri/target/debug/reasonance');
+			const lanciatore = join(d, 'reasonance');
+			writeFileSync(lanciatore, `#!/bin/sh\ncd '${home}' || exit 1\nexec '${binario}' "$@"\n`);
+			chmodSync(lanciatore, 0o755);
+			return {
+				REASONANCE_E2E_HOME: home,
+				REASONANCE_E2E_ISTRUZIONI: '1',
+				REASONANCE_E2E_GIORNATA_CASA: home,
+				REASONANCE_E2E_BINARIO: lanciatore,
+				REASONANCE_E2E_ARGOMENTI: JSON.stringify([]),
+				REASONANCE_E2E_APRI: join(d, 'aperti.log'),
+				PATH: `${d}:${process.env.PATH}`
+			};
+		}
 	}
 ];
 

@@ -120,8 +120,11 @@ const chiedeCommit = (messaggi) => {
 // strumento dei comandi, in sottofondo, e poi risponde con il link `http://localhost:<porta>/`. Il server lo tiene acceso la CLI,
 // come con una persona; la prova guarda se l'anteprima si apre sul sito e dove va il clic sul link.
 const SITO = /PROVA-SITO (\d{2,5})/;
+// l'ultimo messaggio della conversazione, senza quelli di sistema che Claude Code mette in coda alla prima richiesta di una
+// sessione nuova (l'ambiente: visto il 17/12/2026 nella giornata tipo dal menu, dove la frase-spia è nella prima domanda)
+const ultimoDellaConversazione = (messaggi) => messaggi.findLast((m) => m?.role !== 'system');
 const portaDelSito = (messaggi) => {
-	const u = messaggi.at(-1);
+	const u = ultimoDellaConversazione(messaggi);
 	const c = JSON.stringify(u?.content ?? '');
 	if (u?.role !== 'user' || c.includes('"tool_result"')) return null;
 	return SITO.exec(senzaNota(c))?.[1] ?? null;
@@ -132,7 +135,10 @@ const sitoAvviato = (messaggi) => {
 		.reverse()
 		.find((m) => m.role === 'user' && !JSON.stringify(m.content ?? '').includes('"tool_result"'));
 	const p = SITO.exec(senzaNota(JSON.stringify(persona?.content ?? '')))?.[1];
-	return p && JSON.stringify(messaggi.at(-1)?.content ?? '').includes('"tool_result"') ? p : null;
+	return p &&
+		JSON.stringify(ultimoDellaConversazione(messaggi)?.content ?? '').includes('"tool_result"')
+		? p
+		: null;
 };
 const testoDelSito = (porta) =>
 	`Ho acceso il sito. Lo vedi qui: [http://localhost:${porta}/](http://localhost:${porta}/)`;
