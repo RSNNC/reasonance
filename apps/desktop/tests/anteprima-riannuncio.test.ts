@@ -214,3 +214,33 @@ test('#425 il link a un sito del computer in una risposta lo apre nell’antepri
 	await f.serverLocale('http://127.0.0.1:3000');
 	expect(f.previewStore.source?.label).toBe('http://localhost:8765/');
 });
+
+// #429: «Apri il collegamento in una nuova finestra» (menu di WebKit), `window.open`, `target="_blank"`: il lato Rust passa l'indirizzo
+const staccate = () =>
+	rust.chiamate.filter((c) => c.cmd === 'preview_detach').map((c) => c.args.url);
+const nelBrowser = () =>
+	rust.chiamate.filter((c) => c.cmd === 'plugin:opener|open_url').map((c) => c.args.url);
+
+test('#429 un link del sito in anteprima, aperto in una nuova finestra, va «In una finestra» così com’è', async () => {
+	const f = await conLaChat();
+	await f.serverLocale(ANNUNCIO); // la pagina in vista: il nostro server dell'anteprima su 7001
+	await f.apriInUnaFinestra('http://127.0.0.1:7001/orari.html');
+	expect(staccate()).toEqual(['http://127.0.0.1:7001/orari.html']);
+	expect(f.staccata).toBe(true);
+	expect(nelBrowser()).toEqual([]);
+});
+
+test('#429 un sito di questo computer che non è in anteprima passa dal server dell’anteprima', async () => {
+	const f = await conLaChat();
+	rust.upstream = () => 'http://127.0.0.1:7005/';
+	await f.apriInUnaFinestra('http://localhost:8765/');
+	expect(staccate()).toEqual(['http://127.0.0.1:7005/']);
+	expect(nelBrowser()).toEqual([]);
+});
+
+test('#429 un sito di fuori va al browser del sistema, non in una finestra di Reasonance', async () => {
+	const f = await conLaChat();
+	await f.apriInUnaFinestra('https://reasonance.build/');
+	expect(staccate()).toEqual([]);
+	expect(nelBrowser()).toEqual(['https://reasonance.build/']);
+});

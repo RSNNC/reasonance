@@ -70,12 +70,52 @@ pub async fn preview_detach(
         page.push_str(&format!("&nome={}", urlencoding_minimo(&nome)));
         parola!("rust_preview_titolo_con_nome", nome = nome)
     };
+    // #428 (17/12/2026, KDE Plasma su Wayland, dentro vibedrive): la finestra si apriva a tutto schermo e non si chiudeva.
+    // La misura la decidiamo noi, dallo schermo della finestra principale: mai più grande di quattro quinti, al centro, mai
+    // massimizzata né a tutto schermo all'apertura.
+    let schermo = app
+        .get_webview_window("main")
+        .and_then(|w| w.current_monitor().ok().flatten())
+        .map(|m| {
+            let s = m.size().to_logical::<f64>(m.scale_factor());
+            (s.width, s.height)
+        });
+    let (larga, alta) = misura_staccata(schermo);
+    let handle = app.clone();
     WebviewWindowBuilder::new(&app, DETACHED, WebviewUrl::App(page.into()))
+        .on_new_window(move |url, _| crate::finestre_nuove::chiesta(&handle, url))
         .title(titolo)
-        .inner_size(1024.0, 768.0)
+        .inner_size(larga, alta)
+        .min_inner_size(MINIMA.0.min(larga), MINIMA.1.min(alta))
+        .maximized(false)
+        .fullscreen(false)
+        .center()
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// La misura più piccola della finestra staccata: quella di una pagina ancora leggibile (la finestra di 800×600 di CLAUDE.md,
+/// meno la barra del sistema).
+const MINIMA: (f64, f64) = (640.0, 480.0);
+
+/// La misura della finestra staccata (in punti logici), dallo schermo (logico) dove sta la finestra principale: 1024×768, ma
+/// mai più di quattro quinti dello schermo, così resta una finestra con la sua barra e il resto dello schermo si vede. Senza
+/// schermo noto, 1024×768.
+fn misura_staccata(schermo: Option<(f64, f64)>) -> (f64, f64) {
+    const SERIE: (f64, f64) = (1024.0, 768.0);
+    match schermo {
+        Some((l, a)) if l > 0.0 && a > 0.0 => (SERIE.0.min(l * 0.8), SERIE.1.min(a * 0.8)),
+        _ => SERIE,
+    }
+}
+
+/// Chiusa la finestra principale, si chiude anche la staccata (#428): prima restava aperta da sola, Reasonance non usciva e
+/// l'unico modo di chiuderla era uccidere il processo.
+pub fn chiudi_con_la_principale(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window(DETACHED) {
+        let _ = win.close();
+    }
 }
 
 /// Percent-encoding dei caratteri che romperebbero la query (`&`, `#`, `?`, spazi, `%`).
@@ -104,7 +144,18 @@ pub fn preview_close(app: AppHandle) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::urlencoding_minimo;
+    use super::{misura_staccata, urlencoding_minimo};
+
+    /// #428: mai più grande dello schermo; su uno schermo grande la misura di sempre.
+    #[test]
+    fn la_finestra_staccata_non_copre_mai_lo_schermo() {
+        assert_eq!(misura_staccata(Some((2560.0, 1440.0))), (1024.0, 768.0));
+        assert_eq!(misura_staccata(Some((1280.0, 800.0))), (1024.0, 640.0));
+        let (l, a) = misura_staccata(Some((1024.0, 600.0)));
+        assert!(l < 1024.0 && a < 600.0, "copre lo schermo piccolo: {l}×{a}");
+        assert_eq!(misura_staccata(None), (1024.0, 768.0));
+        assert_eq!(misura_staccata(Some((0.0, 0.0))), (1024.0, 768.0));
+    }
 
     #[test]
     fn l_url_dell_anteprima_sopravvive_alla_query() {

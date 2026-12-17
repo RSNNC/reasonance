@@ -27,6 +27,7 @@ mod parole;
 mod pilot_bridge;
 mod pilot_vision;
 mod preview;
+mod finestre_nuove;
 mod processi;
 mod coautore;
 mod profili;
@@ -142,6 +143,20 @@ pub fn run() {
 		// #235: la diagnosi della RAM. NON è nel binario che si installa — vive solo dietro la feature
 		// `diagnostica`, che compila `dist/reasonance-diag`. In produzione questi due hook sono vuoti.
 		.setup(|app| {
+			// La finestra principale nasce qui e non da `tauri.conf.json` (`create: false`), perché le serve il gancio delle finestre
+			// nuove (#429): «Apri il collegamento in una nuova finestra» e `window.open` non cadono più in silenzio.
+			let conf = app
+				.config()
+				.app
+				.windows
+				.iter()
+				.find(|w| w.label == "main")
+				.cloned()
+				.ok_or("manca la finestra principale in tauri.conf.json")?;
+			let handle = app.handle().clone();
+			tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?
+				.on_new_window(move |url, _| finestre_nuove::chiesta(&handle, url))
+				.build()?;
 			// I crash (#414): da qui un panico lascia `ultimo-crash.json` prima di chiudere l'app (il registro e
 			// «Segnala» alla riapertura). Il prima possibile, ma dopo l'istanza unica: una seconda chiamata esce prima.
 			if let Some(cartella) = crash::cartella(app.handle()) {
@@ -186,6 +201,10 @@ pub fn run() {
 		.on_window_event(|finestra, evento| {
 			if finestra.label() == "main" && matches!(evento, tauri::WindowEvent::Focused(true)) {
 				notifiche::finestra_tornata_in_primo_piano(tauri::Manager::app_handle(finestra));
+			}
+			// chiusa la principale, la pagina staccata non resta da sola (#428)
+			if finestra.label() == "main" && matches!(evento, tauri::WindowEvent::Destroyed) {
+				preview::chiudi_con_la_principale(tauri::Manager::app_handle(finestra));
 			}
 		})
 		.invoke_handler(tauri::generate_handler![

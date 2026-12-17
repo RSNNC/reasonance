@@ -1,6 +1,6 @@
 import { $, $$, browser, expect } from '@wdio/globals';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readlinkSync } from 'node:fs';
+import { existsSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { campo, conClaude, log, perTesto } from '../aiuti.js';
 import { avviaFinto } from '../finti.mjs';
@@ -100,6 +100,8 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 
 	before(async function () {
 		if (!PROGETTO) this.skip();
+		// le foto di questo giro e basta: quelle di un giro di prima, con gli stessi numeri, confonderebbero chi le guarda
+		rmSync(FOTO, { recursive: true, force: true });
 		finto = await avviaFinto('modello');
 	});
 
@@ -208,6 +210,46 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 				throw new Error('il clic sul link del sito non ha portato al sito nell’anteprima');
 			});
 		await foto('il-link-nell-anteprima');
+	});
+
+	it('un link del sito che si apre in un’altra finestra va «In una finestra», e «Riportala qui» la chiude (#429)', async () => {
+		const prima = (await browser.getWindowHandles()).length;
+		const cornice = await $('#palco iframe');
+		await browser.switchFrame(cornice);
+		await (await $('a.altrove')).click();
+		await browser.switchFrame(null);
+		await browser
+			.waitUntil(async () => (await browser.getWindowHandles()).length === prima + 1, {
+				timeout: 15_000
+			})
+			.catch(async () => {
+				await foto('altra-finestra-non-aperta');
+				throw new Error('il link con target="_blank" non ha aperto la finestra staccata');
+			});
+		expect(apertiFuori()).not.toContain('orari');
+		const principale = await browser.getWindowHandle();
+		const staccata = (await browser.getWindowHandles()).find((h) => h !== principale);
+		await browser.switchToWindow(staccata);
+		await browser.waitUntil(
+			async () => {
+				const c = await $('iframe');
+				if (!(await c.isExisting())) return false;
+				await browser.switchFrame(c);
+				const t = String(await browser.execute(() => document.body?.innerText ?? ''));
+				await browser.switchFrame(null);
+				return t.includes('Dalle 7 alle 19');
+			},
+			{ timeout: 15_000, timeoutMsg: 'la finestra staccata non mostra la pagina degli orari' }
+		);
+		await browser.saveScreenshot(
+			resolve(FOTO, `${String(++n).padStart(2, '0')}-staccata-orari.png`)
+		);
+		await browser.switchToWindow(principale);
+		await (await perTesto('#palco button', 'Riportala qui', { timeout: 10_000 })).click();
+		await browser.waitUntil(async () => (await browser.getWindowHandles()).length === prima, {
+			timeout: 10_000,
+			timeoutMsg: '«Riportala qui» non ha chiuso la finestra staccata'
+		});
 	});
 
 	it('chiusa e riaperta, la tessera del progetto mostra il sito e riporta alla chat di prima', async () => {

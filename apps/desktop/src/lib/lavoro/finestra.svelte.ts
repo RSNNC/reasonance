@@ -35,6 +35,8 @@ import { nomeCartella, raggruppa } from '../shell/progetti';
 import { ui } from './stato.svelte';
 import { ricordaPagina, ultimaPagina } from './contesto';
 import { cartellaDellAvvio, type ArrivoDaFuori } from './daFuori';
+import { sitoDelComputer } from '../file/link';
+import { openExternal } from '../chat/markdown';
 import { m } from '../paraglide/messages.js';
 
 /** Ogni quanto si cerca il server del progetto (ms): finché non c'è, e dopo che c'è (per vedere se riparte, #286). Le prove lo accorciano. */
@@ -180,6 +182,25 @@ export class Finestra {
 				.then(({ invoke }) => invoke<boolean>('strumenti_anteprima_attivi'))
 				.then((v) => (this.serverStrumenti = v !== false))
 				.catch(() => {});
+		});
+		// Le finestre nuove chieste dalle pagine e dal menu di WebKit (#429): il lato Rust le passa qui (`finestre_nuove.rs`)
+		$effect(() => {
+			if (!inTauri()) return;
+			let smetti: (() => void) | undefined;
+			let vivo = true;
+			void import('@tauri-apps/api/event')
+				.then(({ listen }) =>
+					listen<string>('finestra-nuova-chiesta', (e) => void this.apriInUnaFinestra(e.payload))
+				)
+				.then((u) => {
+					if (vivo) smetti = u;
+					else u();
+				})
+				.catch(() => {});
+			return () => {
+				vivo = false;
+				smetti?.();
+			};
 		});
 		// Il traghetto degli strumenti dell'anteprima (#249), acceso finché l'app è aperta: a pannello chiuso risponde
 		// subito «nessuna anteprima aperta» invece di lasciare il modello ad aspettare 20 secondi (#262).
@@ -444,14 +465,39 @@ export class Finestra {
 	/** La pagina è in una finestra sua (luogo 18): al posto del risultato «Riportala qui». */
 	staccata = $state(false);
 	stacca = async (): Promise<void> => {
+		if (!this.previewStore.source) return;
+		await this.#staccaIndirizzo(this.previewStore.source.value);
+	};
+	/**
+	 * «Apri il collegamento in una nuova finestra» (menu di WebKit), `window.open` o `target="_blank"` (#429): il lato Rust non
+	 * apre finestre di WebKit e passa qui l'indirizzo. Un sito di questo computer si apre «In una finestra», la pagina staccata
+	 * dell'anteprima (un indirizzo del nostro server dell'anteprima così com'è, gli altri attraverso di lui); il resto va al
+	 * browser del sistema, come i link delle risposte (`file/link.ts`).
+	 */
+	apriInUnaFinestra = async (indirizzo: string): Promise<void> => {
+		if (!sitoDelComputer(indirizzo)) {
+			await openExternal(indirizzo);
+			return;
+		}
 		const server = this.previewServer;
-		if (!server || !this.previewStore.source) return;
+		if (!server) return;
+		const sorgente = this.previewStore.source?.value;
+		const nostro = !!sorgente && new URL(sorgente).origin === new URL(indirizzo).origin;
+		try {
+			await this.#staccaIndirizzo(nostro ? indirizzo : await server.serveUpstream(indirizzo));
+		} catch (e) {
+			avvisa(m.lavoro_non_apro_indirizzo(), String(e));
+		}
+	};
+	async #staccaIndirizzo(valore: string): Promise<void> {
+		const server = this.previewServer;
+		if (!server) return;
 		const dir = this.store.current?.projectDir;
 		const nome =
 			(dir && (this.progetti.find((p) => p.cartella === dir)?.nome || nomeCartella(dir))) ||
 			this.store.current?.title ||
 			'';
-		await server.detach(this.previewStore.source.value, nome);
+		await server.detach(valore, nome);
 		this.staccata = true;
 		// quando la persona chiude la finestra dal sistema, la pagina torna al suo posto da sola
 		try {
@@ -469,7 +515,7 @@ export class Finestra {
 		} catch {
 			/* senza Tauri (le prove nel browser) la finestra non c'è: resta «Riportala qui» */
 		}
-	};
+	}
 	#smettiDiAscoltare: (() => void) | undefined;
 	/** «Riportala qui»: chiude la finestra staccata e la pagina torna nel risultato. */
 	riporta = async (): Promise<void> => {
