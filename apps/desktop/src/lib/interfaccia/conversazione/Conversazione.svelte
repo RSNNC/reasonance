@@ -48,6 +48,7 @@
 	import CampoDomanda from '../campo/Campo.svelte';
 	import Casa from '../casa/Casa.svelte';
 	import Tessere from '../casa/Tessere.svelte';
+	import Confine from '../risultato/Confine.svelte';
 	import PrimoInvio from '../casa/PrimoInvio.svelte';
 	import Linea from '../linea/Linea.svelte';
 	import { colonne } from '../../aspetto/colonne.svelte';
@@ -959,6 +960,8 @@
 {/if}
 
 {#if inCasa}
+	<!-- il confine fra la chat nuova e «I tuoi progetti» (#423), prima di loro nel Tab come nel lavoro viene prima del risultato -->
+	<Confine casa />
 	<Tessere
 		progetti={conCartella}
 		onApri={onApriProgetto}

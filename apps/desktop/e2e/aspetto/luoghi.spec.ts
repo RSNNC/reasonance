@@ -93,7 +93,10 @@ const STATI = {
 	// «La chat più grande» (#418, percorso-v1.8.25): il risultato nascosto, e la chat ai due limiti (al telefono niente cambia)
 	'colonne-nascosto': '#senza-risultato',
 	'colonne-larga': '#colonna-larga',
-	'colonne-minima': '#colonna-minima'
+	'colonne-minima': '#colonna-minima',
+	// il confine anche nella casa (#423, percorso-v1.8.26): la casa a riposo è `casa` (qui sopra, col confine); la chat ai due limiti
+	'casa-colonne-larga': '#casa-colonna-larga',
+	'casa-colonne-minima': '#casa-colonna-minima'
 } as const;
 type Stato = keyof typeof STATI;
 
@@ -647,6 +650,29 @@ for (const tema of TEMI)
 			await expect(page.locator('#palco')).toBeHidden();
 			await page.waitForTimeout(500);
 			await guarda(page, 'colonne-nascosto', tema, m);
+		});
+
+// Il confine nella casa (#423, percorso-v1.8.26), alle quattro misure e nei due temi: a riposo (`casa`, qui sopra), la chat al limite più
+// largo (a destra «I tuoi progetti» a 26 rem, due tessere per riga) e al più stretto; al telefono e nella finestra stretta niente cambia.
+for (const tema of TEMI)
+	for (const m of MISURE)
+		test(`i luoghi del confine nella casa (${tema}, ${m.nome})`, async ({ page }) => {
+			test.setTimeout(120_000);
+			await apri(page, tema, m);
+			const separatore = page.getByRole('separator', { name: 'Larghezza della chat' });
+			if (m.width <= 768) {
+				await expect(separatore).toBeHidden();
+				await guarda(page, 'casa', tema, m);
+				return;
+			}
+			await expect(separatore).toBeVisible();
+			await separatore.focus();
+			await page.keyboard.press('End');
+			await page.waitForTimeout(700);
+			await guarda(page, 'casa-colonne-larga', tema, m);
+			await page.keyboard.press('Home');
+			await page.waitForTimeout(700);
+			await guarda(page, 'casa-colonne-minima', tema, m);
 		});
 
 /** Le foto dello stesso stato nella pagina viva del percorso, e le due insieme, fianco a fianco. */

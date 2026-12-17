@@ -66,6 +66,18 @@ test('Casa: aprendo l’app la scena arriva a scaglioni e il fuoco è nel campo'
 	expect(Math.min(...campoArrivo.map((x) => x.ritardo))).toBeGreaterThan(
 		Math.min(...testa.map((x) => x.ritardo))
 	);
+	// il confine (#423) arriva con i progetti: sfuma, non si sposta, e parte nello stesso scaglione
+	const progettiArrivo = p.filter((x) => x.classe.includes('casa__progetti'));
+	const confineArrivo = p.filter((x) => /(^|\s)confine(\s|$)/.test(x.classe));
+	expect(confineArrivo.length, 'il confine arriva').toBeGreaterThan(0);
+	expect(
+		confineArrivo.some((x) => x.conSpostamento),
+		'il confine non si sposta'
+	).toBe(false);
+	expect(confineArrivo[0]!.daOpacita, 'sfuma da zero').toBe(0);
+	expect(Math.min(...confineArrivo.map((x) => x.ritardo))).toBe(
+		Math.min(...progettiArrivo.map((x) => x.ritardo))
+	);
 	// e la pagina non scorre di lato per colpa dell'arrivo
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440);
 });

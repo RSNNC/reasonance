@@ -8,6 +8,13 @@
  * I conti e le decisioni (i limiti, il passo, il ricordo, un contenuto che arriva) stanno nella logica, `lavoro/colonne.ts`;
  * le scelte che durano stanno in `preferences` (`colonnaChat`, `risultatoNascosto`). Qui si vede e si muove.
  *
+ * Il confine c'è anche nella casa (#423, `percorso-v1.8.26`): lì a destra non c'è un risultato ma «I tuoi progetti», con la stessa
+ * misura ricordata (`preferences.colonnaChat`, la chiave `reasonance-colonna`) e la stessa tastiera. A destra il limite è
+ * `--destra-minima` (il disegno: `--risultato-minimo` accanto al risultato, `--progetti-minimo` nella casa); «Mostra solo la
+ * chat» e Ctrl B restano solo dove c'è un risultato, e Invio sul confine nella casa non fa niente. Mentre il confine è preso nessun
+ * trascinamento del sistema parte da sotto di lui (`dragstart`): spostata la colonna, sotto il punto premuto c'è una tessera, e il
+ * browser fa partire il trascinamento della sua miniatura (un'immagine) e cancella il gesto al primo movimento.
+ *
  * Nascondere in due tempi (il disegno, dopo il giudizio): il risultato si fa da parte sfumando (`--t-breve`), poi la chat
  * prende il posto (`--t-colonne`: la colonna scivola al centro, la linea si allunga, il campo passa davanti alla linea).
  * Insieme i due strati si attraversavano. Riaprire: la chat torna al suo posto e il risultato entra subito dopo
@@ -35,6 +42,8 @@ type Azione<P = undefined> = (
 ) => { update?: (p: P) => void; destroy: () => void };
 
 const radice = (): HTMLElement => document.documentElement;
+/** La scena è la casa (una chat nuova, con «I tuoi progetti» a destra): lì il risultato non c'è, e non si nasconde. */
+const nellaCasa = (): boolean => document.documentElement.dataset.scena === 'casa';
 const q = <T extends HTMLElement = HTMLElement>(s: string): T | null =>
 	document.querySelector<T>(s);
 
@@ -87,7 +96,8 @@ function misure() {
 	return {
 		finestra: c?.clientWidth ?? 0,
 		chatMinima: lungo('--conversazione-minima'),
-		risultatoMinimo: lungo('--risultato-minimo')
+		// a destra il risultato, o nella casa «I tuoi progetti»: lo dice il disegno (`--destra-minima`, `componenti/colonne.css`)
+		risultatoMinimo: lungo('--destra-minima')
 	};
 }
 
@@ -436,6 +446,8 @@ export const segnoNovita: Azione = (nodo) => {
 export const confine: Azione = (nodo) => {
 	let presa: { id: number; da: number; x0: number; mosso: boolean } | null = null;
 	const destraSinistra = () => getComputedStyle(radice()).direction === 'rtl';
+	/** Col risultato nascosto il confine non c'è (né a vista né nel Tab); nella casa sì: a destra ci sono i progetti. */
+	const spento = () => colonne.nascostoVisto && !nellaCasa();
 
 	function dici(): void {
 		// un separatore che si può raggiungere con Tab ha sempre il suo valore (WAI-ARIA: `aria-valuenow` è richiesto), anche prima
@@ -445,7 +457,7 @@ export const confine: Azione = (nodo) => {
 			nodo.setAttribute('aria-valuemax', '100');
 			nodo.setAttribute('aria-valuenow', '0');
 		}
-		if (ui.stretta || colonne.nascostoVisto) return;
+		if (ui.stretta || spento()) return;
 		const { min, max } = colonne.limiti();
 		const finestra = corpo()?.clientWidth ?? 0;
 		const x = larghezzaChat();
@@ -460,7 +472,7 @@ export const confine: Azione = (nodo) => {
 	};
 
 	function giu(e: PointerEvent): void {
-		if (e.button !== 0 || ui.stretta || colonne.nascostoVisto) return;
+		if (e.button !== 0 || ui.stretta || spento()) return;
 		// niente preventDefault: il clic del mouse dà il fuoco al confine come a ogni comando (l'anello è per la tastiera)
 		presa = { id: e.pointerId, da: e.clientX, x0: larghezzaChat(), mosso: false };
 		nodo.setPointerCapture(e.pointerId);
@@ -490,10 +502,16 @@ export const confine: Azione = (nodo) => {
 		dici();
 	}
 	const trascinamentoDelSistema = (e: Event) => e.preventDefault();
+	// mentre il confine è preso nessun trascinamento del sistema parte da sotto di lui (#423): il browser decide da dove parte quando
+	// il mouse si è già mosso, nel punto in cui è stato premuto, e spostata la colonna lì c'è ciò che stava accanto al confine (nella
+	// casa la miniatura di una tessera: un'immagine si trascina da sé). Il gesto finiva al primo movimento (`pointercancel`).
+	const nessunTrascinamentoSeEPreso = (e: Event) => {
+		if (presa) e.preventDefault();
+	};
 	const alFondo = () => lascia();
 
 	function tasto(e: KeyboardEvent): void {
-		if (e.altKey || e.ctrlKey || e.metaKey || colonne.nascostoVisto) return;
+		if (e.altKey || e.ctrlKey || e.metaKey || spento()) return;
 		const { min, max } = colonne.limiti();
 		const finestra = corpo()?.clientWidth ?? 0;
 		const x = larghezzaChat();
@@ -508,7 +526,7 @@ export const confine: Azione = (nodo) => {
 		else if (e.key === 'End') colonne.salta(() => (limite = colonne.metti(max)));
 		else if (e.key === 'Enter') {
 			e.preventDefault();
-			colonne.nascondi({ da: 'confine' });
+			if (!nellaCasa()) colonne.nascondi({ da: 'confine' }); // nella casa non c'è un risultato da nascondere
 			return;
 		} else if (e.key === 'Escape' && presa) {
 			colonne.metti(presa.x0);
@@ -538,6 +556,7 @@ export const confine: Azione = (nodo) => {
 	nodo.addEventListener('keydown', tasto);
 	// un gesto che finisce fuori dalla finestra, o un trascinamento del sistema che si prende il puntatore
 	addEventListener('pointerup', alFondo, true);
+	addEventListener('dragstart', nessunTrascinamentoSeEPreso, true);
 	addEventListener('blur', alFondo);
 	addEventListener('resize', dici);
 	addEventListener('forma', dici);
@@ -553,6 +572,7 @@ export const confine: Azione = (nodo) => {
 			nodo.removeEventListener('dragstart', trascinamentoDelSistema);
 			nodo.removeEventListener('keydown', tasto);
 			removeEventListener('pointerup', alFondo, true);
+			removeEventListener('dragstart', nessunTrascinamentoSeEPreso, true);
 			removeEventListener('blur', alFondo);
 			removeEventListener('resize', dici);
 			removeEventListener('forma', dici);
