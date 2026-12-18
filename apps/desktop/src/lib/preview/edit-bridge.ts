@@ -405,16 +405,19 @@ function bridgeRuntime(
 	 */
 	let escServiva = false;
 	function finestrellaAperta(): boolean {
+		// solo le finestrelle che si vedono: un `role="dialog"` nascosto dal CSS non tiene Esc per sé (giudizio-app-bis N2)
+		const visibile = (el: Element) =>
+			typeof (el as HTMLElement).checkVisibility === 'function'
+				? (el as HTMLElement).checkVisibility()
+				: (el as HTMLElement).getClientRects().length > 0;
+		const quali =
+			'dialog[open], [aria-modal="true"], [role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden])';
 		try {
-			return !!document.querySelector(
-				'dialog[open], [aria-modal="true"], [role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden]), :popover-open'
-			);
+			if (document.querySelector(':popover-open')) return true;
 		} catch {
 			// un motore senza `:popover-open`: le altre finestrelle si vedono lo stesso
-			return !!document.querySelector(
-				'dialog[open], [aria-modal="true"], [role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden])'
-			);
 		}
+		return Array.from(document.querySelectorAll(quali)).some(visibile);
 	}
 	// Esc fuori da «Indica una parte», **in bolla** e dopo il sito (M5): il sito che usa Esc per chiudere una sua finestrella lo
 	// dice con `preventDefault()` (o la finestrella era aperta, e lo si è visto sopra), e allora Esc è suo e non si manda niente.

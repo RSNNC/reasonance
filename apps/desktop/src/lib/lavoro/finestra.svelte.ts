@@ -359,6 +359,9 @@ export class Finestra {
 	 * quella della chat, che questa finestra conosce meglio di un messaggio.
 	 */
 	async #gestoDellaStaccata(a: PreviewAzionePayload): Promise<void> {
+		// solo la pagina spenta della finestra staccata ha questi gesti: con la pagina accesa, o senza una finestra staccata, niente
+		// (la finestra non deve poter far partire un comando quando la persona non vede «Avvia il progetto»; giudizio-app-bis N3)
+		if (!this.staccata || this.previewStore.source || this.devBusy) return;
 		if (a?.tipo === 'avvia' && typeof a.comando === 'string' && a.comando.length <= 1000)
 			await this.avviaServer(a.comando, { mostra: false });
 		else if (a?.tipo === 'cartella') await this.cartellaInAnteprima(this.store.current?.projectDir);

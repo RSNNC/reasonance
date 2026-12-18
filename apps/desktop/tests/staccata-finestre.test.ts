@@ -211,6 +211,19 @@ test('la pagina spenta della finestra staccata: «Apri un indirizzo» e «Mostra
 test('la finestra principale non esegue ciò che la finestra staccata non dovrebbe poter chiedere', async () => {
 	const { f, ferma } = await conLaPaginaStaccata();
 	try {
+		// N3 del secondo giudizio: con il sito acceso la pagina spenta non c'è, e nessuno dei suoi gesti si esegue
+		const accesa = rust.chiamate.length;
+		consegna(PREVIEW_AZIONE_EVENT, { tipo: 'avvia', comando: 'npm run dev' });
+		consegna(PREVIEW_AZIONE_EVENT, { tipo: 'cartella' });
+		consegna(PREVIEW_AZIONE_EVENT, { tipo: 'indirizzo', url: 'http://127.0.0.1:9999/' });
+		await new Promise((r) => setTimeout(r, 100));
+		expect(
+			rust.chiamate
+				.slice(accesa)
+				.filter((c) => !c.cmd.startsWith('plugin:event|'))
+				.map((c) => c.cmd)
+		).toEqual([]);
+		await f.fermaServer();
 		const prima = rust.chiamate.length;
 		// un comando lunghissimo, un tipo che non c'è, una cartella a scelta, un indirizzo che non è una stringa: niente
 		consegna(PREVIEW_AZIONE_EVENT, { tipo: 'avvia', comando: 'x'.repeat(5000) });

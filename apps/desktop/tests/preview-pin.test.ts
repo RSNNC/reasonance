@@ -282,6 +282,18 @@ test('Esc che serve al sito (preventDefault, una finestrella aperta) non arriva 
 		expect(visti).toEqual([
 			{ source: 'reasonance-preview-evt', type: 'preview:tasto', tasto: 'esc' }
 		]);
+
+		// 5) una finestrella del sito chiusa e nascosta dal CSS (`role="dialog"` con `display: none`, come fanno molte librerie) non
+		// tiene Esc per sé: Esc riporta la pagina (giudizio-app-bis N2)
+		const nascosta = document.createElement('div');
+		nascosta.setAttribute('data-test-target', '');
+		nascosta.setAttribute('role', 'dialog');
+		nascosta.style.display = 'none';
+		nascosta.textContent = 'una finestrella chiusa';
+		document.body.appendChild(nascosta);
+		esc();
+		await attesa();
+		expect(visti, 'una finestrella nascosta non conta').toHaveLength(2);
 	} finally {
 		window.parent.removeEventListener('message', ascolta);
 		document.querySelectorAll('[data-test-target]').forEach((e) => e.remove());
