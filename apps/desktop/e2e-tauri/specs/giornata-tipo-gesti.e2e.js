@@ -233,7 +233,7 @@ describe('La giornata tipo, i gesti sbagliati (#426)', () => {
 			const visto = await testo(await $('#turni'));
 			expect(visto).not.toMatch(GERGO);
 			// la scheda dice che la cartella non c'è più (prima: «Claude si è fermato per un errore», e un avviso con «os error 2»)
-			expect(visto).toContain('La cartella di questa chat non c’è più');
+			expect(visto).toContain('Non trovo la cartella di questa chat');
 			expect(await testo(await $('body'))).not.toMatch(/os error/);
 			expect((await risposte()).length).toBe(prima + 1);
 		} finally {

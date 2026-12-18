@@ -663,7 +663,7 @@ test('sposta la cartella con l’app aperta: la domanda dopo dice che la cartell
 	await campo(page).fill('Aggiungi gli orari del sabato');
 	await page.getByRole('button', { name: 'Invia', exact: true }).click();
 	const scheda = page.locator('#turni > li').last();
-	await expect(scheda).toContainText('La cartella di questa chat non c’è più.');
+	await expect(scheda).toContainText('Non trovo la cartella di questa chat.');
 	await expect(scheda).not.toContainText(/os error|programma/);
 	await expect(page.locator('.avviso')).toHaveCount(0);
 	expect(await turniAllAi(), 'l’AI non parte in una cartella che non c’è').toBe(prima);
