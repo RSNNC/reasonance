@@ -144,7 +144,9 @@ export async function passaggioVersoIlProgetto(cambia: () => Promise<void>): Pro
 	});
 	senzaBarraPerUnPo(durata('--t-uscita') + durata('--t-lungo') + durata('--t-entrata') * 2);
 	const vecchi = esempiVia(durata('--t-uscita')); // gli esempi di sempre sfumano via coi progetti
-	await fine(via);
+	// si aspetta che TUTTO ciò che esce sia sparito: a macchina carica le animazioni create insieme partono a fotogrammi diversi, e le parole
+	// cambiavano ancora a vista (la frase della linea al 33-38%, giornata tipo dal menu nel giro intero)
+	await Promise.all([via, ...vecchi].map(fine));
 	const prima = postiCheRestano();
 	await cambia();
 	via?.cancel();
@@ -182,7 +184,7 @@ export async function passaggioVersoLaCasa(cambia: () => Promise<void>): Promise
 	);
 	senzaBarraPerUnPo(durata('--t-breve') + durata('--t-entrata') * 3);
 	const vecchi = esempiVia(durata('--t-breve')); // gli esempi sul progetto sfumano via col risultato
-	await fine(vie[0]);
+	await Promise.all([...vie, ...vecchi].map(fine)); // tutto ciò che esce, non il primo (vedi sopra)
 	const prima = postiCheRestano();
 	await cambia();
 	for (const v of vie) v.cancel();
@@ -261,7 +263,7 @@ export async function passaggioPrimaDomanda(
 			fill: 'forwards'
 		})
 	);
-	await fine(vie[0]);
+	await Promise.all(vie.map(fine)); // la casa e la frase della linea: tutte e due sparite (vedi `passaggioVersoIlProgetto`)
 	await cambia();
 	for (const v of vie) v?.cancel();
 	tenuta?.smetti();

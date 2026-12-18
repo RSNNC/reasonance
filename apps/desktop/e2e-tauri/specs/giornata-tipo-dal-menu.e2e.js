@@ -146,7 +146,11 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 					const frase = document.querySelector('.linea__vuota-testo');
 					let o = 1;
 					for (let e = frase; e; e = e.parentElement) o *= Number(getComputedStyle(e).opacity);
-					w.__frase.push([frase?.textContent ?? '', Math.round(o * 100) / 100]);
+					w.__frase.push([
+						frase?.textContent ?? '',
+						Math.round(o * 100) / 100,
+						Math.round(performance.now())
+					]);
 					if (!w.__colonnaFerma) requestAnimationFrame(f);
 				};
 				f();
@@ -160,11 +164,18 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 		const frasiCambiate = (frase) => {
 			const cambi = [];
 			for (let i = 1; i < frase.length; i++)
-				if (frase[i][0] !== frase[i - 1][0]) cambi.push([frase[i - 1][1], frase[i][1]]);
-			return {
-				cambi: cambi.length,
-				aVista: cambi.filter(([prima, dopo]) => prima > 0.15 || dopo > 0.15).length
-			};
+				if (frase[i][0] !== frase[i - 1][0])
+					cambi.push([frase[i - 1][1], frase[i][1], frase[i][2] - frase[i - 1][2]]);
+			// a vista: le parole nuove si vedono, o le vecchie si vedevano nel fotogramma subito prima. A macchina carica i fotogrammi si diradano
+			// (giro intero del 18/12: 132 ms fra due campioni): le vecchie, al 26% nell'ultimo disegnato, finiscono di sparire senza che nessun
+			// fotogramma lo mostri, e le nuove arrivano da trasparenti; quel cambio non l'ha visto nessuno
+			const UN_FOTOGRAMMA = 40;
+			const aVista = cambi.filter(
+				([prima, dopo, ms]) => dopo > 0.15 || (prima > 0.15 && ms <= UN_FOTOGRAMMA)
+			);
+			// chi legge un rosso vede le opacità attorno al cambio
+			if (aVista.length) console.log('frase della linea, cambi a vista:', JSON.stringify(aVista));
+			return { cambi: cambi.length, aVista: aVista.length };
 		};
 		await campionaLaColonna();
 		x('windowfocus', '--sync', selettore);

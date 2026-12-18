@@ -2,7 +2,7 @@ import { $, browser, expect } from '@wdio/globals';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { apriChat, azzeraChat, invocaApp } from '../aiuti.js';
+import { apriChat, azzeraChat, invocaApp, perTesto } from '../aiuti.js';
 
 // #418 «la chat più grande» (design system `percorso-v1.8.25`) nell'app vera: la larghezza della chat scelta con il confine e il
 // risultato nascosto con Ctrl B restano dopo un riavvio (la finestra ricaricata legge `localStorage` prima del primo disegno), la
@@ -140,6 +140,11 @@ async function foto(nome) {
 	await browser.saveScreenshot(resolve(FOTO, `${nome}.png`));
 }
 const scena = () => browser.execute(() => document.documentElement.dataset.scena);
+/** «I tuoi progetti» dal menu del progetto: la casa coi progetti (Ctrl N, dal #426, resta nel progetto). */
+async function aiProgetti() {
+	await (await $('.testata__progetto')).click();
+	await (await perTesto('#menu-progetto .menu__voce b', 'I tuoi progetti')).click();
+}
 const confinePosto = () =>
 	browser.execute(() => {
 		const r = document.querySelector('[data-confine]').getBoundingClientRect();
@@ -191,8 +196,9 @@ describe('Il confine nella casa (#423)', () => {
 		await invocaApp('archivio_salva_chat', { chat: chatDelProgetto() });
 		await browser.refresh();
 		await $('.conversazione__testa').waitForDisplayed({ timeout: 20_000 });
-		// la casa: una chat nuova (l'archivio ha la chat del progetto, che si apre da sé: Ctrl N va alla chat vuota)
-		if ((await scena()) !== 'casa') await browser.keys(['Control', 'n']);
+		// la casa coi progetti: l'archivio ha la chat del progetto, che si apre da sé; Ctrl N resterebbe nel progetto (#426),
+		// «I tuoi progetti» del menu del progetto porta alla casa
+		if ((await scena()) !== 'casa') await aiProgetti();
 		await browser.waitUntil(async () => (await scena()) === 'casa', {
 			timeout: 15_000,
 			timeoutMsg: 'l’app non è nella casa'
@@ -313,7 +319,7 @@ describe('Il confine nella casa (#423)', () => {
 		expect(await scena()).toBe('lavoro');
 		expect(Math.abs((await larghezzaChat()) - scelta)).toBeLessThan(2);
 		await foto('lavoro-stessa-misura');
-		await browser.keys(['Control', 'n']);
+		await aiProgetti();
 		await browser.waitUntil(async () => (await scena()) === 'casa', { timeout: 15_000 });
 		expect(Math.abs((await larghezzaChat()) - scelta)).toBeLessThan(2);
 		await browser.refresh();
