@@ -30,13 +30,13 @@ function uscitePilotate(): { finisci: (quale: number) => void; quante: () => num
 	const fini: (() => void)[] = [];
 	Element.prototype.animate = function (keyframes: Keyframe[] | PropertyIndexedKeyframes | null) {
 		const kf = Array.isArray(keyframes) ? keyframes : [];
-		const esce = kf.length > 0 && Number(kf[kf.length - 1].opacity) === 0;
+		const esce = kf.length > 0 && Number(kf.at(-1)?.opacity) === 0;
 		let fatto: () => void = () => {};
 		const finished = esce ? new Promise<void>((r) => (fatto = r)) : Promise.resolve();
 		if (esce) fini.push(() => fatto());
 		return { finished, cancel() {} } as unknown as Animation;
 	};
-	return { finisci: (i) => fini[i](), quante: () => fini.length };
+	return { finisci: (i) => fini[i]?.(), quante: () => fini.length };
 }
 
 const pausa = () => new Promise((r) => setTimeout(r, 30));
