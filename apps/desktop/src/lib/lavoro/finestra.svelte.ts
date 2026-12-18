@@ -100,6 +100,13 @@ export class Finestra {
 	devSuggestion = $state<SuggestedCommand | null>(null);
 	devBusy = $state(false);
 	devError = $state('');
+	/** Il risultato è in uscita verso la casa (#426): ciò che mostrava resta com'è finché non ha finito di sfumare, poi si azzera. */
+	#azzeraDopo = $state(false);
+	#dirUscente = $state<string | undefined>(undefined);
+	/** La cartella a cui appartiene il risultato che si vede: quella della chat, o quella che il risultato in uscita aveva (#426). */
+	risultatoCartella = $derived.by(() =>
+		this.#azzeraDopo ? this.#dirUscente : this.store.current?.projectDir
+	);
 	/** La ricerca del server e della pagina della cartella di questa chat è finita (finché no, il progetto non si sa dire: `cerca`). */
 	cercato = $state(false);
 	/**
@@ -196,12 +203,21 @@ export class Finestra {
 		let dirPrima: string | undefined;
 		$effect(() => {
 			const dir = this.store.current?.projectDir;
+			const dirDi = dirPrima;
+			dirPrima = dir;
+			// il progetto torna alla casa («I tuoi progetti», #426): il risultato esce com'è, sfumando (la sua pagina, o il pannello che aveva), e solo a uscita
+			// finita si azzera. Se subito diventasse «Questa cartella non ha una pagina» si leggerebbe, per un istante, il falso
+			if (!dir && dirDi !== undefined && untrack(() => ui.primaVista)) {
+				this.#dirUscente = dirDi;
+				this.#azzeraDopo = true;
+				return;
+			}
+			this.#azzeraDopo = false;
 			// la cartella della chat vuota cambia (la persona ne sceglie un'altra in «Dove lavoriamo», #426): il sito che si guardava era dell'altra
-			if (dirPrima !== undefined && dir !== dirPrima) {
+			if (dirDi !== undefined && dir !== dirDi) {
 				if (untrack(() => this.previewStore.source)) this.previewStore.setSource(null);
 				this.#spentoDallaPersona = false;
 			}
-			dirPrima = dir;
 			this.devServer = null;
 			this.devSuggestion = null;
 			this.devError = '';
@@ -229,6 +245,23 @@ export class Finestra {
 				vivo = false;
 				clearTimeout(t);
 			};
+		});
+		// … e a uscita finita (la casa ha tolto il risultato dalla vista) si azzera ciò che il progetto lasciava
+		$effect(() => {
+			if (!this.#azzeraDopo || ui.primaVista) return;
+			untrack(() => {
+				this.#azzeraDopo = false;
+				if (this.previewStore.source) this.previewStore.setSource(null);
+				this.#spentoDallaPersona = false;
+				this.devServer = null;
+				this.devSuggestion = null;
+				this.devError = '';
+				this.#dalProgetto = null;
+				this.paginaNellaCartella = false;
+				this.sitoVisto = false;
+				this.#avviata = true;
+				this.cercato = true;
+			});
 		});
 		// un sito in vista c'è stato: se poi si spegne, «riaccenderlo» (e non «avviarlo», come la prima volta)
 		$effect(() => {
@@ -878,8 +911,7 @@ export class Finestra {
 		const chat = store.chats.find((c) => c.messages.length === 0) ?? store.newChat();
 		store.select(chat.id);
 		store.setProjectDir(chat.id, undefined);
-		this.previewStore.setSource(null);
-		this.#spentoDallaPersona = false;
+		// il risultato si azzera da sé quando la cartella cambia, subito o (se la casa col progetto lo sta facendo sfumare) a uscita finita
 	};
 	/**
 	 * Una cartella arrivata da fuori (#404, `reasonance <cartella>`): una chat nuova in quella cartella, come «una chat nuova
@@ -909,8 +941,16 @@ export class Finestra {
 			if (arrivo) this.apriDaFuori(arrivo);
 		} catch (e) {
 			avvisa(m.lavoro_non_leggo_cartella_avvio(), String(e instanceof Error ? e.message : e));
+		} finally {
+			this.avvioInCorso = false;
 		}
 	};
+	/**
+	 * La cartella chiesta all'avvio (`reasonance .`, #404) non si sa ancora: il lato Rust risponde dopo che la finestra è nata. Finché non ha risposto
+	 * la casa non si disegna: se no si vedrebbe, per un istante, la casa senza cartella con «I tuoi progetti · Apri una cartella» e gli esempi di sempre
+	 * (#426, giudizio dell'app B3), proprio ciò che la casa col progetto toglie. Vera solo nell'app vera: fuori da Tauri non c'è niente da chiedere.
+	 */
+	avvioInCorso = $state(inTauri());
 	scegli = (id: string): void => {
 		if (id !== this.store.currentId) {
 			this.previewStore.setSource(null);

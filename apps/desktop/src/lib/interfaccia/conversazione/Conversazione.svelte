@@ -80,6 +80,7 @@
 		initialDraft,
 		progetti = [],
 		statoProgetto = 'cerca',
+		avvioInCorso = false,
 		esempi = 'generici',
 		parti,
 		onTogliParte,
@@ -124,6 +125,8 @@
 		progetti?: readonly Progetto[];
 		/** Che cosa mostra il risultato del progetto prima della prima domanda (#426): la figurina del telefono lo dice. */
 		statoProgetto?: StatoProgetto;
+		/** La cartella chiesta all'avvio non si sa ancora: la casa non dice «I tuoi progetti» e non sceglie gli esempi (#426). */
+		avvioInCorso?: boolean;
 		/** Gli esempi «Per cominciare» della casa: quelli di sempre, quelli sul progetto, o ancora nessuno (#426). */
 		esempi?: EsempiDellaCasa;
 		/** Le parti della pagina indicate con «Indica una parte», in parole (D4): nel campo, e si tolgono. */
@@ -272,11 +275,28 @@
 	 * qualcosa sfuma: quando arriva il progetto (i progetti sfumano via) restano quelli di sempre fino al cambio di scena, e quando il progetto se ne va, o alla
 	 * prima domanda (la logica li riporta a quelli di sempre appena c'è un messaggio), restano quelli di prima (#426).
 	 */
-	let esempiVisti = $state(untrack(() => (primaVista ? esempi : 'generici')));
+	let esempiVisti = $state(
+		untrack(() => (avvioInCorso ? 'attesa' : primaVista ? esempi : 'generici'))
+	);
 	$effect(() => {
 		if (!inCasa || (primaVista && !primaDomanda)) return;
-		esempiVisti = primaVista ? esempi : 'generici';
+		esempiVisti = avvioInCorso ? 'attesa' : primaVista ? esempi : 'generici';
 	});
+	/**
+	 * La cartella che la linea conosce: quella che si vede, non quella della logica. La frase della linea vuota dice «una miniatura di com'era il lavoro» solo
+	 * dove si possono prendere (un progetto con la sua cartella): nei passaggi non cambia sotto gli occhi mentre il resto sfuma (giudizio dell'app N1).
+	 */
+	let ultimaCartella = $state(untrack(() => turno.cartellaChat));
+	$effect(() => {
+		if (turno.cartellaChat) ultimaCartella = turno.cartellaChat;
+	});
+	const cartellaDellaLinea = $derived(
+		primaVista
+			? (turno.cartellaChat ?? ultimaCartella)
+			: inCasa && primaDomanda
+				? undefined
+				: turno.cartellaChat
+	);
 	/**
 	 * Si disegna la casa (sinistra): la chat vuota, o ancora per il tempo dell'uscita. Alla prima domanda della casa col progetto la chat ha già
 	 * il suo turno ma `primaVista` resta vera finché il passaggio non ha finito: la casa sfuma al suo posto, e il turno sale dopo (#426).
@@ -549,7 +569,7 @@
 	// dello schermo, il puntatore grosso, no: lì il fuoco resta alla pagina). Dietro il benvenuto aspetta che il benvenuto se ne vada.
 	let casaArrivata = false;
 	$effect(() => {
-		if (ui.cancello || !inCasa || casaArrivata) return;
+		if (ui.cancello || avvioInCorso || !inCasa || casaArrivata) return;
 		casaArrivata = true;
 		untrack(() => {
 			if (primaVolta('casa'))
@@ -1084,7 +1104,7 @@
 	<section class="conversazione__campo" aria-label={m.campo_sezione()}></section>
 {/if}
 
-{#if inCasa && !primaVista}
+{#if inCasa && !primaVista && !avvioInCorso}
 	<!-- il confine fra la chat nuova e «I tuoi progetti» (#423), prima di loro nel Tab come nel lavoro viene prima del risultato. Con la cartella
 	     già scelta (#426) a destra c'è il risultato e il confine è quello della finestra (`App.svelte`): qui non c'è, e nemmeno le tessere -->
 	{#if !primaDomanda}<Confine casa />{/if}
@@ -1103,7 +1123,7 @@
 	nomeAi={turno.ai.nome}
 	conferma={confermaNellaLinea ? turno.tornaDi : null}
 	evidenza={turnoSotto}
-	cartella={turno.cartellaChat}
+	cartella={cartellaDellaLinea}
 	puntoInCorso={turno.puntoInCorso}
 	guardato={passato.guardato?.id ?? null}
 	onGuarda={guardaPunto}

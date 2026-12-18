@@ -116,6 +116,11 @@ export interface Computer {
 	 */
 	apertaDa?: { cartella: string; file?: Readonly<Record<string, string>> };
 	/**
+	 * Il lato Rust vero risponde a `da_fuori_iniziale` dopo che la finestra è nata (non prima del suo primo disegno): il computer finto risponde dopo questi
+	 * millisecondi, per vedere che cosa mostra la casa nel frattempo (#426, giudizio dell'app B3: la casa senza cartella con «I tuoi progetti»). Di serie 0.
+	 */
+	daFuoriRitardoMs?: number;
+	/**
 	 * Il pacchetto voce (`voice_model_*`): i modelli già sul computer, e a che punto si ferma lo scaricamento (0-1, per
 	 * fotografarlo a metà; di serie arriva in fondo). Senza, l'elenco dei modelli è quello vero con niente installato.
 	 * `annullaFallisce`: `voice_model_download_cancel` risponde con un errore e lo scaricamento va avanti (#389).
@@ -1418,14 +1423,12 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							return Promise.resolve('/dev/preview-fixture');
 						// la cartella chiesta all'avvio, una volta sola (#404): come con `reasonance .` dal terminale dentro un progetto
 						case 'da_fuori_iniziale': {
-							if (!c.apertaDa || sessionStorage.getItem('finto.apertaDaUsata'))
-								return Promise.resolve(null);
-							sessionStorage.setItem('finto.apertaDaUsata', '1');
-							return Promise.resolve({
-								cartella: c.apertaDa.cartella,
-								chiesto: '.',
-								problema: null
-							});
+							const risposta =
+								!c.apertaDa || sessionStorage.getItem('finto.apertaDaUsata')
+									? null
+									: { cartella: c.apertaDa.cartella, chiesto: '.', problema: null };
+							if (risposta) sessionStorage.setItem('finto.apertaDaUsata', '1');
+							return new Promise((ok) => setTimeout(() => ok(risposta), c.daFuoriRitardoMs ?? 0));
 						}
 						case 'cartella_c_e':
 							// la cartella della chat spostata con l'app aperta (#426): la prova lo dice con `sessionStorage`

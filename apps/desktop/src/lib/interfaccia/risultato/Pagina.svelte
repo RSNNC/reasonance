@@ -20,6 +20,7 @@
 <script lang="ts">
 	import Icona from '../../aspetto/Icona.svelte';
 	import { escPrima } from '../../aspetto/tastiera';
+	import { dissolviDopo, passoVia } from '../../aspetto/transizioni';
 	import { annuncia } from '../../annunci.svelte';
 	import { avvisa } from '../../avvisi.svelte';
 	import { PREVIEW_CMD, isPreviewEvent, readPreviewTheme } from '../../preview';
@@ -407,8 +408,30 @@
 		return t ? f.alle({ ora: oraDi(t) }) : f.allora();
 	}
 
+	// ---------- Il fuoco, quando il pannello del sito spento lascia il posto alla pagina ----------
+	// «Avvia il progetto», «Mostra il sito della cartella» e «Apri un indirizzo» sparivano col fuoco sopra e lo lasciavano sul corpo della pagina: da
+	// tastiera, e per un lettore di schermo, il gesto finiva nel nulla (giudizio dell'app #426, M3). Il percorso (`sito.focus()`) porta il fuoco alla
+	// pagina: qui alla sua cornice, che dice com'è («La pagina, com'è adesso»). Si guarda prima che il pannello se ne vada.
+	let fuocoEraNelPannello = false;
+	$effect.pre(() => {
+		void store.source;
+		fuocoEraNelPannello = !!document.activeElement?.closest?.('.spento');
+	});
+	$effect(() => {
+		if (!store.source || !untrack(() => fuocoEraNelPannello)) return;
+		fuocoEraNelPannello = false;
+		let giri = 0;
+		const allaPagina = () => {
+			const f = attiva();
+			if (f?.isConnected) f.focus({ preventScroll: true });
+			else if (giri++ < 30) requestAnimationFrame(allaPagina);
+		};
+		requestAnimationFrame(allaPagina);
+	});
+
 	// ---------- Senza un sito ----------
 	let comando = $state('');
+	let pannello = $state<HTMLElement>();
 	$effect(() => {
 		const c = devSuggestion?.commandLine;
 		if (c && !comando) comando = c;
@@ -507,128 +530,133 @@
 {#if !store.source && cerca && !lavora}
 	<!-- si cerca che cosa c'è nella cartella (il server, la pagina): finché non si sa non si dice niente, invece di «non ha una pagina» per un istante -->
 	<div class="spento" data-cerca aria-busy="true"></div>
+{:else if !store.source && lavora && !conSito}
+	<!-- la cartella senza pagina mentre l'AI lavora (la prima domanda della casa col progetto, #426): il pannello esce sfumando e questa frase arriva dopo di
+	     lui (percorso `primaDomanda`: circa 600 ms in tutto). Con un sito che si può avviare, o una pagina da mostrare, il pannello resta com'è: la persona
+	     può ancora accendere il sito, e a destra non si muove niente mentre l'AI lavora -->
+	<div class="spento" data-attesa in:dissolviDopo out:passoVia>
+		<p class="spento__frase">{m.risultato_spenta_arriva()}</p>
+	</div>
 {:else if !store.source}
 	<div
 		class="spento"
-		data-senza-sito={(!conSito && !lavora) || undefined}
+		data-senza-sito={!conSito || undefined}
 		data-aperto={altriAperti || undefined}
+		out:passoVia={{ subito: !(lavora && !conSito) }}
+		bind:this={pannello}
 	>
-		{#if lavora}
-			<p class="spento__frase">{m.risultato_spenta_arriva()}</p>
-		{:else}
-			<p class="spento__titolo">
-				{conSito ? m.risultato_spenta_sito_spento() : m.risultato_spenta_senza_pagina()}
-			</p>
+		<p class="spento__titolo">
+			{conSito ? m.risultato_spenta_sito_spento() : m.risultato_spenta_senza_pagina()}
+		</p>
+		<p class="spento__frase">
+			{#if conSito}
+				{(maiAcceso ? m.risultato_spenta_avvia_tu : m.risultato_spenta_riaccendi)({
+					nome: nomeAi
+				})}
+			{:else}
+				{(chatVuota ? m.risultato_spenta_file_prima : m.risultato_spenta_file)({
+					nome: nomeAi
+				})}
+			{/if}
+		</p>
+		{#if senzaStrumenti}
 			<p class="spento__frase">
-				{#if conSito}
-					{(maiAcceso ? m.risultato_spenta_avvia_tu : m.risultato_spenta_riaccendi)({
-						nome: nomeAi
-					})}
-				{:else}
-					{(chatVuota ? m.risultato_spenta_file_prima : m.risultato_spenta_file)({
-						nome: nomeAi
-					})}
-				{/if}
+				{m.risultato_pagina_senza_strumenti({ nome: senzaStrumenti })}
 			</p>
-			{#if senzaStrumenti}
-				<p class="spento__frase">
-					{m.risultato_pagina_senza_strumenti({ nome: senzaStrumenti })}
-				</p>
-			{/if}
-			{#if !conSito}
-				{#if onCartella}<button type="button" class="comando" onclick={onCartella}
-						>{m.risultato_spenta_vai_alla_cartella()}</button
-					>{/if}
-				{#if (devSuggestion && onStartDev) || onOpenFolder || onOpenUrl}<button
+		{/if}
+		{#if !conSito}
+			{#if onCartella}<button type="button" class="comando" onclick={onCartella}
+					>{m.risultato_spenta_vai_alla_cartella()}</button
+				>{/if}
+			{#if (devSuggestion && onStartDev) || onOpenFolder || onOpenUrl}<button
+					type="button"
+					class="comando comando--discreto"
+					data-spento-altri
+					aria-expanded={altriAperti}
+					onclick={() => (altriAperti = !altriAperti)}
+					>{m.risultato_spenta_mostrare_lo_stesso()}</button
+				>{/if}
+		{/if}
+		<ul class="spento__scelte">
+			{#if devSuggestion && onStartDev}
+				<li>
+					<button
 						type="button"
-						class="comando comando--discreto"
-						data-spento-altri
-						aria-expanded={altriAperti}
-						onclick={() => (altriAperti = !altriAperti)}
-						>{m.risultato_spenta_mostrare_lo_stesso()}</button
-					>{/if}
-			{/if}
-			<ul class="spento__scelte">
-				{#if devSuggestion && onStartDev}
-					<li>
-						<button
-							type="button"
-							class="spento__scelta"
-							aria-busy={devBusy || undefined}
-							aria-disabled={devBusy || comando.trim() === '' || undefined}
-							onclick={() => {
-								if (!devBusy && comando.trim()) onStartDev?.(comando);
-							}}
-							><b>{m.risultato_spenta_avvia()}</b><span>{m.risultato_spenta_avvia_frase()}</span
-							></button
+						class="spento__scelta"
+						aria-busy={devBusy || undefined}
+						aria-disabled={devBusy || comando.trim() === '' || undefined}
+						onclick={() => {
+							if (!devBusy && comando.trim()) onStartDev?.(comando);
+						}}
+						><b>{m.risultato_spenta_avvia()}</b><span>{m.risultato_spenta_avvia_frase()}</span
+						></button
+					>
+					<details class="spento__dettaglio">
+						<summary>{m.risultato_spenta_comando()}</summary>
+						<label class="solo-lettore" for="comando-avvio"
+							>{m.risultato_spenta_comando_etichetta()}</label
 						>
-						<details class="spento__dettaglio">
-							<summary>{m.risultato_spenta_comando()}</summary>
-							<label class="solo-lettore" for="comando-avvio"
-								>{m.risultato_spenta_comando_etichetta()}</label
+						<input
+							id="comando-avvio"
+							class="spento__comando"
+							bind:value={comando}
+							autocomplete="off"
+							spellcheck="false"
+							disabled={devBusy}
+						/>
+					</details>
+					{#if devError}<pre class="errore-scheda__vero" role="alert">{devError}</pre>{/if}
+				</li>
+			{/if}
+			{#if onOpenFolder && cartella}
+				<li>
+					<button type="button" class="spento__scelta" onclick={() => onOpenFolder(cartella)}
+						><b>{m.risultato_spenta_mostra_sito()}</b><span
+							>{m.risultato_spenta_mostra_sito_frase()}</span
+						></button
+					>
+				</li>
+			{:else if onOpenFolder}
+				<li>
+					<button type="button" class="spento__scelta" onclick={() => onOpenFolder()}
+						><b>{m.risultato_spenta_apri_cartella()}</b><span
+							>{m.risultato_spenta_apri_cartella_frase()}</span
+						></button
+					>
+				</li>
+			{/if}
+			{#if onOpenUrl}
+				<li>
+					<button
+						type="button"
+						class="spento__scelta"
+						aria-expanded={conIndirizzo}
+						onclick={() => (conIndirizzo = !conIndirizzo)}
+						><b>{m.risultato_spenta_indirizzo()}</b><span
+							>{m.risultato_spenta_indirizzo_frase()}</span
+						></button
+					>
+					{#if conIndirizzo}
+						<form class="spento__dettaglio conferma__dove" onsubmit={apriIndirizzo}>
+							<label class="solo-lettore" for="indirizzo-anteprima"
+								>{m.risultato_spenta_indirizzo_etichetta()}</label
 							>
 							<input
-								id="comando-avvio"
-								class="spento__comando"
-								bind:value={comando}
+								id="indirizzo-anteprima"
+								class="conferma__campo file"
+								bind:value={indirizzo}
+								placeholder="http://localhost:5173"
 								autocomplete="off"
 								spellcheck="false"
-								disabled={devBusy}
 							/>
-						</details>
-						{#if devError}<pre class="errore-scheda__vero" role="alert">{devError}</pre>{/if}
-					</li>
-				{/if}
-				{#if onOpenFolder && cartella}
-					<li>
-						<button type="button" class="spento__scelta" onclick={() => onOpenFolder(cartella)}
-							><b>{m.risultato_spenta_mostra_sito()}</b><span
-								>{m.risultato_spenta_mostra_sito_frase()}</span
-							></button
-						>
-					</li>
-				{:else if onOpenFolder}
-					<li>
-						<button type="button" class="spento__scelta" onclick={() => onOpenFolder()}
-							><b>{m.risultato_spenta_apri_cartella()}</b><span
-								>{m.risultato_spenta_apri_cartella_frase()}</span
-							></button
-						>
-					</li>
-				{/if}
-				{#if onOpenUrl}
-					<li>
-						<button
-							type="button"
-							class="spento__scelta"
-							aria-expanded={conIndirizzo}
-							onclick={() => (conIndirizzo = !conIndirizzo)}
-							><b>{m.risultato_spenta_indirizzo()}</b><span
-								>{m.risultato_spenta_indirizzo_frase()}</span
-							></button
-						>
-						{#if conIndirizzo}
-							<form class="spento__dettaglio conferma__dove" onsubmit={apriIndirizzo}>
-								<label class="solo-lettore" for="indirizzo-anteprima"
-									>{m.risultato_spenta_indirizzo_etichetta()}</label
-								>
-								<input
-									id="indirizzo-anteprima"
-									class="conferma__campo file"
-									bind:value={indirizzo}
-									placeholder="http://localhost:5173"
-									autocomplete="off"
-									spellcheck="false"
-								/>
-								<button type="submit" class="comando" disabled={indirizzo.trim() === ''}
-									><Icona nome="occhio" />{m.risultato_spenta_apri()}</button
-								>
-							</form>
-						{/if}
-					</li>
-				{/if}
-			</ul>
-		{/if}
+							<button type="submit" class="comando" disabled={indirizzo.trim() === ''}
+								><Icona nome="occhio" />{m.risultato_spenta_apri()}</button
+							>
+						</form>
+					{/if}
+				</li>
+			{/if}
+		</ul>
 	</div>
 {/if}
 

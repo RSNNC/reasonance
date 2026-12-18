@@ -48,6 +48,17 @@ export function dissolvi(nodo: Element): TransitionConfig {
 }
 
 /**
+ * Ciò che arriva dopo che ciò che c'era è uscito (la casa col progetto, #426: la cartella senza pagina, alla prima domanda, lascia il posto
+ * a «La pagina arriva appena il sito è pronto» come nel percorso `primaDomanda`): aspetta `--t-uscita`, poi sfuma in `--t-dissolvenza` con
+ * `--curva-dissolvenza`. Il tempo totale è la somma dei due, circa 600 ms.
+ */
+export function dissolviDopo(nodo: Element): TransitionConfig {
+	const t = durata('--t-dissolvenza', nodo);
+	const c = curva('--curva-dissolvenza', nodo);
+	return { delay: durata('--t-uscita', nodo), duration: t, css: (p) => `opacity: ${c(p)};` };
+}
+
+/**
  * Il contrario di `dissolvi`: ciò che lascia il posto a una pagina che gli arriva sopra nella stessa cella. Insieme a `dissolvi` (la pagina che
  * entra) fa una dissolvenza incrociata: stessi tempo e curva dei token, e a ogni istante quanto la pagina è entrata tanto il riquadro è uscito,
  * così non si leggono insieme i due testi (#428, M6 del giudizio dell'app: prima la zona restava vuota e poi la pagina sfumava).

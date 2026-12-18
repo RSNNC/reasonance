@@ -515,3 +515,102 @@ test.describe('gli stati che una persona provoca senza volerlo', () => {
 		await expect(nomiEsempi(page)).resolves.toEqual(DEL_PROGETTO);
 	});
 });
+
+// Il giudizio dell'app (#426, giudizio-app.md): alla prima domanda la destra non cambia in un fotogramma (B1), l'app aperta con `reasonance .` non
+// mostra mai la casa senza cartella (B3), e dopo «Avvia il progetto» il fuoco va alla pagina (M3).
+test.describe('alla prima domanda, a destra, in ogni stato', () => {
+	for (const stato of ['avvia', 'pagina'] as const)
+		test(`${stato}: il pannello del sito spento resta com’è mentre Claude lavora, con i suoi comandi (B1)`, async ({
+			page
+		}) => {
+			await apri(page, stato);
+			const comando = palco(page).getByRole('button', {
+				name: stato === 'avvia' ? /^Avvia il progetto/ : /^Mostra il sito della cartella/
+			});
+			await expect(comando).toBeVisible();
+			const prima = await palco(page).innerText();
+			await campo(page).fill('Metti gli orari della domenica in evidenza');
+			await campo(page).press('Enter');
+			await expect(conversazione(page)).toHaveAttribute('aria-busy', 'true');
+			await expect(page.locator('#turni > li.turno')).toHaveCount(1);
+			// la persona può ancora accendere il sito mentre Claude lavora: il pannello e il suo comando sono lì, e nessuna frase d'attesa al loro posto
+			await expect(comando).toBeVisible();
+			await expect(palco(page).getByText('La pagina arriva appena il sito è pronto.')).toHaveCount(
+				0
+			);
+			await expect(palco(page).getByText('Il sito è spento', { exact: true })).toBeVisible();
+			expect(await palco(page).innerText()).toBe(prima);
+		});
+
+	test('vuota: la frase della cartella lascia il posto all’attesa della pagina, e questa arriva (B1)', async ({
+		page
+	}) => {
+		await apri(page, 'vuota');
+		await expect(palco(page).getByText('Questa cartella non ha una pagina')).toBeVisible();
+		await campo(page).fill('Fammi una pagina per la Ciclofficina Rossi');
+		await campo(page).press('Enter');
+		await expect(conversazione(page)).toHaveAttribute('aria-busy', 'true');
+		await expect(palco(page).getByText('La pagina arriva appena il sito è pronto.')).toBeVisible();
+		await expect(palco(page).getByText('Questa cartella non ha una pagina')).toHaveCount(0);
+	});
+});
+
+test.describe('aperta con `reasonance .`', () => {
+	test('con la cartella d’avvio che arriva in ritardo non si vede mai la casa senza cartella (B3)', async ({
+		page
+	}) => {
+		// il lato Rust risponde a `da_fuori_iniziale` dopo il primo disegno: in nessun fotogramma «I tuoi progetti», e gli esempi di sempre mai
+		await page.addInitScript(() => {
+			const w = window as unknown as { __visti: string[] };
+			w.__visti = [];
+			const f = () => {
+				const progetti = document.querySelector('.casa__progetti, #progetti-titolo');
+				const corpo = document.querySelector<HTMLElement>('#main');
+				const visibile = !!corpo && getComputedStyle(corpo).visibility !== 'hidden';
+				if (progetti && visibile) w.__visti.push('progetti');
+				const esempi = document.querySelector('[data-esempi]');
+				if (esempi && visibile && getComputedStyle(esempi).visibility !== 'hidden')
+					w.__visti.push(`esempi:${esempi.getAttribute('data-esempi')}`);
+				requestAnimationFrame(f);
+			};
+			f();
+		});
+		await apri(page, 'sito', { daFuoriRitardoMs: 800 });
+		await expect(page.locator('#palco iframe')).toBeVisible();
+		await page.waitForTimeout(600);
+		const visti = await page.evaluate(() => [
+			...new Set((window as unknown as { __visti: string[] }).__visti)
+		]);
+		expect(visti, 'nessun fotogramma della casa senza cartella').not.toContain('progetti');
+		expect(visti, 'e nessun esempio di sempre').not.toContain('esempi:generici');
+		expect(visti).toContain('esempi:progetto');
+	});
+
+	test('senza una cartella d’avvio la casa arriva con i suoi progetti, anche se il lato Rust risponde tardi', async ({
+		page
+	}) => {
+		await apri(page, undefined, { daFuoriRitardoMs: 600 });
+		await expect(progetti(page)).toBeVisible();
+		await expect(radice(page)).toHaveAttribute('data-scena', 'casa');
+		await expect(nomiEsempi(page)).resolves.toEqual(GENERICI);
+		await expect(palco(page)).toHaveCount(0);
+	});
+});
+
+test('dopo «Avvia il progetto» (anche da tastiera) il fuoco va alla pagina, non sul corpo (M3)', async ({
+	page
+}) => {
+	await apri(page, 'avvia');
+	const avvia = palco(page).getByRole('button', { name: /^Avvia il progetto/ });
+	await avvia.focus();
+	await page.keyboard.press('Enter');
+	await expect(page.locator('#palco iframe')).toBeVisible();
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const a = document.activeElement;
+				return a?.tagName === 'IFRAME' ? (a.getAttribute('title') ?? '') : (a?.tagName ?? '');
+			})
+		)
+		.toMatch(/^La pagina, com/);
+});

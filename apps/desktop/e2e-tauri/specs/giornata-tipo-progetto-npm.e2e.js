@@ -150,6 +150,13 @@ describe('La giornata tipo con un progetto npm (#426)', () => {
 		await conClaude();
 		await (await campo()).setValue('Che cosa c’è in questa cartella?');
 		await (await $('button[aria-label="Invia"]')).click();
+		// a destra, mentre Claude lavora, non cambia niente: «Avvia il progetto» è ancora lì e nessuna frase d'attesa prende il suo posto (#426, B1)
+		await browser.waitUntil(async () => (await $$('#turni > li.turno')).length === 1, {
+			timeout: 15_000
+		});
+		const durante = await testo(await $('#palco'));
+		expect(durante).toContain('Avvia il progetto');
+		expect(durante).not.toContain('La pagina arriva appena il sito è pronto.');
 		await browser.waitUntil(
 			async () =>
 				(await $$('#turni > li.turno[data-risposta]')).length === 1 &&
@@ -184,6 +191,8 @@ describe('La giornata tipo con un progetto npm (#426)', () => {
 			});
 		await pausa(2000);
 		expect(serverAccesi().length).toBe(1);
+		// il fuoco è andato alla pagina, non è rimasto sul corpo (#426, M3)
+		expect(await browser.execute(() => document.activeElement?.tagName)).toBe('IFRAME');
 		await foto('il-sito-avviato');
 	});
 

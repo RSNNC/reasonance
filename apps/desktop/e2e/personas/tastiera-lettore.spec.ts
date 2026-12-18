@@ -1381,3 +1381,28 @@ test('la casa col progetto: Ctrl N e «Nuova chat» restano nel progetto, e un e
 	expect(await annunci(page)).toContain("L'esempio è nel campo: cambialo come vuoi, poi Invio.");
 	expect(await chiamate(page, 'agent_start')).toHaveLength(0);
 });
+
+// Giudizio dell'app #426, M3: dopo «Avvia il progetto» il fuoco restava sul corpo della pagina, e chi usa la tastiera non sapeva dove fosse finito il
+// gesto. Come nel percorso, va alla pagina.
+test('«Avvia il progetto» da tastiera: il sito si accende e il fuoco va alla pagina, che dice com’è (#426)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		progettoAvviabile: 'npm run dev',
+		progettoSpento: true,
+		apertaDa: { cartella: '/home/persona/progetti/ciclofficina' }
+	});
+	await page.goto('/');
+	await expect(page.locator('#palco .spento:not([data-cerca])')).toBeVisible();
+	await tabFino(page, /^Avvia il progetto/);
+	await page.keyboard.press('Enter');
+	await expect(page.locator('#palco iframe')).toBeVisible();
+	await expect.poll(async () => (await fuoco(page)).ruolo).toBe('iframe');
+	expect((await fuoco(page)).nome).toBe('');
+	await expect(page.locator('#palco iframe')).toBeFocused();
+	await expect(page.locator('#palco iframe')).toHaveAttribute('title', /^La pagina, com/);
+	expect(errori, 'errori della pagina').toEqual([]);
+});

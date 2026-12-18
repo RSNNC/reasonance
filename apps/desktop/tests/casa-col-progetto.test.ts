@@ -13,6 +13,7 @@ import {
 	type FattiDelProgetto
 } from '../src/lib/lavoro/progetto';
 import type { UiMessage } from '../src/lib/chat/types';
+import { ui } from '../src/lib/lavoro/stato.svelte';
 import { inUnaRadice } from './radice-effetti.svelte';
 
 type Interni = { __TAURI_INTERNALS__?: unknown; __TAURI_EVENT_PLUGIN_INTERNALS__?: unknown };
@@ -227,6 +228,7 @@ test('#426 una chat nuova da una chat cominciata nello stesso progetto: il sito 
 test('#426 dalla casa senza cartella «Nuova chat» non ha un sito da tenere: il risultato si svuota come prima', async () => {
 	const { f, ferma } = await aperta();
 	f.casa();
+	await finito();
 	f.previewStore.setSource(sito);
 	f.nuova();
 	expect(f.store.current?.projectDir).toBeUndefined();
@@ -283,6 +285,7 @@ test('#426 «I tuoi progetti» del menu porta alla casa senza cartella, con il r
 	const chat = f.store.currentId;
 	f.previewStore.setSource(sito);
 	f.casa();
+	await finito();
 	expect(f.store.currentId, 'riusa la chat vuota').toBe(chat);
 	expect(f.store.current?.projectDir, 'una cartella nuova').toBeUndefined();
 	expect(f.primaDomanda).toBe(false);
@@ -292,6 +295,47 @@ test('#426 «I tuoi progetti» del menu porta alla casa senza cartella, con il r
 	f.casa();
 	expect(f.previewStore.source).toEqual(sito);
 	ferma();
+});
+
+test('#426 «I tuoi progetti» con la casa col progetto in vista: il risultato esce com’è (sito, cartella, stato) e si azzera a uscita finita', async () => {
+	rust.comando = { manager: 'npm', script: 'dev', commandLine: 'npm run dev' };
+	const { f, ferma } = await aperta('/progetti/bottega');
+	expect(f.statoProgetto).toBe('avviabile');
+	ui.primaVista = true; // la casa col progetto è quella che si vede: il passaggio fa sfumare il risultato
+	try {
+		f.casa();
+		await finito();
+		expect(f.store.current?.projectDir, 'la chat è già senza cartella').toBeUndefined();
+		expect(f.risultatoCartella, 'il risultato che esce è ancora del suo progetto').toBe(
+			'/progetti/bottega'
+		);
+		expect(f.statoProgetto, 'non diventa «niente da mostrare» mentre sfuma').toBe('avviabile');
+		expect(f.devSuggestion).not.toBeNull();
+		ui.primaVista = false; // l'uscita è finita
+		await finito();
+		expect(f.risultatoCartella).toBeUndefined();
+		expect(f.devSuggestion).toBeNull();
+	} finally {
+		ui.primaVista = false;
+		ferma();
+	}
+});
+
+test('#426 «I tuoi progetti» col sito in vista: la pagina resta finché il risultato esce, poi si svuota', async () => {
+	const { f, ferma } = await aperta();
+	f.previewStore.setSource(sito);
+	ui.primaVista = true;
+	try {
+		f.casa();
+		await finito();
+		expect(f.previewStore.source, 'la pagina esce com’era').toEqual(sito);
+		ui.primaVista = false;
+		await finito();
+		expect(f.previewStore.source).toBeNull();
+	} finally {
+		ui.primaVista = false;
+		ferma();
+	}
 });
 
 test('#426 «I tuoi progetti» da una chat cominciata apre una chat vuota senza cartella; la chat di prima resta com’è', async () => {

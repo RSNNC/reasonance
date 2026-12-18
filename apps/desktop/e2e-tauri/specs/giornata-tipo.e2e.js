@@ -143,7 +143,34 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 		}
 	});
 
-	it('l’app parte dentro il progetto, come da un terminale', async () => {
+	it('l’app parte dentro il progetto, come da un terminale, e non mostra mai la casa senza cartella (#426, B3)', async () => {
+		// dal primo momento in cui la sessione vede la pagina: in nessun fotogramma «I tuoi progetti» né gli esempi di sempre (il lato Rust dice la cartella
+		// d'avvio dopo il primo disegno: la casa aspetta, invece di mostrare per un istante proprio ciò che la casa col progetto toglie)
+		await browser.execute(() => {
+			window.__casaSenzaCartella = [];
+			const t0 = performance.now();
+			const f = () => {
+				const corpo = document.querySelector('#main');
+				const visibile = !!corpo && getComputedStyle(corpo).visibility !== 'hidden';
+				const progetti = document.querySelector('#progetti-titolo, .casa__progetti');
+				const esempi = document.querySelector('[data-esempi]');
+				if (visibile && progetti)
+					window.__casaSenzaCartella.push(
+						`${Math.round(performance.now() - t0)} ms: I tuoi progetti`
+					);
+				if (
+					visibile &&
+					esempi &&
+					getComputedStyle(esempi).visibility !== 'hidden' &&
+					esempi.dataset.esempi === 'generici'
+				)
+					window.__casaSenzaCartella.push(
+						`${Math.round(performance.now() - t0)} ms: esempi di sempre`
+					);
+				if (performance.now() - t0 < 8000) requestAnimationFrame(f);
+			};
+			f();
+		});
 		// la prova stessa: se la cartella di lavoro non fosse il progetto, la giornata tipo non proverebbe niente (#425)
 		expect(readlinkSync(`/proc/${pidApp()}/cwd`)).toBe(PROGETTO);
 		await campo();
@@ -152,6 +179,12 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 			{ timeout: 20_000, timeoutMsg: 'la testata non nomina il progetto aperto con «reasonance .»' }
 		);
 		await foto('apertura');
+		await pausa(1500);
+		const visti = await browser.execute(() => window.__casaSenzaCartella);
+		expect(
+			visti,
+			'la casa senza cartella si è vista aprendo l’app dentro il progetto (#426, B3)'
+		).toEqual([]);
 	});
 
 	let larghezzaCasa;

@@ -492,4 +492,172 @@ test.describe('con meno movimento', () => {
 	});
 });
 
+// ---------- Il giudizio dell'app (#426, giudizio-app.md): B1 e B2, in ogni stato del risultato ----------
+
+const STATI_DEL_RISULTATO = {
+	sito: {},
+	avvia: { progettoSpento: true },
+	pagina: {
+		progettoAvviabile: undefined,
+		apertaDa: { cartella: CARTELLA, file: { 'index.html': '<h1>x</h1>' } }
+	},
+	vuota: { progettoAvviabile: undefined }
+} as const;
+type StatoDelRisultato = keyof typeof STATI_DEL_RISULTATO;
+
+async function apriNello(page: Page, stato: StatoDelRisultato): Promise<void> {
+	const c = STATI_DEL_RISULTATO[stato] as Partial<Computer>;
+	// le righe dell'agente arrivano piano: la pagina che l'agente accende non arriva mentre si guarda
+	await apri(page, { ritmo: 700, apertaDa: { cartella: CARTELLA }, ...c });
+	await expect(page.locator('#palco')).toBeVisible();
+	if (stato === 'sito') await expect(page.locator('#palco iframe')).toBeVisible();
+	else await expect(page.locator('#palco .spento:not([data-cerca])')).toBeVisible();
+	await quieto(page);
+}
+
+/** Ciò che il risultato mostra a ogni fotogramma: la scatola, se c'è la pagina, e i pannelli del sito spento con il loro testo e la loro opacità. */
+const registraIlRisultato = (page: Page) =>
+	page.evaluate(() => {
+		const w = window as unknown as { __risultato: string[]; __fermoRisultato: boolean };
+		w.__risultato = [];
+		w.__fermoRisultato = false;
+		const f = () => {
+			const palco = document.querySelector('#palco');
+			if (!palco) w.__risultato.push('niente');
+			else {
+				const r = palco.getBoundingClientRect();
+				w.__risultato.push(
+					JSON.stringify({
+						scatola: [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 10) / 10),
+						pagina: !!palco.querySelector('iframe'),
+						// la frase della linea vuota: non cambia parole mentre il risultato esce (giudizio dell'app, N1)
+						linea: (document.querySelector('.linea__vuota')?.textContent ?? '').trim(),
+						pannelli: [...palco.querySelectorAll('.spento')].map((e) => [
+							(e.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 70),
+							Math.round(+getComputedStyle(e).opacity * 100) / 100
+						])
+					})
+				);
+			}
+			if (!w.__fermoRisultato) requestAnimationFrame(f);
+		};
+		f();
+	});
+const fotogrammiDelRisultato = async (page: Page) =>
+	(
+		await page.evaluate(() => {
+			const w = window as unknown as { __risultato: string[]; __fermoRisultato: boolean };
+			w.__fermoRisultato = true;
+			return w.__risultato;
+		})
+	).map((x) =>
+		x === 'niente'
+			? null
+			: (JSON.parse(x) as {
+					scatola: number[];
+					pagina: boolean;
+					linea: string;
+					pannelli: [string, number][];
+				})
+	);
+
+for (const stato of ['sito', 'avvia', 'pagina'] as const)
+	test(`la prima domanda, ${stato}: a destra non si muove niente, fotogramma per fotogramma (B1)`, async ({
+		page
+	}) => {
+		await apriNello(page, stato);
+		await registraIlRisultato(page);
+		await campo(page).fill('Metti gli orari della domenica in evidenza');
+		await campo(page).press('Enter');
+		await expect(page.locator('#turni > li.turno')).toHaveCount(1);
+		await page.waitForTimeout(1500);
+		const f = await fotogrammiDelRisultato(page);
+		expect(f.length, 'si è guardato a ogni fotogramma').toBeGreaterThan(30);
+		expect(
+			[...new Set(f.map((x) => JSON.stringify(x)))],
+			"il risultato è identico dal primo fotogramma all'ultimo (la scatola, la pagina, i pannelli, la loro opacità)"
+		).toHaveLength(1);
+	});
+
+test('la prima domanda, cartella vuota: la frase della cartella sfuma e l’attesa arriva dopo, senza un cambio in un fotogramma (B1)', async ({
+	page
+}) => {
+	await apriNello(page, 'vuota');
+	const uscita = await tempo(page, '--t-uscita');
+	const dissolvenza = await tempo(page, '--t-dissolvenza');
+	await registraIlRisultato(page);
+	await campo(page).fill('Fammi una pagina per la Ciclofficina Rossi');
+	await campo(page).press('Enter');
+	await expect(page.locator('#turni > li.turno')).toHaveCount(1);
+	await page.waitForTimeout(uscita + dissolvenza + 600);
+	const f = await fotogrammiDelRisultato(page);
+	const senzaPagina = (x: (typeof f)[number], parte: number, da: number, a: number) =>
+		!!x?.pannelli.some(([t, o]) => t.startsWith('Questa cartella') && o > da && o < a) ||
+		(parte < 0 && false);
+	// la frase della cartella passa per le opacità di mezzo (sfuma), l'attesa pure (arriva), e mai da piena a assente in un fotogramma
+	expect(
+		f.some((x) => senzaPagina(x, 0, 0.05, 0.95)),
+		'la frase della cartella sfuma'
+	).toBe(true);
+	expect(
+		f.some((x) =>
+			x?.pannelli.some(([t, o]) => t.startsWith('La pagina arriva') && o > 0.05 && o < 0.95)
+		),
+		'l’attesa arriva sfumando'
+	).toBe(true);
+	for (let i = 1; i < f.length; i++) {
+		const prima = f[i - 1]?.pannelli.find(([t]) => t.startsWith('Questa cartella'));
+		const dopo = f[i]?.pannelli.find(([t]) => t.startsWith('Questa cartella'));
+		if (prima && prima[1] >= 0.98)
+			expect(
+				dopo,
+				`fotogramma ${i}: la frase della cartella non sparisce da piena in un fotogramma`
+			).toBeTruthy();
+	}
+	// e la scatola del risultato non si è mai mossa
+	expect(new Set(f.map((x) => JSON.stringify(x?.scatola))).size).toBe(1);
+});
+
+for (const stato of ['sito', 'avvia', 'pagina', 'vuota'] as const)
+	test(`verso «I tuoi progetti», ${stato}: il risultato esce com’era, mai «Questa cartella non ha una pagina» (B2)`, async ({
+		page
+	}) => {
+		await apriNello(page, stato);
+		await registraIlRisultato(page);
+		await page.locator('.testata__progetto').click();
+		await page
+			.getByRole('dialog', { name: 'Il progetto' })
+			.getByRole('button', { name: /^I tuoi progetti/ })
+			.click();
+		await expect(page.locator('#palco')).toHaveCount(0);
+		await page.waitForTimeout(200);
+		const f = (await fotogrammiDelRisultato(page)).filter((x) => x !== null);
+		expect(f.length).toBeGreaterThan(3);
+		expect(
+			new Set(f.map((x) => x!.linea)).size,
+			'la frase della linea non cambia parole mentre il risultato esce'
+		).toBe(1);
+		const testi = f.flatMap((x) => x!.pannelli.map(([t]) => t));
+		if (stato === 'vuota')
+			expect(
+				new Set(testi),
+				'la cartella senza pagina esce con la sua frase, senza cambiarla'
+			).toEqual(new Set([testi[0]]));
+		else
+			expect(
+				testi.filter((t) => t.startsWith('Questa cartella non ha una pagina')),
+				'una cartella che ha un sito, o una pagina, non dice per un istante di non averne'
+			).toEqual([]);
+		if (stato === 'sito')
+			expect(
+				f.every((x) => x!.pagina),
+				'la pagina c’è in ogni fotogramma finché esce'
+			).toBe(true);
+		if (stato === 'avvia' || stato === 'pagina')
+			expect(
+				new Set(testi.map((t) => t.slice(0, 20))).size,
+				'il pannello è sempre lo stesso mentre esce'
+			).toBe(1);
+	});
+
 const norma = curvaNorma;

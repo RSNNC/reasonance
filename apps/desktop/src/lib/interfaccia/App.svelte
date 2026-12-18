@@ -419,7 +419,13 @@
 	<BarraTitolo onImpostazioni={ui.cancello ? undefined : () => ui.apriImpostazioni()} />
 
 	{#if ui.cancello && ui.primoAvvio}{@render ui.primoAvvio()}{/if}
-	<main class="app__corpo" id="main" inert={ui.cancello || elenco}>
+	<!-- finché non si sa se l'app è stata aperta dentro un progetto (`reasonance .`) il corpo non si vede: arriva, con il suo arrivo, quando lo si sa (#426) -->
+	<main
+		class="app__corpo"
+		id="main"
+		inert={ui.cancello || elenco}
+		style:visibility={finestra.avvioInCorso ? 'hidden' : undefined}
+	>
 		{#key store.currentId}
 			{@const id = store.currentId}
 			{#if id}
@@ -434,6 +440,7 @@
 					initialDraft={store.current?.draft}
 					progetti={finestra.progetti}
 					statoProgetto={finestra.statoProgetto}
+					avvioInCorso={finestra.avvioInCorso}
 					esempi={finestra.esempi}
 					anteprima={!!previewStore.source}
 					onSessionId={(s) => store.setSessionId(id, s)}
@@ -503,7 +510,7 @@
 					<Pagina
 						bind:this={pagina}
 						store={previewStore}
-						cartella={store.current?.projectDir}
+						cartella={finestra.risultatoCartella}
 						nomeAi={finestra.ai.nome}
 						lavora={ui.agenteLavora}
 						senzaStrumenti={finestra.senzaStrumenti}
