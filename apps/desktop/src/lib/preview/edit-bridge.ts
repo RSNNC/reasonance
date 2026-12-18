@@ -378,17 +378,14 @@ function bridgeRuntime(
 			if (el && indexOfEl(el) === -1) segnate.push(creaCornice(el));
 		}
 	}
-	// Esc dentro la pagina esce da «Indica una parte»: la pagina ha il fuoco, e l'app non sentirebbe il tasto. Fuori da «Indica»,
-	// Esc e Ctrl W (⌘W) li dice a chi ospita la pagina, che se li vuole li prende (la finestra staccata riporta la pagina, #428;
-	// il risultato della finestra principale non li ascolta). Il ponte non manda altro della pagina che il tasto.
+	// Esc dentro «Indica una parte» esce dal modo: la pagina ha il fuoco, e l'app non sentirebbe il tasto. Si prende **in cattura**, prima
+	// del sito, perché dentro «Indica» il sito non deve ricevere il tasto per altro.
 	document.addEventListener(
 		'keydown',
 		(e: KeyboardEvent) => {
 			if (e.isComposing) return;
-			if (e.key === 'Escape') {
-				if (mode === 'select') post({ type: 'preview:esc' });
-				else if (!e.repeat) post({ type: 'preview:tasto', tasto: 'esc' });
-			} else if (
+			if (e.key === 'Escape' && mode === 'select') post({ type: 'preview:esc' });
+			else if (
 				(e.ctrlKey || e.metaKey) &&
 				!e.shiftKey &&
 				!e.altKey &&
@@ -396,9 +393,58 @@ function bridgeRuntime(
 				e.key.toLowerCase() === 'w'
 			)
 				post({ type: 'preview:tasto', tasto: 'chiudi' });
+			// Esc fuori da «Indica»: si decide dopo il sito (sotto). Qui si guarda solo se il sito ha una finestrella aperta.
+			else if (e.key === 'Escape') escServiva = finestrellaAperta();
 		},
 		true
 	);
+	/**
+	 * Il sito ha una sua finestrella aperta (un `<dialog>`, un menu a comparsa, un elemento `aria-modal`)? Allora Esc serve a lei: la
+	 * chiude, e non riporta la pagina (M5 del giudizio dell'app). Si guarda in cattura, **prima** che il sito risponda al tasto, perché
+	 * dopo la finestrella potrebbe essere già chiusa.
+	 */
+	let escServiva = false;
+	function finestrellaAperta(): boolean {
+		try {
+			return !!document.querySelector(
+				'dialog[open], [aria-modal="true"], [role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden]), :popover-open'
+			);
+		} catch {
+			// un motore senza `:popover-open`: le altre finestrelle si vedono lo stesso
+			return !!document.querySelector(
+				'dialog[open], [aria-modal="true"], [role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden])'
+			);
+		}
+	}
+	// Esc fuori da «Indica una parte», **in bolla** e dopo il sito (M5): il sito che usa Esc per chiudere una sua finestrella lo
+	// dice con `preventDefault()` (o la finestrella era aperta, e lo si è visto sopra), e allora Esc è suo e non si manda niente.
+	// Altrimenti lo si dice a chi ospita la pagina, che se lo vuole lo prende (la finestra staccata riporta la pagina, #428; il
+	// risultato della finestra principale non lo ascolta). Il ponte non manda altro della pagina che il tasto.
+	window.addEventListener('keydown', (e: KeyboardEvent) => {
+		if (e.key !== 'Escape' || mode === 'select' || e.isComposing || e.repeat) return;
+		const sua = escServiva;
+		escServiva = false;
+		if (e.defaultPrevented || sua) return;
+		post({ type: 'preview:tasto', tasto: 'esc' });
+	});
+	// La pagina aperta (M8): chi ospita la pagina deve sapere quale pagina del sito si sta guardando, anche quando il sito cambia
+	// indirizzo senza ricaricarsi. Un caricamento nuovo lo dice già `preview:ready`.
+	let ultimoIndirizzo = location.href;
+	const indirizzoCambiato = (): void => {
+		if (location.href === ultimoIndirizzo) return;
+		ultimoIndirizzo = location.href;
+		post({ type: 'preview:dove', href: ultimoIndirizzo });
+	};
+	for (const nome of ['pushState', 'replaceState'] as const) {
+		const originale = history[nome];
+		history[nome] = function (this: History, ...argomenti: Parameters<History['pushState']>) {
+			const r = originale.apply(this, argomenti);
+			indirizzoCambiato();
+			return r;
+		};
+	}
+	window.addEventListener('popstate', indirizzoCambiato);
+	window.addEventListener('hashchange', indirizzoCambiato);
 	// Le cornici sono ancorate alla parte nella pagina: seguila se la pagina cambia misura (la finestra, un'immagine che
 	// arriva, un testo che va a capo).
 	window.addEventListener('resize', repositionAll);
@@ -422,7 +468,7 @@ function bridgeRuntime(
 	// Il foglio col tema di ripiego esiste da subito: se l'app tardasse a mandare i token, la cornice
 	// resta comunque leggibile invece di ereditare il CSS del sito dell'utente.
 	applyTheme(undefined);
-	post({ type: 'preview:ready' });
+	post({ type: 'preview:ready', href: location.href });
 }
 
 /** Sorgente auto-contenuto da iniettare nell'anteprima: prima SnapDOM (definisce `window.snapdom`),

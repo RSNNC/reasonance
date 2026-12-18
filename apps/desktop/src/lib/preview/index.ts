@@ -13,6 +13,11 @@ export {
 	PREVIEW_PART_EVENT,
 	PREVIEW_PARTS_SYNC_EVENT,
 	PREVIEW_RIPORTA_EVENT,
+	PREVIEW_RICARICA_EVENT,
+	PREVIEW_STATO_EVENT,
+	PREVIEW_PRONTA_EVENT,
+	PREVIEW_DOVE_EVENT,
+	PREVIEW_AZIONE_EVENT,
 	isPreviewEvent,
 	readPreviewTheme
 } from './messages';
@@ -22,7 +27,10 @@ export type {
 	PreviewEvent,
 	PreviewTheme,
 	PreviewPartPayload,
-	PreviewPartsSyncPayload
+	PreviewPartsSyncPayload,
+	PreviewStatoPayload,
+	PreviewDovePayload,
+	PreviewAzionePayload
 } from './messages';
 export { buildEditPrompt } from './prompt';
 export { createTauriPreviewServer } from './preview-server';

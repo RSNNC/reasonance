@@ -738,6 +738,12 @@ test('mette la pagina in una finestra e la riporta dal comando; il «…» ha le
 	await inFinestra.click();
 	await expect(inFinestra).toHaveAttribute('aria-pressed', 'true');
 	await expect(palco.getByText('La pagina è in una finestra sua')).toBeVisible();
+	// la barra non cambia forma (giudizio dell'app, B1 e M1): il «…» c'è, acceso, e il titolo dice sempre «com'è adesso»
+	await expect(palco.getByRole('button', { name: 'Altro sulla pagina' })).not.toHaveAttribute(
+		'aria-disabled',
+		'true'
+	);
+	await expect(palco.locator('[data-anteprima-titolo]')).toHaveText("com'è adesso");
 	await page.waitForTimeout(600);
 	await foto(page, PERSONA, '12-pagina-in-una-finestra');
 	// lo stesso comando, premuto, la riporta (premuto vuol dire «riportala»); un doppio clic la riporta e basta (non la ristacca)

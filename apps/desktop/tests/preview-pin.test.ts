@@ -218,3 +218,126 @@ test('il ponte dice Esc e Ctrl W alla pagina che lo ospita, e solo il tasto', as
 		window.parent.removeEventListener('message', ascolta);
 	}
 });
+
+/**
+ * M5 del giudizio dell'app: Esc dentro il sito non deve chiudere la finestra staccata quando serve al sito. Il ponte dice Esc in bolla,
+ * dopo il sito: se il sito l'ha preso (`preventDefault()`) o aveva una finestrella aperta (un `<dialog>`, `aria-modal`), non dice niente.
+ */
+test('Esc che serve al sito (preventDefault, una finestrella aperta) non arriva a chi ospita la pagina', async () => {
+	const visti: Record<string, unknown>[] = [];
+	const ascolta = (e: MessageEvent) => {
+		if ((e.data as { source?: string } | null)?.source === 'reasonance-preview-evt')
+			visti.push(e.data as Record<string, unknown>);
+	};
+	window.parent.addEventListener('message', ascolta);
+	const esc = (alvo: EventTarget = document) =>
+		alvo.dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+		);
+	const attesa = () => new Promise((r) => setTimeout(r, 50));
+	try {
+		window.postMessage({ source: CMD, type: 'preview:setMode', mode: 'browse' }, '*');
+		await tick();
+
+		// 1) il sito prende Esc e dice di averlo preso: non è della finestra
+		const suo = (e: KeyboardEvent) => e.key === 'Escape' && e.preventDefault();
+		document.addEventListener('keydown', suo);
+		esc();
+		document.removeEventListener('keydown', suo);
+		await attesa();
+		expect(visti, 'il sito ha preso Esc con preventDefault').toEqual([]);
+
+		// 2) una finestrella del sito è aperta (un `<dialog>` aperto da `showModal()`: il browser la chiude da sé, senza preventDefault)
+		const d = document.createElement('dialog');
+		d.setAttribute('data-test-target', '');
+		d.textContent = 'una finestrella del sito';
+		document.body.appendChild(d);
+		d.showModal();
+		esc(d);
+		d.close();
+		await attesa();
+		expect(visti, 'una finestrella aperta: Esc serve a lei').toEqual([]);
+
+		// … anche una che il sito disegna da sé (aria-modal)
+		const m = document.createElement('div');
+		m.setAttribute('data-test-target', '');
+		m.setAttribute('aria-modal', 'true');
+		document.body.appendChild(m);
+		esc();
+		m.remove();
+		await attesa();
+		expect(visti, 'aria-modal: Esc serve a lei').toEqual([]);
+
+		// 3) un sito che ferma la propagazione (una libreria di finestrelle) non lo fa arrivare in bolla
+		const ferma = (e: KeyboardEvent) => e.key === 'Escape' && e.stopPropagation();
+		document.addEventListener('keydown', ferma);
+		esc();
+		document.removeEventListener('keydown', ferma);
+		await attesa();
+		expect(visti, 'propagazione fermata').toEqual([]);
+
+		// 4) un sito che non fa niente con Esc: lo si dice (la finestra staccata riporta la pagina)
+		esc();
+		await attesa();
+		expect(visti).toEqual([
+			{ source: 'reasonance-preview-evt', type: 'preview:tasto', tasto: 'esc' }
+		]);
+	} finally {
+		window.parent.removeEventListener('message', ascolta);
+		document.querySelectorAll('[data-test-target]').forEach((e) => e.remove());
+	}
+});
+
+/**
+ * M8: il ponte dice quale pagina del sito è aperta, perché riportando la pagina nel risultato torni quella: dentro `preview:ready`
+ * (un caricamento nuovo) e con `preview:dove` quando l'indirizzo cambia senza ricaricare (pushState, replaceState, un'ancora).
+ */
+test('il ponte dice la pagina aperta: nel «pronta» e, quando l’indirizzo cambia senza ricaricare, in «dove»', async () => {
+	// «pronta»: in una pagina nuova (una cornice) il ponte dice il suo indirizzo
+	const cornice = document.createElement('iframe');
+	// una pagina vera dello stesso server (non `about:blank`, dove la storia non si può scrivere)
+	cornice.src = '/src/app.html';
+	document.body.appendChild(cornice);
+	await new Promise((r) => cornice.addEventListener('load', r, { once: true }));
+	const prima: Record<string, unknown>[] = [];
+	const ascolta = (e: MessageEvent) => {
+		if ((e.data as { source?: string } | null)?.source === 'reasonance-preview-evt')
+			prima.push(e.data as Record<string, unknown>);
+	};
+	window.addEventListener('message', ascolta);
+	try {
+		const s = cornice.contentDocument!.createElement('script');
+		s.textContent = previewBridgeSource;
+		cornice.contentDocument!.body.appendChild(s);
+		await new Promise((r) => setTimeout(r, 100));
+		const pronta = prima.find((v) => v.type === 'preview:ready');
+		expect(pronta, 'la cornice ha detto «pronta»').toBeDefined();
+		expect(pronta!.href).toBe(cornice.contentWindow!.location.href);
+
+		// «dove»: pushState, replaceState, un'ancora e i tasti indietro e avanti
+		prima.length = 0;
+		const w = cornice.contentWindow!;
+		const base = w.location.href.split('#')[0]!;
+		w.history.pushState({}, '', '#uno');
+		w.history.replaceState({}, '', '#due');
+		w.location.hash = 'tre';
+		await new Promise((r) => setTimeout(r, 100));
+		expect(prima.filter((v) => v.type === 'preview:dove').map((v) => v.href)).toEqual([
+			`${base}#uno`,
+			`${base}#due`,
+			`${base}#tre`
+		]);
+		// un indirizzo che non cambia non si ridice
+		prima.length = 0;
+		w.history.replaceState({}, '', '#tre');
+		await new Promise((r) => setTimeout(r, 50));
+		expect(prima.filter((v) => v.type === 'preview:dove')).toEqual([]);
+		// e il sito continua a funzionare: la storia si naviga come prima
+		w.history.back();
+		await new Promise((r) => setTimeout(r, 100));
+		expect(w.location.href.startsWith(base)).toBe(true);
+	} finally {
+		window.removeEventListener('message', ascolta);
+		cornice.remove();
+	}
+});

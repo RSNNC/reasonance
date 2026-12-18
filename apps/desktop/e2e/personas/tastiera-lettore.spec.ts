@@ -1265,6 +1265,13 @@ test('la pagina in una finestra e il «…» solo con la tastiera: il fuoco, gli
 	await page.keyboard.press('Enter');
 	await expect(inFinestra).toHaveAttribute('aria-pressed', 'true');
 	await expect(palco.getByText('La pagina è in una finestra sua')).toBeVisible();
+	// il «…» resta raggiungibile da tastiera con la pagina in una finestra (B1): Invio lo apre, il fuoco entra, Esc lo chiude e lo riporta
+	await altro.focus();
+	await page.keyboard.press('Enter');
+	await expect(menu.getByRole('button', { name: 'Ricarica la pagina' })).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(menu).toHaveCount(0);
+	await expect(altro).toBeFocused();
 	const riporta = palco.getByRole('button', { name: 'Riportala nel risultato' });
 	await riporta.focus();
 	await page.keyboard.press('Enter');

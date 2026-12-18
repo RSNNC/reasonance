@@ -21,9 +21,21 @@ import {
 	createTauriPreviewServer,
 	PREVIEW_PART_EVENT,
 	PREVIEW_PARTS_SYNC_EVENT,
-	PREVIEW_RIPORTA_EVENT
+	PREVIEW_RIPORTA_EVENT,
+	PREVIEW_RICARICA_EVENT,
+	PREVIEW_STATO_EVENT,
+	PREVIEW_PRONTA_EVENT,
+	PREVIEW_DOVE_EVENT,
+	PREVIEW_AZIONE_EVENT
 } from '../preview';
-import type { PreviewPartPayload, PreviewPartsSyncPayload, PreviewSource } from '../preview';
+import type {
+	PreviewAzionePayload,
+	PreviewDovePayload,
+	PreviewPartPayload,
+	PreviewPartsSyncPayload,
+	PreviewSource,
+	PreviewStatoPayload
+} from '../preview';
 import type { DevServer, SuggestedCommand } from '../preview/preview-server';
 import { anteprimaPrestata, wirePilotDriver } from '../preview/pilot-driver';
 import { inTauri, browserDevProbe, TUTTE_LE_CLI } from '../transport/cli';
@@ -270,12 +282,88 @@ export class Finestra {
 				selettori: this.previewStore.selected.map((s) => s.selector),
 				segnati: [...this.previewStore.segnati]
 			};
-			void import('@tauri-apps/api/event')
-				.then(({ emitTo }) => emitTo('preview-detached', PREVIEW_PARTS_SYNC_EVENT, carico))
-				.catch(() => {
-					/* la finestra staccata non c'è più */
-				});
+			void this.#allaStaccata(PREVIEW_PARTS_SYNC_EVENT, carico);
 		});
+		// … e ciò che non può sapere da sé: se il sito è spento (la finestra mostra la pagina spenta, come nel disegno), il sito nuovo
+		// quando riparte, e ciò che serve alla pagina spenta (B1 e M3 del giudizio dell'app)
+		$effect(() => {
+			if (!inTauri() || !this.staccata) return;
+			void this.#allaStaccata(PREVIEW_STATO_EVENT, this.#statoPerLaStaccata());
+		});
+		// La finestra staccata dice «ci sono» quando i suoi ascolti sono attivi (altrimenti ciò che si manda mentre si apre va perso), la
+		// pagina che sta mostrando (M8) e i gesti della sua pagina spenta
+		this.#ascolta<PreviewDovePayload>(PREVIEW_DOVE_EVENT, (p) => {
+			if (this.staccata && typeof p?.url === 'string' && p.url.length <= 4000)
+				this.previewStore.dove(p.url);
+		});
+		this.#ascolta<PreviewAzionePayload>(PREVIEW_AZIONE_EVENT, (a) => {
+			if (this.staccata) void this.#gestoDellaStaccata(a);
+		});
+		this.#ascolta<void>(PREVIEW_PRONTA_EVENT, () => {
+			if (!this.staccata) return;
+			void this.#allaStaccata(PREVIEW_STATO_EVENT, this.#statoPerLaStaccata());
+			void this.#allaStaccata(PREVIEW_PARTS_SYNC_EVENT, {
+				selettori: this.previewStore.selected.map((s) => s.selector),
+				segnati: [...this.previewStore.segnati]
+			} satisfies PreviewPartsSyncPayload);
+		});
+	}
+
+	/** Un ascolto sul bus di Tauri che dura quanto l'effetto che lo chiama (solo nell'app vera). */
+	#ascolta<T>(evento: string, quando: (carico: T) => void): void {
+		$effect(() => {
+			if (!inTauri()) return;
+			let stop: (() => void) | undefined;
+			let vivo = true;
+			void (async () => {
+				const { listen } = await import('@tauri-apps/api/event');
+				const un = await listen<T>(evento, (e) => quando(e.payload));
+				if (vivo) stop = un;
+				else un();
+			})();
+			return () => {
+				vivo = false;
+				stop?.();
+			};
+		});
+	}
+
+	/** Un evento alla finestra staccata (c'è solo in Tauri, e solo mentre è aperta: se non c'è più, non è un errore). */
+	async #allaStaccata(evento: string, carico?: unknown): Promise<void> {
+		try {
+			const { emitTo } = await import('@tauri-apps/api/event');
+			await emitTo('preview-detached', evento, carico);
+		} catch {
+			/* la finestra staccata non c'è più */
+		}
+	}
+
+	/** Ciò che la finestra staccata non può sapere da sé (`PREVIEW_STATO_EVENT`). */
+	#statoPerLaStaccata(): PreviewStatoPayload {
+		const s = this.previewStore.source;
+		return {
+			sorgente: s ? { value: s.value, label: s.label } : null,
+			giro: this.previewStore.giroRicarica,
+			nomeAi: this.ai.nome,
+			lavora: ui.agenteLavora,
+			cartella: this.store.current?.projectDir ?? '',
+			comando: this.devSuggestion?.commandLine ?? '',
+			occupato: this.devBusy,
+			errore: this.devError
+		};
+	}
+
+	/**
+	 * I tre gesti della pagina spenta che sta nella finestra staccata: sono della finestra principale, che ha il server e la cartella. Il
+	 * comando e l'indirizzo vengono dalla persona (li ha scritti nei campi della pagina spenta, come nel risultato); la cartella no: è
+	 * quella della chat, che questa finestra conosce meglio di un messaggio.
+	 */
+	async #gestoDellaStaccata(a: PreviewAzionePayload): Promise<void> {
+		if (a?.tipo === 'avvia' && typeof a.comando === 'string' && a.comando.length <= 1000)
+			await this.avviaServer(a.comando, { mostra: false });
+		else if (a?.tipo === 'cartella') await this.cartellaInAnteprima(this.store.current?.projectDir);
+		else if (a?.tipo === 'indirizzo' && typeof a.url === 'string' && a.url.length <= 4000)
+			await this.apriIndirizzo(a.url);
 	}
 
 	// ---------- Il palco ----------
@@ -439,7 +527,11 @@ export class Finestra {
 			/* la cartella non c'è più, o non ha più una pagina: si torna puliti */
 		}
 	}
-	avviaServer = async (comando: string): Promise<void> => {
+	/** `mostra: false`: la richiesta viene dalla pagina spenta della finestra staccata, e il risultato di questa finestra non si tocca. */
+	avviaServer = async (
+		comando: string,
+		{ mostra = true }: { mostra?: boolean } = {}
+	): Promise<void> => {
 		const server = this.previewServer;
 		const dir = this.store.current?.projectDir;
 		if (!server || !dir || this.devBusy) return;
@@ -450,7 +542,7 @@ export class Finestra {
 			this.devServer = info;
 			const url = await server.serveUpstream(info.url);
 			this.previewStore.setSource({ kind: 'url', value: url, label: info.url });
-			this.mostraAnteprima();
+			if (mostra) this.mostraAnteprima();
 		} catch (e) {
 			// l'errore VERO del processo: il comando può essere sbagliato su un altro sistema
 			this.devError = e instanceof Error ? e.message : String(e);
@@ -525,7 +617,12 @@ export class Finestra {
 	ritorni = $state(0);
 	stacca = async (): Promise<void> => {
 		if (!this.previewStore.source) return;
-		await this.#staccaIndirizzo(this.previewStore.source.value);
+		// la pagina che si guarda, non la prima del sito: la finestra la apre dove la persona è arrivata (M8, nell'altro verso)
+		await this.#staccaIndirizzo(this.previewStore.indirizzo);
+	};
+	/** «Ricarica la pagina» del menu «…» con la pagina in una finestra sua: la pagina da ricaricare è là, e glielo si dice (B1). */
+	ricaricaStaccata = async (): Promise<void> => {
+		if (this.staccata) await this.#allaStaccata(PREVIEW_RICARICA_EVENT);
 	};
 	/**
 	 * «Apri il collegamento in una nuova finestra» (menu di WebKit), `window.open` o `target="_blank"` (#429): il lato Rust non

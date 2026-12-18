@@ -7,7 +7,11 @@
 	import PaginaStaccata from '#lib/interfaccia/risultato/PaginaStaccata.svelte';
 
 	const store = createPreviewStore();
-	store.setSource({ kind: 'url', value: '/dev/preview-fixture', label: 'fixture' });
+	// `?sito=spento`: la finestra col sito spento (la pagina spenta, «Indica una parte» che dice perché), per le foto fianco a fianco con il disegno
+	const spento =
+		typeof location !== 'undefined' &&
+		new URLSearchParams(location.search).get('sito') === 'spento';
+	if (!spento) store.setSource({ kind: 'url', value: '/dev/preview-fixture', label: 'fixture' });
 	/** Quante volte la finestra ha chiesto di riportare la pagina (il comando, Esc, Ctrl W): nell'app lo ascolta la finestra principale. */
 	let riportata = $state(0);
 	/** Il campo finto della chat: le parti arrivate dalla finestra. */
@@ -29,6 +33,12 @@
 			nome="Ciclofficina Rossi"
 			onParte={(p, s) => campo.applySelection(p, s)}
 			onRiporta={() => riportata++}
+			nomeAi="Claude"
+			cartella="/progetti/ciclofficina"
+			devSuggestion={spento ? { manager: 'npm', script: 'dev', commandLine: 'npm run dev' } : null}
+			onStartDev={() => {}}
+			onOpenFolder={() => {}}
+			onOpenUrl={() => {}}
 		/>
 	</div>
 	<aside aria-label="Campo finto della chat">
