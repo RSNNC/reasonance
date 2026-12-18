@@ -240,3 +240,179 @@ test('l’indirizzo si legge senza protocollo e senza la barra finale; un percor
 	expect(indirizzoCorto('http://localhost:3000/a/')).toBe('localhost:3000/a/');
 	expect(indirizzoCorto(' http://x.it/?q=1 ')).toBe('x.it/?q=1');
 });
+
+// ── Dopo il giudizio dell'app: B1, M1, M3, M4, M6 ───────────────────────────────────────────────────────────────────────────
+const rettangolo = (e: { element: () => Element }) => e.element().getBoundingClientRect();
+
+test('B1: con la pagina in una finestra il «…» resta acceso al suo posto e «In una finestra» non si sposta', async () => {
+	const onRicarica = vi.fn();
+	const s = await palco({ ...vivo, onRicarica });
+	const stacca = s.getByRole('button', { name: 'In una finestra' });
+	const altro = s.getByRole('button', { name: 'Altro sulla pagina' });
+	const prima = { stacca: rettangolo(stacca), altro: rettangolo(altro) };
+	await s.rerender({ ...vivo, onRicarica, staccata: true, onRiporta: vi.fn() });
+	// la barra non cambia forma per un cambio di stato: il comando appena premuto sta dov'era, e il «…» c'è
+	await expect.element(altro).toBeVisible();
+	await expect.element(altro).not.toHaveAttribute('aria-disabled');
+	for (const [nome, c] of [
+		['stacca', stacca],
+		['altro', altro]
+	] as const) {
+		const dopo = rettangolo(c);
+		for (const lato of ['left', 'right', 'top', 'bottom'] as const)
+			expect(Math.abs(dopo[lato] - prima[nome][lato]), `${nome}.${lato}`).toBeLessThanOrEqual(1);
+	}
+	// il menu si apre e «Ricarica la pagina» arriva dove deve (la finestra staccata)
+	await altro.click();
+	const menu = document.querySelector<HTMLElement>('.menu.menu--comandi')!;
+	expect(menu).not.toBeNull();
+	expect([...menu.querySelectorAll('.menu__voce')].map((v) => v.textContent?.trim())).toEqual([
+		'Ricarica la pagina',
+		'Apri nel browser',
+		'Spegni il sito'
+	]);
+	(menu.querySelector('[data-ricarica]') as HTMLElement).click();
+	expect(onRicarica).toHaveBeenCalledTimes(1);
+	await expect.poll(() => document.querySelector('.menu')).toBeNull();
+});
+
+test('B1: «Spegni il sito» dal menu con la pagina staccata fa quello che fa sempre, e il menu resta aperto finché non si sceglie', async () => {
+	const onFermaServer = vi.fn();
+	const s = await palco({ ...vivo, onFermaServer, staccata: true, onRiporta: vi.fn() });
+	await s.getByRole('button', { name: 'Altro sulla pagina' }).click();
+	(document.querySelector('[data-spegni]') as HTMLElement).click();
+	expect(onFermaServer).toHaveBeenCalledTimes(1);
+	// il sito si spegne: il «…» si spegne e il menu non resta aperto
+	await s.rerender({ ...vivo, spenta: true, staccata: true, onRiporta: vi.fn() });
+	await expect
+		.element(s.getByRole('button', { name: 'Altro sulla pagina' }))
+		.toHaveAttribute('aria-disabled', 'true');
+	await expect.poll(() => document.querySelector('.menu')).toBeNull();
+});
+
+test('M1: il titolo accanto alle schede dice «com’è adesso» anche con la pagina in una finestra, e «spenta» col sito spento', async () => {
+	const s = await palco({ ...vivo, staccata: true, onRiporta: vi.fn() });
+	const titolo = () => document.querySelector('[data-anteprima-titolo]')?.textContent?.trim();
+	expect(titolo()).toBe("com'è adesso");
+	await s.rerender({ ...vivo, spenta: true, staccata: true, onRiporta: vi.fn() });
+	expect(titolo()).toBe('spenta');
+	// e la frase «in una finestra» non è più un titolo da nessuna parte
+	expect(document.body.textContent).not.toMatch(/in una finestra\s*$/m);
+});
+
+test('M3: nella finestra staccata «Indica una parte» spento dice «quando il sito è acceso» se il sito è spento, «quando c’è una pagina» finché si carica', async () => {
+	const store = staccata();
+	const s = await render(PaginaStaccata, {
+		store,
+		nome: 'Ciclofficina Rossi',
+		onParte: vi.fn(),
+		onRiporta: vi.fn()
+	});
+	const indica = s.getByRole('button', { name: 'Indica una parte' });
+	await expect.element(indica).toHaveAttribute('aria-disabled', 'true');
+	await expect.element(indica).toHaveAttribute('title', 'Quando c’è una pagina');
+	store.setSource(null); // il sito si spegne
+	await expect
+		.element(indica)
+		.toHaveAttribute('title', 'Indica una parte, quando il sito è acceso');
+	store.setSource({ kind: 'url', value: 'about:blank', label: 'sito' });
+	store.setReady();
+	await expect.element(indica).not.toHaveAttribute('aria-disabled');
+	await expect.element(indica).not.toHaveAttribute('title');
+});
+
+test('M3: col sito spento la finestra staccata mostra la pagina spenta, con le sue scelte che chiedono alla finestra principale', async () => {
+	const store = createPreviewStore();
+	const avvia = vi.fn();
+	const cartella = vi.fn();
+	const indirizzo = vi.fn();
+	const s = await render(PaginaStaccata, {
+		store,
+		nome: 'Ciclofficina Rossi',
+		onParte: vi.fn(),
+		onRiporta: vi.fn(),
+		nomeAi: 'Claude',
+		cartella: '/progetti/ciclofficina',
+		devSuggestion: { manager: 'npm', script: 'dev', commandLine: 'npm run dev' },
+		onStartDev: avvia,
+		onOpenFolder: cartella,
+		onOpenUrl: indirizzo
+	});
+	// la finestra del sistema ha la sua altezza (`.staccata-finestra`, 100vh): nel banco la si dà al contenitore
+	(s.container as HTMLElement).style.blockSize = '700px';
+	await expect.element(s.getByText('Il sito è spento')).toBeVisible();
+	await s.getByRole('button', { name: /Avvia il progetto/ }).click();
+	expect(avvia).toHaveBeenCalledWith('npm run dev');
+	await s.getByRole('button', { name: /Mostra il sito della cartella/ }).click();
+	expect(cartella).toHaveBeenCalledTimes(1);
+	await s.getByRole('button', { name: /Apri un indirizzo/ }).click();
+	await s.getByLabelText(/indirizzo/i).fill('http://localhost:5173');
+	await s.getByRole('button', { name: 'Apri' }).click();
+	expect(indirizzo).toHaveBeenCalledWith('http://localhost:5173');
+});
+
+test('M4: la finestra staccata si apre con il fuoco su «Indica una parte»', async () => {
+	const s = await render(PaginaStaccata, {
+		store: staccata(),
+		nome: '',
+		onParte: vi.fn(),
+		onRiporta: vi.fn()
+	});
+	await expect
+		.poll(() => document.activeElement)
+		.toBe(s.getByRole('button', { name: 'Indica una parte' }).element());
+});
+
+// ── M6: la pagina che torna sfuma sopra il riquadro, e le altre viste non sfumano ───────────────────────────────────────────
+test('M6: tornando dalla finestra la pagina sfuma sopra il riquadro (un id solo, nessun vuoto); passando a «La cartella» con la pagina staccata nessuna vista sfuma', async () => {
+	// qui serve il movimento vero: i tempi dei token, non quelli di «meno movimento»
+	document.documentElement.removeAttribute('data-movimento');
+	try {
+		const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+		const onRiporta = vi.fn();
+		const s = await palco({ ...vivo, staccata: true, onRiporta });
+		const sotto = () => document.querySelector<HTMLElement>('.anteprima__altrove');
+		const pagina = () => document.querySelector<HTMLElement>('.anteprima__finestra');
+		/** Le durate delle animazioni in corso sulla pagina: Svelte ne parte una di durata zero (il ritardo) prima di quella vera. */
+		const durate = () =>
+			(pagina()?.getAnimations() ?? [])
+				.map((a) => Number((a.effect as KeyframeEffect).getTiming().duration))
+				.filter((d) => d > 0);
+		expect(sotto()).not.toBeNull();
+		expect(pagina()).toBeNull();
+		// 1) un cambio di vista con la pagina staccata: la nuova vista appare e basta, e il riquadro se ne va subito
+		await s.rerender({ ...vivo, staccata: true, onRiporta, modo: 'code' });
+		for (let i = 0; i < 4; i++) await frame();
+		expect(pagina()).not.toBeNull();
+		expect(durate(), 'la vista nuova non deve sfumare').toEqual([]);
+		expect(sotto(), 'il riquadro non resta mentre si cambia vista').toBeNull();
+		// 2) il ritorno vero: la pagina sfuma (solo l'opacità, per --t-dissolvenza) e il riquadro resta sotto finché lei è arrivata
+		await s.rerender({ ...vivo, staccata: true, onRiporta, modo: 'preview' });
+		await s.rerender({ ...vivo, staccata: false, onRiporta, modo: 'preview' });
+		const dissolvenza = parseFloat(
+			getComputedStyle(document.documentElement).getPropertyValue('--t-dissolvenza')
+		);
+		await vi.waitFor(() => expect(durate()).toEqual([dissolvenza]));
+		expect(sotto(), 'il riquadro resta sotto mentre la pagina arriva').not.toBeNull();
+		expect(
+			sotto()!.hasAttribute('id'),
+			'un solo pannello: il riquadro che se ne va non è più «il pannello»'
+		).toBe(false);
+		expect(document.querySelectorAll('#pannello-palco').length).toBe(1);
+		expect(sotto()!.inert).toBe(true);
+		// stanno nella stessa cella: il riquadro non spinge la pagina più in basso
+		expect(
+			Math.abs(pagina()!.getBoundingClientRect().top - sotto()!.getBoundingClientRect().top)
+		).toBeLessThanOrEqual(1);
+		// finita la dissolvenza il riquadro non c'è più
+		await expect.poll(sotto, { timeout: dissolvenza + 1500 }).toBeNull();
+		// 3) la pagina che torna mentre si guarda «La cartella» (il riquadro non c'era): non c'è niente da sfumare
+		await s.rerender({ ...vivo, staccata: true, onRiporta, modo: 'code' });
+		for (let i = 0; i < 4; i++) await frame();
+		await s.rerender({ ...vivo, staccata: false, onRiporta, modo: 'code' });
+		for (let i = 0; i < 4; i++) await frame();
+		expect(durate(), 'tornata mentre si guarda la cartella: niente sfuma').toEqual([]);
+	} finally {
+		document.documentElement.setAttribute('data-movimento', 'ridotto');
+	}
+});

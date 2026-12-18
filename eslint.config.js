@@ -23,6 +23,8 @@ export default ts.config(
 			'**/playwright-report/',
 			'**/test-results/',
 			'**/e2e-tauri/',
+			// le foto e i file di appoggio delle prove (gitignored, `screenshot-app-test/`): non sono codice del progetto
+			'**/screenshot-app-test/',
 			'**/src/lib/paraglide/',
 			// SnapDOM già montato (lo scatto della regione nell'anteprima, #222): codice di terzi, non si controlla
 			'**/src/lib/preview/vendor/',

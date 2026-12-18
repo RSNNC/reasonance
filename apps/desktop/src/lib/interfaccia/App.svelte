@@ -456,7 +456,11 @@
 				onFermaServer={previewServer && finestra.devServer
 					? daAdesso(finestra.fermaServer)
 					: undefined}
-				onRicarica={previewStore.source ? daAdesso(() => pagina?.ricarica()) : undefined}
+				onRicarica={previewStore.source
+					? daAdesso(() =>
+							finestra.staccata ? void finestra.ricaricaStaccata() : pagina?.ricarica()
+						)
+					: undefined}
 				indica={{
 					acceso: previewStore.mode === 'select',
 					pronto: !!previewStore.source && previewStore.ready,

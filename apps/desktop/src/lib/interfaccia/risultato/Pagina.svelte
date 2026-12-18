@@ -101,7 +101,8 @@
 		src[1 - i] = '';
 	}
 	$effect(() => {
-		const v = store.source?.value ?? '';
+		// la pagina aperta, se la persona ha seguito un link dentro il sito (anche in un'altra finestra: M8); se no la prima
+		const v = store.indirizzo;
 		if (v === caricata) return;
 		caricata = v;
 		if (!v) {
@@ -111,9 +112,9 @@
 		}
 		carica(v);
 	});
-	/** Ricarica la pagina, con il taglio. */
+	/** Ricarica la pagina com'è adesso (quella aperta, non la prima del sito), con il taglio. */
 	export function ricarica(): void {
-		const v = store.source?.value;
+		const v = store.indirizzo;
 		if (!v) return;
 		const dietro = 1 - davanti;
 		src[dietro] = '';
@@ -227,11 +228,13 @@
 		}
 		if (d.type === 'preview:ready') {
 			passaDavanti(i);
+			paginaAperta(d.href);
 			store.setReady();
 			manda({ type: 'preview:setMode', mode: store.mode });
 			manda({ type: 'preview:theme', theme: readPreviewTheme() });
 			if (store.segnati.length) manda({ type: 'preview:mark', selectors: [...store.segnati] });
 		} else if (i !== davanti) return;
+		else if (d.type === 'preview:dove') paginaAperta(d.href);
 		else if (d.type === 'preview:selected') {
 			store.applySelection(d.element, d.selected);
 			const n = store.selected.length;
@@ -251,6 +254,14 @@
 		} else if (d.type === 'preview:esc') smettiDiIndicare();
 		else if (d.type === 'preview:tasto' && (d.tasto === 'esc' || d.tasto === 'chiudi'))
 			onTasto?.(d.tasto);
+	}
+
+	/**
+	 * Il ponte dice quale pagina del sito è aperta (M8): la si ricorda nello store, così chi sposta la pagina in un'altra finestra, o la
+	 * riporta qui, la apre su quella e non sulla prima. È già quella caricata: l'effetto che carica la pagina non deve ricaricarla.
+	 */
+	function paginaAperta(href: string | undefined): void {
+		if (href && store.dove(href)) caricata = store.indirizzo;
 	}
 
 	// La foto per la casa: quando il sito è pronto e si è assestato, una volta per sorgente.

@@ -132,6 +132,75 @@ for (const [nome, movimento] of [
 		if (curva.join() !== PAROLE.linear!.join()) expect(meta.opacita).toBeGreaterThan(0.55);
 	});
 
+// M6 del giudizio dell'app: con la pagina in una finestra, passare a «La cartella» o «La storia» non deve far sfumare quelle viste (la
+// dissolvenza è del ritorno, non di ogni cambio di ramo); e il ritorno vero fa sfumare la pagina **sopra** il riquadro «La pagina è in una
+// finestra sua», che resta sotto per quanto lei ci mette ad arrivare (niente vuoto in mezzo, e un solo pannello nell'albero).
+test('con la pagina in una finestra le altre viste non sfumano; il ritorno sfuma la pagina sopra il riquadro (M6)', async ({
+	page
+}) => {
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await apri(page);
+	const dissolvenza = ms(await token(page, '--t-dissolvenza'));
+	await page.locator('#palco').getByRole('button', { name: 'In una finestra' }).click();
+	await expect(page.getByText('La pagina è in una finestra sua')).toBeVisible();
+
+	/** Le durate (ms) delle animazioni vere sulla vista che c'è adesso, dopo qualche fotogramma (Svelte ne parte prima una di durata zero). */
+	const sfumature = () =>
+		page.evaluate(async () => {
+			for (let i = 0; i < 4; i++) await new Promise((ok) => requestAnimationFrame(() => ok(null)));
+			const el = document.querySelector('#palco .anteprima__finestra');
+			return (el?.getAnimations() ?? [])
+				.map((a) => Number((a.effect as KeyframeEffect).getTiming().duration))
+				.filter((d) => d > 0);
+		});
+	for (const vista of ['La cartella', 'La storia']) {
+		await page.getByRole('tab', { name: vista }).click();
+		await expect(page.locator('#palco .anteprima__finestra')).toBeVisible();
+		expect(await sfumature(), `«${vista}» con la pagina staccata non deve sfumare`).toEqual([]);
+		await expect(page.locator('#palco .anteprima__altrove')).toHaveCount(0);
+	}
+	await page.getByRole('tab', { name: 'La pagina' }).click();
+	await expect(page.locator('#palco .anteprima__altrove')).toBeVisible();
+	expect(await page.locator('#palco .anteprima__altrove').getAttribute('id')).toBe(
+		'pannello-palco'
+	);
+
+	// il ritorno vero: la pagina arriva sopra il riquadro, che le resta sotto per `--t-dissolvenza`
+	const r = await page.evaluate(async () => {
+		document.querySelector<HTMLElement>('#palco .anteprima__altrove [data-riporta]')!.click();
+		await new Promise<void>((ok) => {
+			const f = () =>
+				document.querySelector('#palco .anteprima__finestra') ? ok() : requestAnimationFrame(f);
+			f();
+		});
+		await new Promise((ok) => requestAnimationFrame(() => ok(null)));
+		await new Promise((ok) => requestAnimationFrame(() => ok(null)));
+		const sotto = document.querySelector('#palco .anteprima__altrove') as HTMLElement | null;
+		const pagina = document.querySelector('#palco .anteprima__finestra') as HTMLElement;
+		return {
+			riquadroSotto: !!sotto,
+			stessoPosto:
+				!!sotto &&
+				Math.abs(sotto.getBoundingClientRect().top - pagina.getBoundingClientRect().top) <= 1,
+			pannelli: document.querySelectorAll('#pannello-palco').length,
+			riquadroInerte: !!sotto && sotto.inert,
+			sfuma: pagina
+				.getAnimations()
+				.map((a) => Number((a.effect as KeyframeEffect).getTiming().duration))
+				.filter((d) => d > 0)
+		};
+	});
+	expect(r.riquadroSotto, 'il riquadro resta sotto mentre la pagina arriva').toBe(true);
+	expect(r.stessoPosto, 'il riquadro e la pagina stanno nella stessa cella').toBe(true);
+	expect(r.pannelli, 'un solo pannello nell’albero').toBe(1);
+	expect(r.riquadroInerte).toBe(true);
+	expect(r.sfuma).toEqual([dissolvenza]);
+	// finita la dissolvenza il riquadro non c'è più
+	await expect(page.locator('#palco .anteprima__altrove')).toHaveCount(0, {
+		timeout: dissolvenza + 2000
+	});
+});
+
 // Per misurare ciò che si vede (non solo ciò che il runtime dichiara): con `E2E_VIDEO_DIR=<cartella nuova>` registra il ritorno della pagina
 // e il menu «…» che si apre e si chiude, uno dopo l'altro e a velocità vera; il video si dà a `movimento-visibile.mjs` della skill del
 // design system (quanto dura davvero, quanto sfuma, dove). Senza la variabile non fa niente.

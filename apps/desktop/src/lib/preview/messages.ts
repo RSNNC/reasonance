@@ -69,6 +69,69 @@ export interface PreviewPartsSyncPayload {
  */
 export const PREVIEW_RIPORTA_EVENT = 'reasonance://preview-riporta';
 
+/**
+ * Evento Tauri: **finestra principale → finestra staccata**, «Ricarica la pagina» del menu «…» (giudizio dell'app, B1): con la pagina
+ * in una finestra sua il «…» resta nella testata, e la pagina da ricaricare sta nell'altra finestra. Non porta niente.
+ */
+export const PREVIEW_RICARICA_EVENT = 'reasonance://preview-ricarica';
+
+/**
+ * Evento Tauri: **finestra principale → finestra staccata**, ciò che la finestra staccata non può sapere da sé: se il sito è acceso o
+ * spento (e, spento, ciò che serve alla pagina spenta: «Avvia il progetto», «Mostra il sito della cartella», «Apri un indirizzo»),
+ * il sito nuovo quando riparte, e se l'AI lavora. Nel disegno la pagina spenta è dentro la pagina che si sposta nella finestra: con la
+ * pagina staccata e il sito spento la finestra mostra «Il sito è spento» (`#finestra` + «Spegni il sito»). Si manda a ogni cambio e a
+ * ogni `PREVIEW_PRONTA_EVENT`.
+ */
+export const PREVIEW_STATO_EVENT = 'reasonance://preview-stato';
+
+export interface PreviewStatoPayload {
+	/** Il sito che la finestra mostra, o `null` se il sito è spento: allora mostra la pagina spenta. */
+	sorgente: { value: string; label: string } | null;
+	/** Cresce quando lo stesso sito riparte (#286): la pagina in vista si ricarica anche se l'indirizzo è lo stesso. */
+	giro: number;
+	/** Il nome dell'AI della chat («Claude»), per «Puoi riaccenderlo tu, senza chiedere a Claude». */
+	nomeAi: string;
+	/** L'AI sta lavorando: la pagina spenta dice che la pagina arriva appena il sito è pronto. */
+	lavora: boolean;
+	/** La cartella del progetto della chat, per «Mostra il sito della cartella». */
+	cartella: string;
+	/** Il comando che avvia il progetto, se lo si è riconosciuto (`npm run dev`): senza, il sito spento è solo una cartella senza pagina. */
+	comando: string;
+	/** L'avvio è in corso, e l'errore dell'ultimo tentativo. */
+	occupato: boolean;
+	errore: string;
+}
+
+/**
+ * Evento Tauri: **finestra staccata → finestra principale**, «ci sono, ascolto»: la finestra si è appena aperta e i suoi ascolti sono
+ * attivi. La principale risponde con `PREVIEW_STATO_EVENT` e con le parti. Senza questo l'evento mandato mentre la finestra si apriva
+ * andrebbe perso.
+ */
+export const PREVIEW_PRONTA_EVENT = 'reasonance://preview-pronta';
+
+/**
+ * Evento Tauri: **finestra staccata → finestra principale**, la pagina che la finestra mostra adesso (M8 del giudizio dell'app): la
+ * persona ha seguito un link dentro il sito, e riportando la pagina nel risultato deve tornare **quella**, non la prima pagina del
+ * sito. L'indirizzo lo dice il ponte nel sito (`preview:ready`, `preview:dove`), e chi lo riceve lo accetta solo se è dello stesso
+ * sito (stessa origine) di quello che sta mostrando: l'indirizzo viene da una pagina non fidata.
+ */
+export const PREVIEW_DOVE_EVENT = 'reasonance://preview-dove';
+
+export interface PreviewDovePayload {
+	url: string;
+}
+
+/**
+ * Evento Tauri: **finestra staccata → finestra principale**, un gesto della pagina spenta (nella finestra staccata c'è, quando il sito
+ * è spento): le tre scelte sono della finestra principale, che ha il server e la cartella, e la finestra staccata le chiede.
+ */
+export const PREVIEW_AZIONE_EVENT = 'reasonance://preview-azione';
+
+export type PreviewAzionePayload =
+	| { tipo: 'avvia'; comando: string }
+	| { tipo: 'cartella'; percorso?: string }
+	| { tipo: 'indirizzo'; url: string };
+
 export interface SetModeCmd {
 	source: typeof PREVIEW_CMD;
 	type: 'preview:setMode';
@@ -143,6 +206,17 @@ export function readPreviewTheme(root: Element = document.documentElement): Prev
 export interface ReadyEvt {
 	source: typeof PREVIEW_EVT;
 	type: 'preview:ready';
+	/** L'indirizzo della pagina che il ponte ha trovato (`location.href`): serve a sapere quale pagina del sito si sta guardando (M8). */
+	href?: string;
+}
+/**
+ * La pagina cambia indirizzo senza ricaricarsi (un sito a pagina sola che usa `history.pushState`, un `#ancora`, i tasti indietro e
+ * avanti): il ponte lo dice, così chi la ospita sa sempre quale pagina è aperta. Un caricamento nuovo lo dice già `preview:ready`.
+ */
+export interface DoveEvt {
+	source: typeof PREVIEW_EVT;
+	type: 'preview:dove';
+	href: string;
 }
 export interface SelectedEvt {
 	source: typeof PREVIEW_EVT;
@@ -173,7 +247,7 @@ export interface ExternalEvt {
 	type: 'preview:external';
 	url: string;
 }
-export type PreviewEvent = ReadyEvt | SelectedEvt | EscEvt | TastoEvt | ExternalEvt;
+export type PreviewEvent = ReadyEvt | DoveEvt | SelectedEvt | EscEvt | TastoEvt | ExternalEvt;
 
 /** Type-guard: messaggio proveniente dall'anteprima (filtra il rumore di altri postMessage). */
 export function isPreviewEvent(d: unknown): d is PreviewEvent {

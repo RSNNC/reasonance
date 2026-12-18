@@ -1,7 +1,7 @@
 {
 	"$schema": "../gen/schemas/desktop-schema.json",
 	"identifier": "preview-detached",
-	"description": "Finestra staccata dell'Anteprima: può SOLO spedire alla chat le parti indicate e ascoltare quelle che restano nel campo. Nessun comando dell'app (filesystem, chiavi, agente): quelli restano concessi alla sola finestra `main` (capability `default`) e comunque sbarrati da `webview_guard::ensure_main`. Il sito dell'utente non gira nemmeno qui: gira nell'iframe interno, che è cross-origin e non vede l'IPC.",
+	"description": "Finestra staccata dell'Anteprima: può SOLO parlare sul bus degli eventi: spedire alla chat le parti indicate, dire «riportala nel risultato», quale pagina mostra e i gesti della pagina spenta, e ascoltare ciò che la finestra principale le dice (le parti che restano nel campo, se il sito è acceso, «ricarica»). Nessun comando dell'app (filesystem, chiavi, agente): quelli restano concessi alla sola finestra `main` (capability `default`) e comunque sbarrati da `webview_guard::ensure_main`. Il sito dell'utente non gira nemmeno qui: gira nell'iframe interno, che è cross-origin e non vede l'IPC.",
 	"windows": ["preview-detached"],
 	"permissions": [
 		"core:event:allow-emit",

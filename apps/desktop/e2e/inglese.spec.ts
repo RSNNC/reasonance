@@ -699,7 +699,7 @@ for (const tema of TEMI)
 			await page.keyboard.press('Escape');
 			await expect(indica).toHaveAttribute('aria-pressed', 'false');
 
-			// «In a separate window»: al posto della pagina, «Bring it back into the result» (al telefono non c'è)
+			// «In a separate window»: al posto della pagina, «Return the page to the result» (al telefono non c'è)
 			if (m.width >= 768) {
 				await page
 					.locator('#palco')

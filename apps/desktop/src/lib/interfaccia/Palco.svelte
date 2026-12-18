@@ -7,15 +7,19 @@
 	Dentro, la pagina (risultato/Pagina.svelte), la cartella (risultato/Cartella.svelte) e la storia
 	(risultato/Storia.svelte). Sulla pagina la testata ha «Indica una parte», «In una finestra» e «Altro sulla pagina»
 	(Ricarica la pagina, Apri nel browser, Spegni il sito, e in fondo l'indirizzo: #430); con la pagina in una finestra sua,
-	«In una finestra» resta, premuto (premuto vuol dire «riportala»), e al posto della pagina c'è «La pagina è in una finestra
-	sua · Riportala nel risultato» (#428). Col sito spento «Indica una parte», «In una finestra» e il «…» sono spenti e dicono
-	quando serviranno; un comando premuto resta attivo.
+	«In una finestra» resta, premuto (premuto vuol dire «riportala»), il «…» resta com'è (la barra non cambia forma: «Ricarica la
+	pagina» arriva alla finestra, «Apri nel browser» e «Spegni il sito» riguardano il sito), il titolo dice lo stesso «com'è adesso»,
+	e al posto della pagina c'è «La pagina è in una finestra sua · Riportala nel risultato» (#428, giudizio dell'app: B1, M1). Col
+	sito spento «Indica una parte», «In una finestra» e il «…» sono spenti e dicono quando serviranno; un comando premuto resta attivo.
+	Quando la pagina torna, il riquadro resta sotto e la pagina vi sfuma sopra (M6): né un vuoto in mezzo né una dissolvenza quando a
+	cambiare è solo la vista.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import Icona from '../aspetto/Icona.svelte';
 	import Menu from '../aspetto/Menu.svelte';
 	import { dissolvi, sale, scende } from '../aspetto/transizioni';
+	import type { TransitionConfig } from 'svelte/transition';
 	import { escPrima, gruppo } from '../aspetto/tastiera';
 	import { durata, ridotto } from '../aspetto/movimento';
 	import { untrack } from 'svelte';
@@ -145,10 +149,41 @@
 
 	let altro = $state(false);
 	let ancoraAltro = $state<HTMLElement>();
-	// col sito spento, o con la pagina in un'altra finestra, il «…» non c'è o è spento: un menu rimasto aperto si chiude
+	// col sito spento il «…» è spento: un menu rimasto aperto si chiude. Con la pagina in un'altra finestra resta com'è (B1): la barra non
+	// cambia forma per un cambio di stato, e le sue voci riguardano il sito, non la finestra in cui sta la pagina
 	$effect(() => {
-		if (spenta || staccata) altro = false;
+		if (spenta) altro = false;
 	});
+
+	// ---------- La pagina che torna dalla finestra sua (M6) ----------
+	/**
+	 * Il riquadro «La pagina è in una finestra sua» e la pagina stanno nella stessa cella: quando la pagina torna, il riquadro resta
+	 * sotto e la pagina vi sfuma sopra (`--t-dissolvenza`), invece di un vuoto in mezzo. Solo se a cambiare è davvero lo stacco: passare
+	 * a «La cartella» o «La storia» mentre la pagina è staccata cambia lo stesso il ramo, e quelle viste non devono sfumare.
+	 */
+	let eraAltrove = untrack(() => staccata && modo === 'preview');
+	let tornata = false;
+	$effect.pre(() => {
+		const altrove = staccata && modo === 'preview';
+		const torna = !staccata;
+		untrack(() => {
+			tornata = eraAltrove && !altrove && torna;
+			eraAltrove = altrove;
+		});
+	});
+	/** La pagina che riappare: la dissolvenza dei token se è un ritorno vero, altrimenti niente. */
+	function ritorno(nodo: Element): TransitionConfig {
+		return tornata ? dissolvi(nodo) : { duration: 0 };
+	}
+	/** Il riquadro che lascia il posto: resta sotto la pagina per quanto lei ci mette ad arrivare, senza muoversi né sfumare. */
+	function riquadroVia(nodo: Element): TransitionConfig {
+		if (!tornata) return { duration: 0 };
+		// non è più «il pannello»: mentre la pagina arriva, la scheda «La pagina» comanda quella nuova
+		nodo.removeAttribute('id');
+		nodo.setAttribute('aria-hidden', 'true');
+		(nodo as HTMLElement).inert = true;
+		return { duration: durata('--t-dissolvenza', nodo) };
+	}
 	/** «Indirizzo 127.0.0.1:5173»: l'indirizzo senza protocollo, piccolo, in fondo al menu, e si seleziona per copiarlo (D10). */
 	const nota = dividi(m.app_palco_indirizzo({ indirizzo: SEGNO }));
 	async function apriFuori() {
@@ -196,11 +231,7 @@
 		{:else if modo === 'preview' && titoloVisibile}<span
 				class="anteprima__titolo"
 				data-anteprima-titolo
-				>{staccata
-					? m.app_palco_titolo_in_finestra()
-					: spenta
-						? m.app_palco_titolo_spenta()
-						: m.app_palco_titolo_adesso()}</span
+				>{spenta ? m.app_palco_titolo_spenta() : m.app_palco_titolo_adesso()}</span
 			>{/if}
 		<div class="anteprima__comandi">
 			{#if passato}
@@ -254,7 +285,7 @@
 					></button
 				>
 			{/if}
-			{#if modo === 'preview' && (indirizzo || onFermaServer || onRicarica || spenta) && !staccata}
+			{#if modo === 'preview' && (indirizzo || onFermaServer || onRicarica || spenta)}
 				<button
 					type="button"
 					class="comando comando--discreto comando--icona"
@@ -281,6 +312,7 @@
 			id="pannello-palco"
 			role="tabpanel"
 			aria-labelledby="vista-{modo}"
+			out:riquadroVia
 		>
 			<Icona nome="stacca" grande />
 			<p class="anteprima__altrove-titolo">{m.app_palco_altrove_titolo()}</p>
@@ -292,13 +324,14 @@
 				>{/if}
 		</div>
 	{:else}
-		<!-- la pagina che torna dalla finestra staccata riappare con la dissolvenza (nel percorso `riporta()`; la prima metà è della finestra del sistema) -->
+		<!-- la pagina che torna dalla finestra staccata riappare con la dissolvenza (nel percorso `riporta()`; la prima metà è della finestra del
+		     sistema), sopra il riquadro che lascia il posto; passando da una vista all'altra non sfuma -->
 		<div
 			class="anteprima__finestra"
 			id="pannello-palco"
 			role="tabpanel"
 			aria-labelledby="vista-{modo}"
-			in:dissolvi
+			in:ritorno
 		>
 			{#if modo === 'preview'}
 				{@render anteprima()}
@@ -353,3 +386,13 @@
 		<p class="menu__indirizzo">{nota[0]}<span>{indirizzoCorto(indirizzo)}</span>{nota[1]}</p>
 	{/if}
 </Menu>
+
+<style>
+	/* il riquadro e la pagina nella stessa cella della griglia del risultato: mentre la pagina torna stanno una sopra l'altra (la pagina,
+	   che ha `position: relative`, sta sopra), invece di una sotto l'altra con il vuoto che cresce */
+	:global(.anteprima) > :global(.anteprima__altrove),
+	:global(.anteprima) > :global(.anteprima__finestra) {
+		grid-row: 2;
+		grid-column: 1;
+	}
+</style>

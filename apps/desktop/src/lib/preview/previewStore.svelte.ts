@@ -31,10 +31,47 @@ export class PreviewStore {
 	 * mostra la ricarica a ogni giro. Un indirizzo che cambia si ricarica da sé.
 	 */
 	giroRicarica = $state(0);
+	/**
+	 * La pagina del sito che si sta guardando, quando non è la prima (M8): la persona ha seguito un link dentro il sito. Il ponte nella
+	 * pagina lo dice (`preview:ready`, `preview:dove`); chi mostra la pagina — la finestra principale, o la finestra staccata che lo
+	 * ridice alla principale — la ricarica da qui, e chi sposta la pagina da una finestra all'altra la apre su questa, non sulla prima.
+	 * `null` = la prima pagina del sito, quella della sorgente.
+	 */
+	aperta = $state<string | null>(null);
+
+	/** L'indirizzo da caricare: la pagina aperta, se c'è, se no la prima pagina del sito. */
+	get indirizzo(): string {
+		return this.aperta ?? this.source?.value ?? '';
+	}
+
+	/**
+	 * Il ponte dice quale pagina è aperta. Si accetta solo un indirizzo http(s) dello **stesso sito** della sorgente (stessa origine):
+	 * viene da una pagina non fidata, e una pagina di un altro sito non è «la pagina del sito» (il sito che la finestra mostra non
+	 * cambia perché una pagina lo dice). Dice se l'ha accettato.
+	 */
+	dove(url: string): boolean {
+		const base = this.source?.value;
+		if (!base || !url.trim()) return false;
+		try {
+			const radice = typeof location === 'undefined' ? undefined : location.href;
+			// due URL letti e buttati (solo l'origine): non sono stato da rendere reattivo
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity
+			const b = new URL(base, radice);
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity
+			const u = new URL(url, b);
+			if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.origin !== b.origin)
+				return false;
+			this.aperta = u.href === b.href ? null : u.href;
+			return true;
+		} catch {
+			return false;
+		}
+	}
 
 	/** Imposta (o azzera) la sorgente: ricomincia da capo (niente selezione residua). */
 	setSource(src: PreviewSource | null): void {
 		this.source = src;
+		this.aperta = null;
 		this.ready = false;
 		this.mode = 'browse';
 		this.selected = [];
@@ -47,7 +84,11 @@ export class PreviewStore {
 	 * fatto — le parti indicate, il modo «Indica» — resta (la pagina nuova le rimarca appena è pronta).
 	 */
 	riaggancia(src: PreviewSource): void {
+		// la pagina aperta resta se il sito nuovo è dello stesso indirizzo (stessa origine): è la stessa pagina, di un server ripartito
+		const era = this.aperta;
 		this.source = src;
+		this.aperta = null;
+		if (era) this.dove(era);
 		this.ready = false;
 		this.giroRicarica++;
 	}

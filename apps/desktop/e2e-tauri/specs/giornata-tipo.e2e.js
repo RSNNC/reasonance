@@ -298,6 +298,9 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 		const x = Math.round(dove === 'angolo' ? r.x + r.l - 48 : r.x + r.l / 2);
 		const y = Math.round(dove === 'angolo' ? r.y + r.a - 48 : r.y + r.a / 2);
 		const id = idStaccata();
+		// un clic dà il fuoco alla finestra cliccata: lo fa il gestore delle finestre, che qui (display virtuale) non c'è. Senza, la finestra
+		// non è «attiva» e WebKit non sposta il fuoco dentro la cornice del sito (la finestra si apre col fuoco su «Indica una parte»: M4)
+		xdo('windowfocus', '--sync', id);
 		xdo('mousemove', '--window', id, String(x), String(y));
 		xdo('click', '--repeat', String(volte), '--delay', '90', '1');
 	}
@@ -313,6 +316,7 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 				return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
 			}, selettore)
 		);
+		xdo('windowfocus', '--sync', idStaccata());
 		xdo(
 			'mousemove',
 			'--window',
@@ -321,6 +325,33 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 			String(Math.round(cornice.y + dentro.y))
 		);
 		xdo('click', '1');
+	}
+	/**
+	 * Il fuoco è dentro il sito: il documento della cornice ha il fuoco, e un tasto arriva a lui e non alla finestra. (Non si guarda
+	 * `document.activeElement` della finestra: con la finestra aperta sul fuoco di «Indica una parte» (M4) WebKit continua a dire il
+	 * bottone anche quando il fuoco è già nella cornice.)
+	 */
+	async function assicuraFuocoNelSito() {
+		const dentro = await nellaCornice(() => browser.execute(() => document.hasFocus()));
+		assicura(dentro, 'il fuoco non è dentro la cornice del sito');
+		await browser.execute(() => {
+			window.__tastiFinestra = [];
+			addEventListener('keydown', (e) => window.__tastiFinestra.push(e.key), true);
+		});
+		await nellaCornice(() =>
+			browser.execute(() => {
+				window.__tastiSito = [];
+				addEventListener('keydown', (e) => window.__tastiSito.push(e.key), true);
+			})
+		);
+		tasto('shift'); // un tasto che non fa niente: dove arriva, il fuoco
+		await pausa(300);
+		const nelSito = await nellaCornice(() => browser.execute(() => window.__tastiSito));
+		const nellaFinestra = await browser.execute(() => window.__tastiFinestra);
+		assicura(
+			nelSito.length > 0 && nellaFinestra.length === 0,
+			`un tasto non arriva al sito: sito ${JSON.stringify(nelSito)}, finestra ${JSON.stringify(nellaFinestra)}`
+		);
 	}
 	/** La pagina del sito dentro la finestra in cui si è (la cornice: il sito è di un'altra origine, ha il suo ponte). */
 	const nellaCornice = async (fa) => {
@@ -371,9 +402,13 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 			() => document.querySelector('[data-annunciatore]')?.textContent ?? ''
 		);
 		expect(annunci).toContain('La pagina è di nuovo qui.');
-		// la pagina è di nuovo nel risultato
+		// la pagina è di nuovo nel risultato; il riquadro «La pagina è in una finestra sua» le resta sotto finché la pagina è arrivata (la
+		// dissolvenza del ritorno: una volta sola, e poi se ne va)
 		expect(await $('#palco iframe').isExisting()).toBe(true);
-		expect(await $('#palco .anteprima__altrove').isExisting()).toBe(false);
+		await browser.waitUntil(async () => !(await $('#palco .anteprima__altrove').isExisting()), {
+			timeout: 5000,
+			timeoutMsg: 'tornata la pagina, il riquadro «La pagina è in una finestra sua» non se ne va'
+		});
 	}
 
 	it('un link del sito che si apre in un’altra finestra va «In una finestra», con «Riportala nel risultato» nella sua testata (#429, #428)', async () => {
@@ -467,8 +502,7 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 		await apriLaStaccata();
 		// il fuoco dentro il sito (un'altra origine): lì il tasto non arriva alla finestra, lo dice il ponte
 		await clic('iframe', { dove: 'angolo' });
-		const dentro = await browser.execute(() => document.activeElement?.tagName);
-		assicura(dentro === 'IFRAME', `il fuoco non è dentro la cornice del sito (è su ${dentro})`);
+		await assicuraFuocoNelSito();
 		tasto('Escape');
 		await tornataALaPrincipale(prima, { dove: 'Esc col fuoco dentro il sito' });
 		await foto('riportata-con-esc');
@@ -607,6 +641,122 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 		}
 	});
 
+	// Dopo il giudizio dell'app (B1, M3, M4, M8): con la pagina in una finestra la barra del risultato non cambia forma (il «…» resta, «In una
+	// finestra» non si sposta), «Ricarica la pagina» arriva alla finestra staccata, la finestra si apre col fuoco su «Indica una parte», e riportandola
+	// torna la pagina che era aperta lì, non la prima del sito.
+	it('con la pagina in una finestra il «…» resta, «Ricarica la pagina» arriva alla finestra, e riportandola torna la pagina che vi era aperta (B1, M4, M8)', async () => {
+		await ripulisci();
+		await browser.switchToWindow(principale);
+		// l'avviso del passo prima («Ho chiesto al browser di aprirlo», con «Copia») resta sopra la testata del risultato finché la persona
+		// non lo chiude: lo si chiude come lo chiuderebbe lei
+		for (const x of await $$('[data-avviso] button[aria-label="Chiudi l\'avviso"]'))
+			await x.click().catch(() => {});
+		await browser.waitUntil(async () => !(await $('[data-avviso]').isExisting()), {
+			timeout: 10_000,
+			timeoutMsg: 'l’avviso del passo prima non si chiude'
+		});
+		await laPagina();
+		const prima = (await finestre()).length;
+		const stacca = '#palco [data-stacca]';
+		const altro = '#palco button[aria-label="Altro sulla pagina"]';
+		const rette = () =>
+			browser.execute(
+				(a, b) =>
+					[a, b].map((sel) => {
+						const r = document.querySelector(sel)?.getBoundingClientRect();
+						return r && { x: r.x, y: r.y, w: r.width, h: r.height };
+					}),
+				stacca,
+				altro
+			);
+		const come = await rette();
+		await apriLaStaccata();
+		// M4: la finestra si apre con il fuoco su «Indica una parte»
+		await browser.waitUntil(
+			async () =>
+				browser.execute(() => document.activeElement?.matches('[data-indica-staccata]') ?? false),
+			{ timeout: 5000, timeoutMsg: 'la finestra staccata non ha il fuoco su «Indica una parte»' }
+		);
+		// la persona segue il link «Gli orari» nella finestra staccata
+		await clicNelSito('a[href="orari.html"]');
+		await browser.waitUntil(
+			async () =>
+				String(
+					await nellaCornice(() => browser.execute(() => document.body?.innerText ?? ''))
+				).includes('Dalle 7 alle 19'),
+			{
+				timeout: 15_000,
+				timeoutMsg: 'il link «Gli orari» non ha portato la finestra alla pagina degli orari'
+			}
+		);
+		// un osservatore nella finestra staccata: ogni cornice nuova è una pagina (ri)caricata
+		await browser.execute(() => {
+			window.__cornicheNuove = 0;
+			new MutationObserver((ms) => {
+				for (const m of ms)
+					for (const x of m.addedNodes) if (x.nodeName === 'IFRAME') window.__cornicheNuove++;
+			}).observe(document.body, { childList: true, subtree: true });
+		});
+
+		// B1: nella principale la barra non è cambiata, e il «…» c'è e funziona
+		await browser.switchToWindow(principale);
+		const dopo = await rette();
+		for (const [i, nome] of ['«In una finestra»', '«…»'].entries())
+			for (const lato of ['x', 'y', 'w', 'h'])
+				assicura(
+					dopo[i] && Math.abs(dopo[i][lato] - come[i][lato]) <= 1,
+					`con la pagina in una finestra ${nome} si è spostato (${lato}): prima ${JSON.stringify(come[i])}, dopo ${JSON.stringify(dopo[i])}`
+				);
+		assicura(
+			(await (await $(altro)).getAttribute('aria-disabled')) !== 'true',
+			'con la pagina in una finestra il «…» è spento'
+		);
+		expect(await testo(await $('#palco [data-anteprima-titolo]'))).toBe("com'è adesso");
+		await foto('staccata-barra-invariata');
+		await (await $(altro)).click();
+		await (await perTesto('.menu--comandi .menu__voce', 'Ricarica la pagina')).click();
+		// «Ricarica la pagina» arriva alla finestra staccata: la sua pagina si ricarica (una cornice nuova)
+		await browser.switchToWindow(await laStaccata());
+		await browser.waitUntil(
+			async () => Number(await browser.execute(() => window.__cornicheNuove ?? 0)) >= 1,
+			{
+				timeout: 10_000,
+				timeoutMsg:
+					'«Ricarica la pagina» dalla principale non ha ricaricato la pagina della finestra staccata'
+			}
+		);
+		await browser.waitUntil(
+			async () =>
+				String(
+					await nellaCornice(() => browser.execute(() => document.body?.innerText ?? ''))
+				).includes('Dalle 7 alle 19'),
+			{ timeout: 15_000, timeoutMsg: 'ricaricata, la finestra non è più sulla pagina degli orari' }
+		);
+
+		// M8: riportata nel risultato torna la pagina degli orari, non la prima del sito
+		await clic('.staccata__fine [data-riporta]');
+		await tornataALaPrincipale(prima, { dove: '«Riportala nel risultato» dopo il link' });
+		await browser
+			.waitUntil(async () => (await testoNellAnteprima()).includes('Dalle 7 alle 19'), {
+				timeout: 15_000,
+				interval: 500
+			})
+			.catch(async () => {
+				await foto('riportata-sulla-prima-pagina');
+				throw new Error(
+					`riportata, la pagina non è quella degli orari; si vede: «${(await testoNellAnteprima()).slice(0, 200)}»`
+				);
+			});
+		await foto('riportata-sulla-pagina-degli-orari');
+		// la barra è com'era prima di staccarla
+		const fine = await rette();
+		for (const [i, nome] of ['«In una finestra»', '«…»'].entries())
+			assicura(
+				fine[i] && Math.abs(fine[i].x - come[i].x) <= 1,
+				`riportata la pagina, ${nome} non è dov'era`
+			);
+	});
+
 	it('chiusa e riaperta, la tessera del progetto mostra il sito e riporta alla chat di prima', async () => {
 		// chiudere e riaprire: una sessione nuova rilancia il binario, nella stessa cartella e con lo stesso «.»; si apre una chat
 		// nuova nel progetto, e la chat di prima sta nella tessera del progetto («Aprirne uno riapre la sua ultima chat»)
@@ -635,5 +785,78 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 			});
 		expect(await cosaSiVede()).not.toContain('POST /mcp');
 		await foto('riaperta-la-chat-di-prima');
+	});
+
+	// Ultimo passo: spegne il sito (e il server dell'agente, che qui sarebbe subito ritrovato dalla ricerca del server del progetto e la pagina
+	// si riaprirebbe da sola); dopo non resta niente da provare. B1 e M3: con la pagina in una finestra «Spegni il sito» funziona, la finestra mostra
+	// la pagina spenta (nel disegno la pagina spenta sta dentro la pagina che si sposta), e «Indica una parte» dice perché è spento.
+	it('«Spegni il sito» con la pagina in una finestra: la finestra mostra la pagina spenta, «Indica una parte» dice perché, e si riporta lo stesso (B1, M3)', async () => {
+		principale = await browser.getWindowHandle();
+		await ripulisci();
+		await laPagina();
+		const prima = (await finestre()).length;
+		await apriLaStaccata();
+		// il server dell'agente se ne va (come quando l'agente lo spegne a fine turno): «Spegni il sito» resta nel menu, e la ricerca non lo ritrova
+		try {
+			execFileSync('pkill', ['-f', `http.server ${PORTA}`]);
+		} catch {
+			/* già spento */
+		}
+		await browser.switchToWindow(principale);
+		await (await $('#palco button[aria-label="Altro sulla pagina"]')).click();
+		const spegni = await perTesto('.menu--comandi .menu__voce', 'Spegni il sito', {
+			timeout: 5000
+		});
+		await spegni.click();
+		// la finestra staccata mostra la pagina spenta, con le sue scelte (qui il progetto non ha un comando che lo avvii: «Questa cartella non ha una pagina»)
+		const spenta = /Il sito è spento|Questa cartella non ha una pagina/;
+		await browser.switchToWindow(await laStaccata());
+		await browser
+			.waitUntil(
+				async () =>
+					spenta.test(String(await browser.execute(() => document.body?.innerText ?? ''))),
+				{ timeout: 15_000 }
+			)
+			.catch(async () => {
+				await foto('staccata-sito-spento-assente');
+				throw new Error('spento il sito, la finestra staccata non mostra la pagina spenta');
+			});
+		const titolo = await browser.execute(
+			() => document.querySelector('[data-indica-staccata]')?.getAttribute('title') ?? ''
+		);
+		assicura(
+			/quando il sito è acceso/.test(titolo),
+			`col sito spento «Indica una parte» della finestra non dice perché: «${titolo}»`
+		);
+		assicura(
+			!(await $('iframe').isExisting()),
+			'col sito spento la finestra staccata ha ancora la pagina'
+		);
+		await foto('staccata-sito-spento');
+		// la principale: titolo «spenta», «…» spento col perché, «In una finestra» premuto e attivo, il riquadro al posto della pagina
+		await browser.switchToWindow(principale);
+		expect(await testo(await $('#palco [data-anteprima-titolo]'))).toBe('spenta');
+		const altro = await $('#palco button[aria-label="Altro sulla pagina"]');
+		expect(await altro.getAttribute('aria-disabled')).toBe('true');
+		const stacca = await $('#palco [data-stacca]');
+		expect(await stacca.getAttribute('aria-pressed')).toBe('true');
+		assicura(
+			(await stacca.getAttribute('aria-disabled')) !== 'true',
+			'col sito spento «In una finestra» (premuto) non è più attivo'
+		);
+		await foto('principale-sito-spento-pagina-staccata');
+		// riportarla dal comando della finestra: il risultato mostra la pagina spenta
+		await browser.switchToWindow(await laStaccata());
+		await clic('.staccata__fine [data-riporta]');
+		await browser.waitUntil(async () => (await finestre()).length === prima, {
+			timeout: 10_000,
+			timeoutMsg: 'col sito spento «Riportala nel risultato» non ha chiuso la finestra staccata'
+		});
+		await browser.switchToWindow(principale);
+		await browser.waitUntil(async () => spenta.test(await cosaSiVede()), {
+			timeout: 10_000,
+			timeoutMsg: 'riportata col sito spento, il risultato non mostra la pagina spenta'
+		});
+		await foto('riportata-sito-spento');
 	});
 });

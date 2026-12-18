@@ -10,11 +10,19 @@
 	fanno anche Esc (se «Indica una parte» è acceso, Esc prima lo spegne) e Ctrl W (⌘W), anche con il fuoco dentro la pagina del
 	sito: lì il tasto lo prende il ponte e lo dice a `Pagina` (`onTasto`). `onRiporta` lo dice alla finestra principale, che
 	chiude questa, riporta la pagina nel risultato, si porta davanti e dà il fuoco.
+
+	Col sito spento la finestra mostra la pagina spenta («Il sito è spento», «Avvia il progetto»…), come nel disegno: la pagina spenta
+	è un pezzo della pagina che si sposta nella finestra. Le tre scelte sono della finestra principale, che ha il server e la cartella:
+	qui sono i gesti che la rotta della finestra le manda (`onStartDev`, `onOpenFolder`, `onOpenUrl`). «Indica una parte», spento, dice
+	perché: «quando il sito è acceso» se il sito è spento, «quando c'è una pagina» finché la pagina si carica (giudizio dell'app, M3).
+	Appena aperta, la finestra dà il fuoco a «Indica una parte», come nel disegno (M4).
 -->
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import Icona from '../../aspetto/Icona.svelte';
 	import Pagina from './Pagina.svelte';
 	import type { ElementContext } from '../../preview/messages';
+	import type { SuggestedCommand } from '../../preview/preview-server';
 	import type { PreviewStore } from '../../preview/previewStore.svelte';
 	import { m } from '../../paraglide/messages.js';
 	import { SEGNO, dividi } from '../Frase.svelte';
@@ -23,7 +31,16 @@
 		store,
 		nome,
 		onParte,
-		onRiporta
+		onRiporta,
+		nomeAi,
+		lavora = false,
+		cartella,
+		devSuggestion = null,
+		devBusy = false,
+		devError = '',
+		onStartDev,
+		onOpenFolder,
+		onOpenUrl
 	}: {
 		store: PreviewStore;
 		/** Il nome del progetto della chat: «La richiesta va nella chat di …». */
@@ -32,7 +49,26 @@
 		onParte: (parte: ElementContext, indicata: boolean) => void;
 		/** «Riportala nel risultato»: il comando nella testata, Esc, Ctrl W o ⌘W. */
 		onRiporta: () => void;
+		/** La pagina spenta (col sito spento): il nome dell'AI, se lavora, la cartella e ciò che serve alle tre scelte. */
+		nomeAi?: string | undefined;
+		lavora?: boolean;
+		cartella?: string | undefined;
+		devSuggestion?: SuggestedCommand | null;
+		devBusy?: boolean;
+		devError?: string;
+		onStartDev?: ((comando: string) => void) | undefined;
+		onOpenFolder?: ((percorso?: string) => void) | undefined;
+		onOpenUrl?: ((url: string) => void) | undefined;
 	} = $props();
+
+	let pagina = $state<ReturnType<typeof Pagina>>();
+	let indica = $state<HTMLButtonElement>();
+	/** «Ricarica la pagina» del menu «…» della finestra principale: la pagina da ricaricare è questa (B1). */
+	export function ricarica(): void {
+		pagina?.ricarica();
+	}
+	// M4: la finestra si apre con il fuoco su «Indica una parte», come nel disegno; chi usa la tastiera non parte dal niente
+	onMount(() => indica?.focus({ preventScroll: true }));
 
 	const nota = dividi(m.risultato_staccata_nota_di({ nome: SEGNO }));
 
@@ -70,9 +106,14 @@
 			type="button"
 			class="comando comando--discreto"
 			data-indica-staccata
+			bind:this={indica}
 			aria-pressed={store.mode === 'select'}
 			aria-disabled={!store.ready || undefined}
-			title={store.ready ? undefined : m.risultato_staccata_quando_pagina()}
+			title={store.ready
+				? undefined
+				: store.source
+					? m.risultato_staccata_quando_pagina()
+					: m.app_palco_indica_quando_sito()}
 			onclick={() => store.ready && store.toggleSelect()}
 			><Icona nome="indica" />{m.risultato_staccata_indica()}</button
 		>
@@ -92,7 +133,21 @@
 	</div>
 	<div class="staccata__posto">
 		<div class="anteprima__finestra">
-			<Pagina {store} pilota={false} onTasto={onRiporta} />
+			<Pagina
+				bind:this={pagina}
+				{store}
+				pilota={false}
+				onTasto={onRiporta}
+				{nomeAi}
+				{lavora}
+				{cartella}
+				{devSuggestion}
+				{devBusy}
+				{devError}
+				{onStartDev}
+				{onOpenFolder}
+				{onOpenUrl}
+			/>
 		</div>
 	</div>
 </main>
