@@ -277,7 +277,20 @@ test.describe('la prima domanda non tocca il risultato', () => {
 		await apri(page, 'sito');
 		await expect(page.locator('#palco iframe')).toBeVisible();
 		const prima = await scatole(page);
-		const cornice = await page.locator('#palco iframe').elementHandle();
+		// la pagina si guarda nel momento in cui nasce il turno (nella pagina stessa, non dopo i miei controlli: più tardi l'agente accende il suo sito, e se la macchina è
+		// carica i controlli arrivano a quel punto)
+		await page.evaluate(() => {
+			const w = window as unknown as { __corniceAlTurno?: boolean };
+			const cornice = document.querySelector('#palco iframe');
+			const guarda = () => {
+				if (w.__corniceAlTurno !== undefined || !document.querySelector('#turni > li.turno'))
+					return;
+				w.__corniceAlTurno = !!cornice?.isConnected;
+				osservatore.disconnect();
+			};
+			const osservatore = new MutationObserver(guarda);
+			osservatore.observe(document.body, { childList: true, subtree: true });
+		});
 		await campo(page).fill('Metti gli orari della domenica in evidenza');
 		await campo(page).press('Enter');
 		// nessuna domanda sul nome di una cartella: la cartella c'è
@@ -286,8 +299,12 @@ test.describe('la prima domanda non tocca il risultato', () => {
 		await expect(page.locator('#turni > li.turno')).toHaveCount(1);
 		await expect(radice(page)).not.toHaveAttribute('data-prima-domanda', '');
 		await expect(page.locator('#casa-saluto')).toHaveCount(0);
-		// la pagina è la stessa nel momento in cui la domanda è partita (più tardi l'agente accende il suo sito, e il sito prende il posto della pagina trovata)
-		expect(await cornice!.evaluate((n) => n.isConnected)).toBe(true);
+		// la pagina è la stessa nel momento in cui la domanda è partita
+		expect(
+			await page.evaluate(
+				() => (window as unknown as { __corniceAlTurno?: boolean }).__corniceAlTurno
+			)
+		).toBe(true);
 		await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
 		// la destra com'era: le stesse scatole, e la stessa pagina (la cornice non è stata rifatta)
 		expect(await scatole(page)).toEqual(prima);
@@ -529,17 +546,32 @@ test.describe('alla prima domanda, a destra, in ogni stato', () => {
 			});
 			await expect(comando).toBeVisible();
 			const prima = await palco(page).innerText();
+			// il palco si guarda nel momento in cui nasce il turno, nella pagina stessa: più tardi l'agente accende il suo sito, e il pannello se ne va davvero
+			// (con la macchina carica i miei controlli arriverebbero a quel punto)
+			await page.evaluate(() => {
+				const w = window as unknown as { __alTurno?: { testo: string; attesa: boolean } };
+				const guarda = () => {
+					if (w.__alTurno || !document.querySelector('#turni > li.turno')) return;
+					const testo = (document.querySelector('#palco') as HTMLElement).innerText;
+					w.__alTurno = {
+						testo,
+						attesa: testo.includes('La pagina arriva appena il sito è pronto.')
+					};
+					osservatore.disconnect();
+				};
+				const osservatore = new MutationObserver(guarda);
+				osservatore.observe(document.body, { childList: true, subtree: true, characterData: true });
+			});
 			await campo(page).fill('Metti gli orari della domenica in evidenza');
 			await campo(page).press('Enter');
 			await expect(conversazione(page)).toHaveAttribute('aria-busy', 'true');
 			await expect(page.locator('#turni > li.turno')).toHaveCount(1);
 			// la persona può ancora accendere il sito mentre Claude lavora: il pannello e il suo comando sono lì, e nessuna frase d'attesa al loro posto
-			await expect(comando).toBeVisible();
-			await expect(palco(page).getByText('La pagina arriva appena il sito è pronto.')).toHaveCount(
-				0
+			const alTurno = await page.evaluate(
+				() => (window as unknown as { __alTurno?: { testo: string; attesa: boolean } }).__alTurno
 			);
-			await expect(palco(page).getByText('Il sito è spento', { exact: true })).toBeVisible();
-			expect(await palco(page).innerText()).toBe(prima);
+			expect(alTurno?.attesa, 'nessuna frase d’attesa al posto del pannello').toBe(false);
+			expect(alTurno?.testo, 'il pannello è com’era, coi suoi comandi').toBe(prima);
 		});
 
 	test('vuota: la frase della cartella lascia il posto all’attesa della pagina, e questa arriva (B1)', async ({
