@@ -152,6 +152,18 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 		await foto('casa-con-il-confine');
 	});
 
+	it('prima della prima domanda a destra c’è il progetto, non «I tuoi progetti» (#426, decisione del 18/12)', async () => {
+		// aperta dentro il progetto, la casa non chiede di aprire una cartella: mostra il risultato del progetto
+		await browser.waitUntil(async () => await (await $('#palco')).isDisplayed(), {
+			timeout: 20_000,
+			timeoutMsg: 'con «reasonance .» la destra non mostra il progetto prima della prima domanda (#426)'
+		});
+		await expect($('#progetti-titolo')).not.toBeDisplayed({
+			message: 'con la cartella già scelta la destra dice ancora «I tuoi progetti» (#426)'
+		});
+		await foto('casa-col-progetto');
+	});
+
 	it('il doppio clic su Invia manda la domanda una volta sola', async () => {
 		await conClaude();
 		const c = await campo();
