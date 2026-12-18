@@ -612,6 +612,31 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 		await foto('riportata-con-esc');
 	});
 
+	it('Esc che chiude un menu del sito non chiude la finestra; il secondo Esc la riporta (#432)', async () => {
+		await ripulisci();
+		const prima = (await finestre()).length;
+		await apriLaStaccata();
+		await clicNelSito('.gusti');
+		await browser.waitUntil(
+			async () =>
+				nellaCornice(() => browser.execute(() => !document.getElementById('gusti').hidden)),
+			{ timeout: 5000, timeoutMsg: 'il menu «I gusti» del sito non si è aperto' }
+		);
+		tasto('Escape');
+		await pausa(1500);
+		assicura(
+			(await finestre()).length === prima + 1,
+			'Esc ha chiuso il menu del sito e anche la finestra staccata'
+		);
+		const chiuso = await nellaCornice(() =>
+			browser.execute(() => document.getElementById('gusti').hidden)
+		);
+		assicura(chiuso, 'Esc non ha chiuso il menu del sito');
+		await foto('staccata-menu-del-sito-chiuso');
+		tasto('Escape');
+		await tornataALaPrincipale(prima, { dove: 'il secondo Esc' });
+	});
+
 	it('Ctrl W la riporta (col fuoco nella testata e dentro il sito) (#428)', async () => {
 		await ripulisci();
 		const prima = (await finestre()).length;

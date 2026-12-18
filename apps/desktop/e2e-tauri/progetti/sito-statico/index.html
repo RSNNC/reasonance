@@ -11,5 +11,26 @@
 		<p>Torte su ordinazione, dal martedì alla domenica.</p>
 		<a href="orari.html">Gli orari</a>
 		<a href="orari.html" target="_blank" class="altrove">Gli orari in un’altra finestra</a>
+		<!-- un menu come ne fanno tanti siti: si chiude con Esc senza preventDefault e senza essere una finestrella (#432) -->
+		<button type="button" class="gusti" aria-expanded="false" aria-controls="gusti">I gusti</button>
+		<ul id="gusti" class="gusti__elenco" hidden>
+			<li><a href="#crostata">Crostata</a></li>
+			<li><a href="#tiramisu">Tiramisù</a></li>
+		</ul>
+		<script>
+			const bottone = document.querySelector('.gusti');
+			const elenco = document.getElementById('gusti');
+			const mostra = (si) => {
+				elenco.hidden = !si;
+				bottone.setAttribute('aria-expanded', String(si));
+			};
+			bottone.addEventListener('click', () => mostra(elenco.hidden));
+			document.addEventListener('keydown', (e) => {
+				if (e.key === 'Escape' && !elenco.hidden) {
+					mostra(false);
+					bottone.focus();
+				}
+			});
+		</script>
 	</body>
 </html>
