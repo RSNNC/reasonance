@@ -184,6 +184,9 @@ test('con la pagina in una finestra le altre viste non sfumano; il ritorno sfuma
 				Math.abs(sotto.getBoundingClientRect().top - pagina.getBoundingClientRect().top) <= 1,
 			pannelli: document.querySelectorAll('#pannello-palco').length,
 			riquadroInerte: !!sotto && sotto.inert,
+			riquadroSfuma: (sotto?.getAnimations() ?? [])
+				.map((a) => Number((a.effect as KeyframeEffect).getTiming().duration))
+				.filter((d) => d > 0),
 			sfuma: pagina
 				.getAnimations()
 				.map((a) => Number((a.effect as KeyframeEffect).getTiming().duration))
@@ -194,6 +197,8 @@ test('con la pagina in una finestra le altre viste non sfumano; il ritorno sfuma
 	expect(r.stessoPosto, 'il riquadro e la pagina stanno nella stessa cella').toBe(true);
 	expect(r.pannelli, 'un solo pannello nell’albero').toBe(1);
 	expect(r.riquadroInerte).toBe(true);
+	// il riquadro sfuma via nello stesso tempo in cui la pagina entra (dissolvenza incrociata)
+	expect(r.riquadroSfuma).toContain(dissolvenza);
 	expect(r.sfuma).toEqual([dissolvenza]);
 	// finita la dissolvenza il riquadro non c'è più
 	await expect(page.locator('#palco .anteprima__altrove')).toHaveCount(0, {

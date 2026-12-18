@@ -11,14 +11,14 @@
 	pagina» arriva alla finestra, «Apri nel browser» e «Spegni il sito» riguardano il sito), il titolo dice lo stesso «com'è adesso»,
 	e al posto della pagina c'è «La pagina è in una finestra sua · Riportala nel risultato» (#428, giudizio dell'app: B1, M1). Col
 	sito spento «Indica una parte», «In una finestra» e il «…» sono spenti e dicono quando serviranno; un comando premuto resta attivo.
-	Quando la pagina torna, il riquadro resta sotto e la pagina vi sfuma sopra (M6): né un vuoto in mezzo né una dissolvenza quando a
-	cambiare è solo la vista.
+	Quando la pagina torna, la pagina sfuma sopra il riquadro e il riquadro sfuma via (M6): né un vuoto in mezzo né una dissolvenza
+	quando a cambiare è solo la vista.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import Icona from '../aspetto/Icona.svelte';
 	import Menu from '../aspetto/Menu.svelte';
-	import { dissolvi, sale, scende } from '../aspetto/transizioni';
+	import { dissolvi, dissolviVia, sale, scende } from '../aspetto/transizioni';
 	import type { TransitionConfig } from 'svelte/transition';
 	import { escPrima, gruppo } from '../aspetto/tastiera';
 	import { durata, ridotto } from '../aspetto/movimento';
@@ -157,8 +157,8 @@
 
 	// ---------- La pagina che torna dalla finestra sua (M6) ----------
 	/**
-	 * Il riquadro «La pagina è in una finestra sua» e la pagina stanno nella stessa cella: quando la pagina torna, il riquadro resta
-	 * sotto e la pagina vi sfuma sopra (`--t-dissolvenza`), invece di un vuoto in mezzo. Solo se a cambiare è davvero lo stacco: passare
+	 * Il riquadro «La pagina è in una finestra sua» e la pagina stanno nella stessa cella: quando la pagina torna, la pagina sfuma
+	 * sopra e il riquadro sfuma via (`--t-dissolvenza`, dissolvenza incrociata), invece di un vuoto in mezzo. Solo se a cambiare è davvero lo stacco: passare
 	 * a «La cartella» o «La storia» mentre la pagina è staccata cambia lo stesso il ramo, e quelle viste non devono sfumare.
 	 */
 	let eraAltrove = untrack(() => staccata && modo === 'preview');
@@ -175,14 +175,14 @@
 	function ritorno(nodo: Element): TransitionConfig {
 		return tornata ? dissolvi(nodo) : { duration: 0 };
 	}
-	/** Il riquadro che lascia il posto: resta sotto la pagina per quanto lei ci mette ad arrivare, senza muoversi né sfumare. */
+	/** Il riquadro che lascia il posto: sfuma via mentre la pagina arriva (dissolvenza incrociata), senza muoversi. */
 	function riquadroVia(nodo: Element): TransitionConfig {
 		if (!tornata) return { duration: 0 };
 		// non è più «il pannello»: mentre la pagina arriva, la scheda «La pagina» comanda quella nuova
 		nodo.removeAttribute('id');
 		nodo.setAttribute('aria-hidden', 'true');
 		(nodo as HTMLElement).inert = true;
-		return { duration: durata('--t-dissolvenza', nodo) };
+		return dissolviVia(nodo);
 	}
 	/** «Indirizzo 127.0.0.1:5173»: l'indirizzo senza protocollo, piccolo, in fondo al menu, e si seleziona per copiarlo (D10). */
 	const nota = dividi(m.app_palco_indirizzo({ indirizzo: SEGNO }));

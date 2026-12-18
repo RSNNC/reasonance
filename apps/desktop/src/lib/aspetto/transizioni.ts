@@ -47,6 +47,17 @@ export function dissolvi(nodo: Element): TransitionConfig {
 	return { duration: t, css: (p) => `opacity: ${c(p)};` };
 }
 
+/**
+ * Il contrario di `dissolvi`: ciò che lascia il posto a una pagina che gli arriva sopra nella stessa cella. Insieme a `dissolvi` (la pagina che
+ * entra) fa una dissolvenza incrociata: stessi tempo e curva dei token, e a ogni istante quanto la pagina è entrata tanto il riquadro è uscito,
+ * così non si leggono insieme i due testi (#428, M6 del giudizio dell'app: prima la zona restava vuota e poi la pagina sfumava).
+ */
+export function dissolviVia(nodo: Element): TransitionConfig {
+	const t = durata('--t-dissolvenza', nodo);
+	const c = curva('--curva-dissolvenza', nodo);
+	return { duration: t, css: (_p, u) => `opacity: ${1 - c(u)};` };
+}
+
 /** Ciò che esce: sfuma con passo costante (`--t-uscita`, `--curva-sfuma-via`) e scende di `--spostamento-uscita`. */
 export function esce(nodo: Element): TransitionConfig {
 	const t = durata('--t-uscita', nodo);

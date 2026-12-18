@@ -400,6 +400,14 @@ test('M6: tornando dalla finestra la pagina sfuma sopra il riquadro (un id solo,
 		).toBe(false);
 		expect(document.querySelectorAll('#pannello-palco').length).toBe(1);
 		expect(sotto()!.inert).toBe(true);
+		// il riquadro sfuma via nello stesso tempo (dissolvenza incrociata): a ogni istante, quanto la pagina entra tanto lui esce
+		await vi.waitFor(() =>
+			expect(
+				(sotto()?.getAnimations() ?? []).map((a) =>
+					Number((a.effect as KeyframeEffect).getTiming().duration)
+				)
+			).toContain(dissolvenza)
+		);
 		// stanno nella stessa cella: il riquadro non spinge la pagina più in basso
 		expect(
 			Math.abs(pagina()!.getBoundingClientRect().top - sotto()!.getBoundingClientRect().top)
