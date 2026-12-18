@@ -113,11 +113,15 @@ test('benvenuto: «Benvenuto · Reasonance» e i pezzi salgono uno dopo l’altr
 test('turno nuovo: sale e sfuma, e «Ferma» sfuma il passo e riporta il fuoco nel campo', async ({
 	page
 }) => {
+	// il computer finto con le righe lente: con l'adattatore di prova il turno finiva in un secondo, e a macchina carica «Ferma»
+	// arrivava a turno finito (3 volte su 10, misurato il 18/12/2026)
+	await computer(page, { cli: { claude: { installata: true, collegata: true } }, ritmo: 2500 });
 	await page.addInitScript(benvenutoVisto);
 	await registraLeAnimazioni(page);
 	await page.goto('/');
 	const prima = (await partite(page)).length;
 	await invia(page, 'Fammi una pagina', { aspetta: false });
+	await page.getByRole('button', { name: 'Crea e comincia' }).click();
 	await expect(page.getByRole('button', { name: 'Ferma', exact: true })).toBeVisible();
 	const nuove = (await partite(page)).slice(prima);
 	const turno = nuove.find((x) => x.classe.includes('turno') && x.conSpostamento);

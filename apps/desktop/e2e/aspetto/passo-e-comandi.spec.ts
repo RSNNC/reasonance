@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { campo, log } from '../aiuti';
+import { computer } from '../personas/computer';
 
 /**
  * Il passo in corso e i comandi discreti (revisione estetica del 07/12/2026, b9 e b11 → `percorso-v1.8.11`, B7 del porto).
@@ -34,11 +35,15 @@ const posizioneTesto = (page: Page, selettore: string) =>
 	}, selettore);
 
 async function inLavoro(page: Page) {
+	// il computer finto con le righe lente: con l'adattatore di prova il turno finiva in un secondo, e a macchina carica «Pausa»
+	// arrivava a turno finito (visto il 18/12/2026, come in `arrivo.spec.ts`)
+	await computer(page, { cli: { claude: { installata: true, collegata: true } }, ritmo: 2500 });
 	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await page.goto('/');
 	await campo(page).fill('mettimi in pausa');
 	await page.getByRole('button', { name: 'Invia', exact: true }).click();
+	await page.getByRole('button', { name: 'Crea e comincia' }).click();
 	await expect(page.getByRole('button', { name: 'Pausa', exact: true })).toBeVisible();
 }
 
