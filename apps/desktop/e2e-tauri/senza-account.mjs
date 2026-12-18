@@ -28,6 +28,36 @@ import { nelMioTurno } from './turno.mjs';
 const DESKTOP = resolve(import.meta.dirname, '..');
 const casa = (nome) => mkdtempSync(join(tmpdir(), `reasonance-e2e-${nome}-`));
 
+/** `cd sito-statico && reasonance .` in una copia fresca del progetto (la giornata tipo dal terminale e i suoi gesti sbagliati). */
+function giornataDalTerminale() {
+	// una copia fresca del progetto, com'è sul computer di una persona: nessun file di prova dentro
+	const radice = casa('giornata');
+	const progetto = join(radice, 'sito-statico');
+	cpSync(join(import.meta.dirname, 'progetti', 'sito-statico'), progetto, { recursive: true });
+	// il «browser del sistema»: un `xdg-open` finto, primo nel PATH, che annota che cosa gli si chiede di aprire
+	const d = casa('apri');
+	writeFileSync(join(d, 'xdg-open'), '#!/bin/sh\necho "$*" >> "$(dirname "$0")/aperti.log"\n');
+	chmodSync(join(d, 'xdg-open'), 0o755);
+	// `cd sito-statico && reasonance .`: un lanciatore che entra nel progetto e avvia l'app; l'app ha la cartella di lavoro
+	// del progetto, l'argomento è «.». Il driver delle prove (tauri-driver, WebKitWebDriver) resta fuori dal progetto: ascolta
+	// su loopback, e con la cwd del progetto la ricerca dei server lo prenderebbe per il sito (visto il 17/12/2026), cosa che
+	// sul computer di una persona non c'è.
+	const binario = resolve(DESKTOP, 'src-tauri/target/debug/reasonance');
+	const lanciatore = join(d, 'reasonance');
+	writeFileSync(lanciatore, `#!/bin/sh\ncd '${progetto}' || exit 1\nexec '${binario}' "$@"\n`);
+	chmodSync(lanciatore, 0o755);
+	return {
+		REASONANCE_E2E_HOME: casa('casa'),
+		REASONANCE_E2E_ISTRUZIONI: '1',
+		REASONANCE_E2E_GIORNATA: progetto,
+		REASONANCE_E2E_DA_FUORI: radice,
+		REASONANCE_E2E_BINARIO: lanciatore,
+		REASONANCE_E2E_ARGOMENTI: JSON.stringify(['.']),
+		REASONANCE_E2E_APRI: join(d, 'aperti.log'),
+		PATH: `${d}:${process.env.PATH}`
+	};
+}
+
 const GRUPPI = [
 	{
 		nome: 'le istruzioni, i file, il ritorno, Antigravity e il giro da utente (finto modello e finto Gemini)',
@@ -105,34 +135,13 @@ const GRUPPI = [
 		nome: 'la giornata tipo: l’app aperta dal terminale dentro un progetto vero, con Claude vera (#426, D-Bus privato)',
 		specs: ['giornata-tipo'],
 		prima: ['dbus-run-session', '--'],
-		env: () => {
-			// una copia fresca del progetto, com'è sul computer di una persona: nessun file di prova dentro
-			const radice = casa('giornata');
-			const progetto = join(radice, 'sito-statico');
-			cpSync(join(import.meta.dirname, 'progetti', 'sito-statico'), progetto, { recursive: true });
-			// il «browser del sistema»: un `xdg-open` finto, primo nel PATH, che annota che cosa gli si chiede di aprire
-			const d = casa('apri');
-			writeFileSync(join(d, 'xdg-open'), '#!/bin/sh\necho "$*" >> "$(dirname "$0")/aperti.log"\n');
-			chmodSync(join(d, 'xdg-open'), 0o755);
-			// `cd sito-statico && reasonance .`: un lanciatore che entra nel progetto e avvia l'app; l'app ha la cartella di lavoro
-			// del progetto, l'argomento è «.». Il driver delle prove (tauri-driver, WebKitWebDriver) resta fuori dal progetto: ascolta
-			// su loopback, e con la cwd del progetto la ricerca dei server lo prenderebbe per il sito (visto il 17/12/2026), cosa che
-			// sul computer di una persona non c'è.
-			const binario = resolve(DESKTOP, 'src-tauri/target/debug/reasonance');
-			const lanciatore = join(d, 'reasonance');
-			writeFileSync(lanciatore, `#!/bin/sh\ncd '${progetto}' || exit 1\nexec '${binario}' "$@"\n`);
-			chmodSync(lanciatore, 0o755);
-			return {
-				REASONANCE_E2E_HOME: casa('casa'),
-				REASONANCE_E2E_ISTRUZIONI: '1',
-				REASONANCE_E2E_GIORNATA: progetto,
-				REASONANCE_E2E_DA_FUORI: radice,
-				REASONANCE_E2E_BINARIO: lanciatore,
-				REASONANCE_E2E_ARGOMENTI: JSON.stringify(['.']),
-				REASONANCE_E2E_APRI: join(d, 'aperti.log'),
-				PATH: `${d}:${process.env.PATH}`
-			};
-		}
+		env: giornataDalTerminale
+	},
+	{
+		nome: 'la giornata tipo, i gesti sbagliati: mentre l’AI lavora, l’app chiusa a metà, il sito spento, due avvii, la cartella spostata (#426, D-Bus privato)',
+		specs: ['giornata-tipo-gesti'],
+		prima: ['dbus-run-session', '--'],
+		env: giornataDalTerminale
 	},
 	{
 		nome: 'la giornata tipo dal menu: l’app aperta senza cartella, il progetto nasce dalla prima domanda (#426, D-Bus privato)',

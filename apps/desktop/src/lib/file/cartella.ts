@@ -1,0 +1,27 @@
+/**
+ * La cartella di una chat c'è ancora? (la giornata tipo, i gesti sbagliati, #426). Spostata o rinominata con l'app aperta, il
+ * turno non deve partire: la CLI non si avvierebbe («No such file or directory», scambiato per il programma mancante) e il punto
+ * di ripristino fallirebbe con un avviso in gergo. Il turno lo dice con una scheda sua (`CARTELLA_SPARITA`).
+ */
+import { invoke } from '@tauri-apps/api/core';
+import { inTauri } from '../transport/cli';
+
+/** Il codice dell'errore di una chat la cui cartella non c'è più: un valore stabile, mai il testo mostrato. */
+export const CARTELLA_SPARITA = 'folder_missing';
+
+/** Il turno non è partito perché la cartella della chat non c'è più. */
+export class CartellaSparita extends Error {
+	constructor(readonly cartella: string) {
+		super(cartella);
+	}
+}
+
+/** `false` solo se il lato Rust dice che la cartella non c'è: nel dubbio (fuori da Tauri, un errore) si prova lo stesso. */
+export async function cartellaCe(percorso: string): Promise<boolean> {
+	if (!inTauri()) return true;
+	try {
+		return (await invoke<boolean>('cartella_c_e', { percorso })) !== false;
+	} catch {
+		return true;
+	}
+}

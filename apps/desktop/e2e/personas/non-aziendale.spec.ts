@@ -617,3 +617,60 @@ test('clicca un sito su internet nella risposta: l’app dice che lo ha chiesto 
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://www.fci.be/it/');
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+// La giornata tipo, i gesti sbagliati (#426, 18/12/2026): chiude Reasonance mentre Claude lavora (o il computer si spegne) e la riapre.
+// Prima sotto la sua domanda non c'era niente: né la risposta, né perché non c'era, né un modo di rifarla.
+test('chiude l’app mentre Claude lavora e la riapre: la domanda dice che si è fermato, e «Riprova» la rifà', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await computer(page, { cli: { claude: { installata: true, collegata: false } }, ritmo: 1500 });
+	await primoAvvioCollegaClaude(page, 'clic', PERSONA);
+	await primaPagina(page, 'clic', PERSONA);
+	await campo(page).fill('Aggiungi gli orari del sabato');
+	await page.getByRole('button', { name: 'Invia', exact: true }).click();
+	await expect(page.locator('#turni')).toHaveAttribute('aria-busy', 'true');
+	await page.reload();
+	await expect(campo(page)).toBeVisible();
+	const ultima = page.locator('#turni > li').last();
+	await expect(ultima).toContainText('Aggiungi gli orari del sabato');
+	await expect(ultima.locator('[data-interrotta]')).toContainText(
+		'Fermato quando Reasonance si è chiusa'
+	);
+	await foto(page, PERSONA, 'chiusa-a-meta-riaperta');
+	await ultima.getByRole('button', { name: 'Riprova' }).click();
+	await expect(page.locator('#turni')).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
+	await expect(page.locator('#turni .turno__domanda').last()).toContainText(
+		'Aggiungi gli orari del sabato'
+	);
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// La giornata tipo, i gesti sbagliati (#426, 18/12/2026): sposta (o rinomina) la cartella del progetto con l'app aperta, poi chiede
+// ancora. Prima: «Claude si è fermato per un errore» e un avviso con «os error 2»; col sistema in inglese, «Non trovo il programma di
+// Claude». Ora la scheda dice che la cartella non c'è più, e quando la rimette a posto «Riprova» riparte.
+test('sposta la cartella con l’app aperta: la domanda dopo dice che la cartella non c’è più, e riparte quando torna', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await computer(page, { cli: { claude: { installata: true, collegata: false } } });
+	await primoAvvioCollegaClaude(page, 'clic', PERSONA);
+	await primaPagina(page, 'clic', PERSONA);
+	const turniAllAi = async () =>
+		(await chiamate(page, 'agent_start')).length + (await chiamate(page, 'agent_send')).length;
+	const prima = await turniAllAi();
+	await page.evaluate(() => sessionStorage.setItem('finto.cartellaSparita', '1'));
+	await campo(page).fill('Aggiungi gli orari del sabato');
+	await page.getByRole('button', { name: 'Invia', exact: true }).click();
+	const scheda = page.locator('#turni > li').last();
+	await expect(scheda).toContainText('La cartella di questa chat non c’è più.');
+	await expect(scheda).not.toContainText(/os error|programma/);
+	await expect(page.locator('.avviso')).toHaveCount(0);
+	expect(await turniAllAi(), 'l’AI non parte in una cartella che non c’è').toBe(prima);
+	await foto(page, PERSONA, 'cartella-spostata');
+	await page.evaluate(() => sessionStorage.removeItem('finto.cartellaSparita'));
+	await scheda.getByRole('button', { name: /Riprova/ }).click();
+	await expect(page.locator('#turni')).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
+	expect(await turniAllAi()).toBe(prima + 1);
+	expect(errori, 'errori della pagina').toEqual([]);
+});

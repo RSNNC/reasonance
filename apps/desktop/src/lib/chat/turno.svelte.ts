@@ -71,6 +71,7 @@ import { cambioDiModello as cambioFra } from './linea';
 import { identita, nomeDelModello, nomeModello, NESSUNA } from '../transport/ai';
 import { ui } from '../lavoro/stato.svelte';
 import * as ripristino from '../file/ripristino.svelte';
+import { CARTELLA_SPARITA, CartellaSparita, cartellaCe } from '../file/cartella';
 import { m } from '../paraglide/messages.js';
 
 /** Ciò che la conversazione riceve dalla finestra. Si leggono sempre da qui: con i getter restano vivi. */
@@ -1649,6 +1650,8 @@ export class Turno {
 				.filter((d): d is Extract<DocAttachment, { kind: 'pdf' }> => d.kind === 'pdf')
 				.map(pdfToDocumentAttachment);
 			this.#avvioInCorso = true;
+			// la cartella spostata o rinominata con l'app aperta (#426): niente fotografia né CLI, lo dice la scheda
+			if (cwd && !(await cartellaCe(cwd))) throw new CartellaSparita(cwd);
 			// la fotografia dei file prima che l'AI li tocchi (#353): «Ferma» premuto nel frattempo aspetta l'invio
 			this.#puntoTurno = await this.#puntoPrimaDelTurno(cwd);
 			this.puntoInCorso = this.#puntoTurno;
@@ -1710,13 +1713,16 @@ export class Turno {
 			this.#fermaInAttesa = false;
 			// l'avvio fallito sblocca l'interfaccia invece di restare «al lavoro» per sempre (#98). Il lato Rust rifiuta con
 			// una stringa (`Err(String)`), non con un Error: è l'errore vero, e «Mostra l'errore» lo deve far vedere
+			const sparita = e instanceof CartellaSparita;
 			const vero = e instanceof Error ? e.message : typeof e === 'string' ? e.trim() : '';
-			const message =
-				vero || m.chat_turno_impossibile_avviare({ nome: nomeInterlocutore(this.selezione) });
+			const message = sparita
+				? m.chat_errore_cartella_sparita_vero({ percorso: e.cartella })
+				: vero || m.chat_turno_impossibile_avviare({ nome: nomeInterlocutore(this.selezione) });
 			this.#ensureAssistant().blocks.push({
 				kind: 'error',
 				id: this.#nid(),
 				message,
+				...(sparita ? { code: CARTELLA_SPARITA } : {}),
 				registro: registraErrore(
 					this.#origine,
 					m.chat_turno_non_partito({ nome: this.ai.nome }),

@@ -1389,6 +1389,9 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							if (args.folder && sessionStorage.getItem('finto.cartellaSparita'))
 								return Promise.reject('nessun index.html nella cartella');
 							return Promise.resolve('/dev/preview-fixture');
+						case 'cartella_c_e':
+							// la cartella della chat spostata con l'app aperta (#426): la prova lo dice con `sessionStorage`
+							return Promise.resolve(!sessionStorage.getItem('finto.cartellaSparita'));
 						case 'dev_server_find':
 							return Promise.resolve(
 								c.progettoAvviabile && w.__progettoAcceso !== false

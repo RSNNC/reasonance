@@ -758,6 +758,8 @@
 				copiato={!!t.risposta && turno.copiedId === t.risposta.id}
 				leggendo={!!t.risposta && turno.readingId === t.risposta.id}
 				ultimo={!!t.risposta && t.risposta.id === turno.ultimaRisposta && !turno.streaming}
+				interrotta={!!t.domanda && !t.risposta && !(turno.streaming && ultimoTurno)}
+				interrottaUltima={ultimoTurno && !turno.streaming}
 				inAttesa={!!turno.domandaInSospeso && t.risposta?.id === turno.messages.at(-1)?.id}
 				senzaPunto={!!t.risposta && t.risposta.id === primaSenzaPunto}
 				cliAccesso={cliDellaScelta(turno.selezione)}

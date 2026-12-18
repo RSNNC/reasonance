@@ -95,6 +95,7 @@ fn main() {
             "files_immagine",
             "files_apri_fuori",
             "files_mostra_nella_cartella",
+            "cartella_c_e",
             // le anteprime di PDF, Word, fogli e CSV (#388)
             "anteprima_pdf",
             "anteprima_foglio",

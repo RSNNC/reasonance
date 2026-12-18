@@ -265,6 +265,7 @@ pub fn run() {
 			files::files_immagine,
 			files::files_apri_fuori,
 			files::files_mostra_nella_cartella,
+			files::cartella_c_e,
 			anteprime::anteprima_pdf,
 			anteprime::anteprima_foglio,
 			anteprime::anteprima_word,

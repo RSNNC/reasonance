@@ -325,6 +325,16 @@ pub fn files_mostra_nella_cartella(webview: tauri::Webview, base: String, rel: S
 	tauri_plugin_opener::reveal_item_in_dir(&file).map_err(|e| e.to_string())
 }
 
+/// La cartella di una chat c'è ancora? Prima di un turno (la giornata tipo, #426): spostata o rinominata con l'app aperta, la CLI
+/// non partirebbe («No such file or directory», che l'interfaccia scambiava per il programma mancante) e il punto di ripristino
+/// fallirebbe con un avviso in gergo. Dice solo sì o no, di un percorso assoluto.
+#[tauri::command]
+pub fn cartella_c_e(webview: tauri::Webview, percorso: String) -> Result<bool, String> {
+	crate::webview_guard::ensure_main(&webview)?;
+	let p = Path::new(&percorso);
+	Ok(p.is_absolute() && p.is_dir())
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;

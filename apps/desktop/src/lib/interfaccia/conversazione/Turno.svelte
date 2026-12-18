@@ -19,6 +19,7 @@
 	import { startupState } from '../../transport/startupState.svelte';
 	import { profili } from '../../transport/profili.svelte';
 	import { ACCESSO_PERSO } from '../../transport/accesso-perso';
+	import { CARTELLA_SPARITA } from '../../file/cartella';
 	import {
 		passi as passiDi,
 		fileToccati,
@@ -61,6 +62,8 @@
 		copiato = false,
 		leggendo = false,
 		ultimo = false,
+		interrotta = false,
+		interrottaUltima = false,
 		inAttesa = false,
 		senzaPunto = false,
 		cliAccesso = null,
@@ -102,6 +105,13 @@
 		leggendo?: boolean;
 		/** È l'ultima risposta: lei sola si può rifare. */
 		ultimo?: boolean;
+		/**
+		 * La domanda è rimasta senza risposta e nessuno ci lavora: Reasonance si è chiusa (o è caduta) mentre l'AI lavorava, e
+		 * della risposta non si è salvato niente (la giornata tipo, i gesti sbagliati, #426). Prima sotto la domanda non c'era niente.
+		 */
+		interrotta?: boolean;
+		/** …ed è l'ultima domanda della chat: lei sola si può riprovare. */
+		interrottaUltima?: boolean;
 		/** L'AI ha fatto una domanda e aspetta: la risposta è l'ultima cosa della chat (#356). */
 		inAttesa?: boolean;
 		/** La cartella era troppo grande per il punto di ripristino, e questo è il primo turno che lo dice (CONTENUTI D15). */
@@ -599,6 +609,16 @@
 	{#each errori as e (e.id)}
 		{#if e.code === ACCESSO_PERSO}
 			{@render schedaAccesso(e)}
+		{:else if e.code === CARTELLA_SPARITA}
+			<!-- la cartella della chat spostata o rinominata con l'app aperta (#426): lo dice, e «Riprova» quando è tornata -->
+			<SchedaErrore
+				arrivo={vistoLavorare}
+				titolo={m.chat_errore_cartella_sparita_titolo()}
+				frase={m.chat_errore_cartella_sparita_frase()}
+				vero={e.message}
+				registro={e.registro}
+				riprova={ultimo ? onRifai : undefined}
+			/>
 		{:else}
 			{@const specie = classificaErrore(e.message)}
 			{@const recupero =
@@ -623,6 +643,16 @@
 	{#if senzaPunto && risposta?.senzaPunto}
 		<!-- una cartella troppo grande non ha il punto di ripristino (D15): lo dice il turno, una volta -->
 		<p class="turno__nota">{m.conversazione_turno_senza_punto({ nome: nomeAi })}</p>
+	{/if}
+
+	{#if interrotta && !inCorso && !risposta}
+		<!-- Reasonance chiusa mentre l'AI lavorava (#426): come la chat lasciata (#382, E6), lo dice e offre «Riprova» -->
+		<div class="turno__esito" data-interrotta use:arriva={dopoIlPasso}>
+			<span>{m.conversazione_turno_fermato_chiusa()}</span>
+			{#if interrottaUltima && onRifai}<button type="button" class="comando" onclick={onRifai}
+					>{m.conversazione_turno_riprova()}</button
+				>{/if}
+		</div>
 	{/if}
 
 	{#if !inCorso && risposta && !errori.length}

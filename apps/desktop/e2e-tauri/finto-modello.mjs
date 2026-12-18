@@ -143,6 +143,17 @@ const sitoAvviato = (messaggi) => {
 const testoDelSito = (porta) =>
 	`Ho acceso il sito. Lo vedi qui: [http://localhost:${porta}/](http://localhost:${porta}/)`;
 
+// La frase-spia PROVA-LENTO <secondi> (la giornata tipo, i gesti sbagliati, #426): il «modello» tarda tanti secondi prima di
+// rispondere, come un agente che lavora a lungo. Serve a fare ciò che fa una persona mentre l'AI lavora: cliccare, scrivere,
+// chiudere l'app a metà. Vale solo per l'ultima domanda della persona (non per i risultati degli strumenti).
+const LENTO = /PROVA-LENTO (\d{1,3})/;
+const secondiDiAttesa = (j) => {
+	const u = ultimoDellaConversazione(j.messages ?? []);
+	const c = JSON.stringify(u?.content ?? '');
+	if (!j.stream || u?.role !== 'user' || c.includes('"tool_result"')) return 0;
+	return Number(LENTO.exec(senzaNota(c))?.[1] ?? 0);
+};
+
 // La frase-spia PROVA-RAGIONA (#377): il «modello» manda prima un ragionamento con la parola SPIA-PENSIERO, nel formato
 // di ciascuna API, poi risponde «ok». Serve a vedere se la CLI lo passa nel suo flusso e se il lettore lo raccoglie.
 const RAGIONA = 'PROVA-RAGIONA';
@@ -788,7 +799,11 @@ const server = http.createServer((req, res) => {
 		try {
 			j = JSON.parse(b);
 		} catch {}
-		if (/\/messages\b/.test(url) && !/count_tokens/.test(url)) return anthropic(res, j);
+		if (/\/messages\b/.test(url) && !/count_tokens/.test(url)) {
+			const attesa = secondiDiAttesa(j);
+			if (attesa) return void setTimeout(() => anthropic(res, j), attesa * 1000);
+			return anthropic(res, j);
+		}
 		if (/count_tokens/.test(url)) return json(res, { input_tokens: 10 });
 		if (/\/chat\/completions\b/.test(url)) return chat(res, j);
 		if (/\/responses\b/.test(url)) return responses(res, j);
