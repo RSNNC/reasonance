@@ -1058,14 +1058,25 @@ pub async fn ripristino_foto_adesso(
 	cartella: String,
 	immagine: Option<String>,
 ) -> Result<(), String> {
-	use base64::Engine;
 	crate::webview_guard::ensure_main(&webview)?;
 	let r = radice(&app)?;
 	let byte = match immagine {
-		Some(b64) => Some(base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|e| e.to_string())?),
+		Some(foto) => Some(byte_della_foto(&foto)?),
 		None => None,
 	};
 	su_disco(move || salva_foto_adesso(&r, &cartella, byte)).await
+}
+
+/// I byte della foto che manda la pagina: il base64 nudo, o l'indirizzo `data:…;base64,…` che fa la tela (`riduciLaFoto`). Dalla
+/// 2.1.0 la pagina mandava l'indirizzo e qui si leggeva solo il base64 nudo: la foto di adesso non si salvava mai (#433).
+fn byte_della_foto(foto: &str) -> Result<Vec<u8>, String> {
+	use base64::Engine;
+	let t = foto.trim();
+	let b64 = match t.strip_prefix("data:") {
+		Some(resto) => resto.split_once(";base64,").map(|(_, b)| b).ok_or("the photo is not base64")?,
+		None => t,
+	};
+	base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())
 }
 
 /// La figurina di un punto (`adesso` = la foto di fine turno), come indirizzo `data:`, o `None` (#387).
@@ -1088,6 +1099,16 @@ pub(crate) fn radice_archivi(app: &tauri::AppHandle) -> Result<PathBuf, String> 
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn la_foto_si_legge_nuda_e_come_indirizzo_data() {
+		// la tela della pagina dà «data:image/jpeg;base64,…» (#433): prima era rifiutata, e la foto di adesso non si salvava mai
+		assert_eq!(super::byte_della_foto("aGVsbG8=").unwrap(), b"hello");
+		assert_eq!(super::byte_della_foto("data:image/jpeg;base64,aGVsbG8=").unwrap(), b"hello");
+		assert_eq!(super::byte_della_foto(" data:image/png;base64,aGVsbG8=\n").unwrap(), b"hello");
+		assert!(super::byte_della_foto("data:image/svg+xml,<svg/>").is_err());
+		assert!(super::byte_della_foto("non base64 !").is_err());
+	}
+
 	use super::*;
 	use std::sync::atomic::AtomicUsize;
 

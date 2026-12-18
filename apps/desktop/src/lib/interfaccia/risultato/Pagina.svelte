@@ -309,6 +309,12 @@
 			!f.closest('[inert]')
 		);
 	}
+	/**
+	 * La foto di fine turno che non si è potuta fare perché la pagina non era ancora pronta (#433): il turno che accende soltanto
+	 * un server finisce prima che la pagina arrivi, e senza la foto «Adesso» restava bianca. Si fa appena la pagina è pronta;
+	 * un turno nuovo la lascia cadere (a fine turno se ne fa un'altra).
+	 */
+	let fotoInSospeso = $state(false);
 	/** `volo`: è la foto di fine turno, e la figurina di adesso ci arriva volando; dopo un ritorno si rifà senza volo (c P8). */
 	function fotoDelLavoro(volo = false): void {
 		const dir = cartella;
@@ -317,7 +323,12 @@
 		// la pagina nuova ha il tempo di caricarsi e di assestarsi
 		tempoFoto = setTimeout(async () => {
 			const f = attiva();
-			if (!f || !store.source || !store.ready || !sivede(f) || passato.guardato) return;
+			if (!f || !store.source || !store.ready || !sivede(f) || passato.guardato) {
+				// non ancora: la si fa quando la pagina è pronta (la figurina ci arriva senza volo: «Fatto» è già passato)
+				fotoInSospeso = true;
+				return;
+			}
+			fotoInSospeso = false;
 			try {
 				const png = await capturePreview(f);
 				if (!png) return;
@@ -335,8 +346,15 @@
 	let lavoravaPrima = false;
 	$effect(() => {
 		const l = lavora;
+		if (l) fotoInSospeso = false;
 		if (lavoravaPrima && !l) untrack(() => fotoDelLavoro(true));
 		lavoravaPrima = l;
+	});
+	$effect(() => {
+		if (fotoInSospeso && store.ready && store.source?.value && !lavora) {
+			fotoInSospeso = false;
+			untrack(() => fotoDelLavoro());
+		}
 	});
 	// un ritorno a prima di una risposta cambia la pagina: la foto di adesso si rifà
 	let giroVisto = untrack(() => fileCambiati.giro);

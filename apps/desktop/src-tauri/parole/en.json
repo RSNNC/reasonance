@@ -144,6 +144,7 @@
 	"rust_updater_firma": "Update signature error ({e}).",
 	"rust_updater_firma_non_verificata": "I couldn’t verify the update’s signature. The update was blocked.",
 	"rust_updater_sostituzione": "I couldn’t replace the app ({e}).",
+	"rust_updater_build_di_sviluppo": "This development copy doesn’t update itself to the public release.",
 	"rust_registro_tagliato": "{testo}\n… (shortened from {byte} bytes)",
 	"rust_models_download_fallito": "The download failed ({e}).",
 	"rust_models_download_fallito_stato": "The download failed ({stato}).",

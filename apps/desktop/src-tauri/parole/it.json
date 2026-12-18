@@ -144,6 +144,7 @@
 	"rust_updater_firma": "firma: {e}",
 	"rust_updater_firma_non_verificata": "firma non verificata: aggiornamento rifiutato",
 	"rust_updater_sostituzione": "sostituzione: {e}",
+	"rust_updater_build_di_sviluppo": "questa copia di sviluppo non si aggiorna da sola alla versione pubblicata",
 	"rust_registro_tagliato": "{testo}\n… (tagliato: era lungo {byte} byte)",
 	"rust_models_download_fallito": "download fallito: {e}",
 	"rust_models_download_fallito_stato": "download fallito ({stato})",

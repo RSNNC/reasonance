@@ -126,6 +126,9 @@ finte, e gli abbonamenti veri di chi lancia non si toccano.
 - `REASONANCE_E2E_AGENT=1 REASONANCE_E2E_AI=Antigravity … --spec e2e-tauri/specs/pilot-vision.e2e.js` (anche `Qwen`, `Codex`, `opencode`): la
   stessa prova «l'AI legge una parola scritta solo nella pagina in anteprima» con quell'AI, **con l'account vero** di chi lancia (niente
   `REASONANCE_E2E_HOME`, niente finti): due messaggi spesi. Senza `REASONANCE_E2E_AI` è la Claude di serie, come prima.
+- **Gli aggiornamenti nelle prove**: `wdio.conf.js` dà all'app un manifest finto (`REASONANCE_AGGIORNAMENTI_MANIFEST`, versione 0.0.0), che
+  vale solo nelle build di sviluppo; una build di sviluppo comunque non si sostituisce mai. Senza, appena esce una versione più nuova del
+  binario in prova, l'app la scarica e si sostituisce con lei (18/12/2026: dopo la 2.2.2 le prove giravano sulla versione pubblicata).
 - `REASONANCE_E2E_COLLEGA=1 BROWSER=/bin/true … collega.e2e.js accesso-perso.e2e.js`: collegare le CLI e l'accesso perso
   (#200).
 - `REASONANCE_E2E_COLLEGA=1 BROWSER=/bin/true … account.e2e.js` (#373): gli account della stessa AI con Claude e Codex veri senza accesso (casa di prova vuota):

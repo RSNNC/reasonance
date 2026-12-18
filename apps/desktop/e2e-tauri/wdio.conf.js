@@ -7,7 +7,7 @@
 // Lancio: `pnpm -C apps/desktop test:tauri` (con env display: WAYLAND_DISPLAY/XDG_RUNTIME_DIR).
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { creaLaCartellaDellaFoto } from './foto.mjs';
 
@@ -57,6 +57,23 @@ if (CRASH_NOSTRI) {
 const PROFILI_NOSTRI = !process.env.REASONANCE_PROFILI_DIR;
 if (PROFILI_NOSTRI) {
 	process.env.REASONANCE_PROFILI_DIR = mkdtempSync(join(tmpdir(), 'reasonance-e2e-profili-'));
+}
+
+/**
+ * Gli aggiornamenti dell'app sotto test (18/12/2026): mai la release pubblicata. Uscita la 2.2.2, l'app in prova (2.2.1) l'ha
+ * trovata, scaricata, e si è sostituita con lei: i passi dopo la riapertura giravano sulla versione pubblicata, non sul codice
+ * in prova, e l'avviso «Aggiornamento pronto» copriva i clic. Il manifest finto dice 0.0.0: l'app è sempre aggiornata. La
+ * variabile vale solo nelle build di sviluppo (`updater.rs`, `manifest_scelto`), che comunque non si sostituiscono mai.
+ */
+const MANIFEST_NOSTRO = !process.env.REASONANCE_AGGIORNAMENTI_MANIFEST;
+if (MANIFEST_NOSTRO) {
+	const cartella = mkdtempSync(join(tmpdir(), 'reasonance-e2e-aggiornamenti-'));
+	const manifest = join(cartella, 'latest.json');
+	writeFileSync(
+		manifest,
+		JSON.stringify({ version: '0.0.0', notes: '', url: 'http://127.0.0.1:9/', signature: '' })
+	);
+	process.env.REASONANCE_AGGIORNAMENTI_MANIFEST = manifest;
 }
 
 /**
@@ -217,6 +234,12 @@ export const config = {
 		}
 		if (CRASH_NOSTRI) {
 			rmSync(process.env.REASONANCE_CRASH_DIR, { recursive: true, force: true });
+		}
+		if (MANIFEST_NOSTRO) {
+			rmSync(dirname(process.env.REASONANCE_AGGIORNAMENTI_MANIFEST), {
+				recursive: true,
+				force: true
+			});
 		}
 	}
 };

@@ -25,30 +25,37 @@ interface Animazione {
 	curva: string;
 	proprieta: string[];
 }
-/** Le animazioni in corsa su questi elementi, appena partite. */
+/**
+ * Le animazioni in corsa su questi elementi, appena partite. Prima di ogni transizione Svelte crea un'animazione segnaposto che dura
+ * quanto il ritardo (qui 0) e vive fino al fotogramma dopo (`transitions.js`, «create a dummy animation that lasts as long as the
+ * delay»): non è il movimento, e si salta. Presa per buona faceva cadere a caso la prova con «durata 0» (#435).
+ */
 async function animazioni(page: Page, selettore: string): Promise<Animazione[]> {
 	for (let i = 0; i < 40; i++) {
 		const trovate = await page.evaluate((sel) => {
 			return [...document.querySelectorAll(sel)].flatMap((el) =>
-				el.getAnimations().map((a) => {
-					const t = a.effect!.getTiming();
-					return {
-						dove: el.className || el.tagName,
-						durata: Number(t.duration),
-						curva: String(t.easing),
-						proprieta: [
-							...new Set(
-								(a.effect as KeyframeEffect)
-									.getKeyframes()
-									.flatMap((k) =>
-										Object.keys(k).filter(
-											(p) => !['offset', 'easing', 'composite', 'computedOffset'].includes(p)
+				el
+					.getAnimations()
+					.filter((a) => Number(a.effect!.getTiming().duration) > 0)
+					.map((a) => {
+						const t = a.effect!.getTiming();
+						return {
+							dove: el.className || el.tagName,
+							durata: Number(t.duration),
+							curva: String(t.easing),
+							proprieta: [
+								...new Set(
+									(a.effect as KeyframeEffect)
+										.getKeyframes()
+										.flatMap((k) =>
+											Object.keys(k).filter(
+												(p) => !['offset', 'easing', 'composite', 'computedOffset'].includes(p)
+											)
 										)
-									)
-							)
-						]
-					};
-				})
+								)
+							]
+						};
+					})
 			);
 		}, selettore);
 		if (trovate.length) return trovate;

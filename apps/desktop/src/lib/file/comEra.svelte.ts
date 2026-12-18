@@ -296,7 +296,8 @@ export async function disegnaAdesso(
 	const foto = await figurinaSalvata(cartella, 'adesso').catch(() => null);
 	if (foto) return { tipo: 'foto', url: foto };
 	const o = origineAdesso(cartella);
-	for (const p of [...preferiti].reverse()) {
+	// il file che l'ultima richiesta ha toccato; se non ne ha toccati (un turno che ha solo acceso il sito, #433), la pagina della cartella
+	for (const p of [...[...preferiti].reverse(), 'index.html', 'index.htm']) {
 		const t = await trova(cartella, p).catch(() => null);
 		if (t?.stato === 'dentro' && t.natura !== 'programma' && t.natura !== 'cartella')
 			return disegnaFile(o, { percorso: t.rel });

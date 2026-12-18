@@ -5,10 +5,11 @@ import { impostazioni } from '../aiuti.js';
 
 const SCREENSHOT_DIR = resolve(import.meta.dirname, '../../../../screenshot-app-test');
 
-// Gli aggiornamenti automatici (#331) nell'app VERA: il controllo parte da sé all'avvio, chiede a
-// GitHub il manifest pubblico con i comandi Rust veri (permessi compresi) e arriva a una
-// conclusione DETTA A PAROLE. Che cosa risponde GitHub non dipende da noi (rete, ultima release):
-// si accetta ogni esito finale, non «Sto controllando…» per sempre né un avviso muto.
+// Gli aggiornamenti automatici (#331) nell'app VERA: il controllo parte da sé all'avvio, legge il
+// manifest con i comandi Rust veri (permessi compresi) e arriva a una conclusione DETTA A PAROLE.
+// Il manifest è quello finto delle prove (`wdio.conf.js`, REASONANCE_AGGIORNAMENTI_MANIFEST, versione
+// 0.0.0): mai la release pubblicata, che l'app sotto prova scaricherebbe sostituendosi con lei
+// (18/12/2026). Si accetta ogni esito finale, non «Sto controllando…» per sempre né un avviso muto.
 const FINALI = [
 	/È aggiornata\. Ultimo controllo alle \d\d:\d\d\./,
 	/è pronta: (si installa quando chiudi Reasonance|vale dal prossimo avvio)\./,

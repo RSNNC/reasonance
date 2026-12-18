@@ -285,6 +285,32 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 		await foto('il-sito-nell-anteprima');
 	});
 
+	it('il turno che accende soltanto il sito: la figurina «Adesso» della linea è la foto della pagina, non bianca né «cartella vuota» (#433)', async () => {
+		// il turno non ha scritto file: la pagina è arrivata dopo «Fatto», e la foto di fine turno va fatta quando la pagina è pronta
+		const figurina = '.segno--adesso .figura--foto img';
+		await browser
+			.waitUntil(
+				async () =>
+					browser.execute((sel) => {
+						const img = document.querySelector(sel);
+						return !!img && img.complete && img.naturalWidth > 0;
+					}, figurina),
+				{ timeout: 20_000, interval: 500 }
+			)
+			.catch(async () => {
+				await foto('adesso-senza-foto');
+				const dentro = await browser.execute(
+					() =>
+						document.querySelector('.segno--adesso .figura')?.outerHTML ??
+						'(nessuna figurina di adesso)'
+				);
+				throw new Error(
+					`la figurina «Adesso» non ha la foto della pagina: ${String(dentro).slice(0, 300)}`
+				);
+			});
+		await foto('adesso-con-la-foto');
+	});
+
 	it('il link al sito nella risposta apre l’anteprima, non il browser del sistema (#425)', async () => {
 		// prima si guarda altro (la cartella), poi si clicca il link: deve tornare la pagina del sito
 		const cartella = await perTesto('#palco [role="tab"]', 'La cartella').catch(() => null);

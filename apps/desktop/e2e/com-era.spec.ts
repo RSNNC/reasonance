@@ -63,6 +63,17 @@ async function dueRichieste(page: Page): Promise<void> {
 	await aspettaLaFoto(page);
 }
 
+test('la pagina arriva dopo «Fatto»: la figurina di adesso ha lo stesso la foto della pagina (#433)', async ({
+	page
+}) => {
+	// il turno che accende soltanto un server finisce prima che la pagina sia pronta: la foto di fine turno si fa quando arriva
+	const errori = await apri(page, { paginaInRitardoMs: 4500 });
+	await chiedi(page, 'Fammi una pagina per il mio ristorante');
+	await expect(adesso(page).locator('.figura--foto img')).toBeVisible({ timeout: 12_000 });
+	await expect(adesso(page).locator('.figura__vuota')).toHaveCount(0);
+	expect(errori).toEqual([]);
+});
+
 test('ogni punto ha la sua figurina, e in fondo quella di adesso', async ({ page }) => {
 	const errori = await apri(page);
 	await dueRichieste(page);

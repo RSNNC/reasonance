@@ -92,7 +92,36 @@ fn agente(tetto: Duration) -> ureq::Agent {
 		.into()
 }
 
+/// Dove si legge il manifest. Solo in una build di sviluppo `REASONANCE_AGGIORNAMENTI_MANIFEST` lo cambia: un indirizzo, o il
+/// percorso di un file. Le prove dell'app vera gli danno un manifest finto con la versione di adesso: altrimenti, appena esce
+/// una versione più nuova del binario in prova, l'app sotto prova la scarica, si sostituisce con lei e le prove dopo
+/// girano sulla versione pubblicata (18/12/2026, giornata tipo dopo la 2.2.2). Nella versione pubblicata non conta.
+fn manifest_scelto() -> Option<String> {
+	if !cfg!(debug_assertions) {
+		return None;
+	}
+	std::env::var("REASONANCE_AGGIORNAMENTI_MANIFEST").ok().filter(|v| !v.trim().is_empty())
+}
+
 fn fetch_manifest() -> Result<Manifest, String> {
+	manifest_da(manifest_scelto())
+}
+
+fn manifest_da(scelto: Option<String>) -> Result<Manifest, String> {
+	if let Some(altro) = scelto {
+		if !altro.starts_with("http://") && !altro.starts_with("https://") {
+			let testo =
+				std::fs::read_to_string(&altro).map_err(|e| parola!("rust_updater_manifest", e = e))?;
+			return serde_json::from_str(&testo).map_err(|e| parola!("rust_updater_manifest", e = e));
+		}
+		return agente(Duration::from_secs(15))
+			.get(&altro)
+			.call()
+			.map_err(|e| parola!("rust_updater_rete", e = e))?
+			.body_mut()
+			.read_json::<Manifest>()
+			.map_err(|e| parola!("rust_updater_manifest", e = e));
+	}
 	agente(Duration::from_secs(15))
 		.get(MANIFEST_URL)
 		.call()
@@ -166,6 +195,10 @@ pub fn chiudi_tutte_le_cli(
 }
 
 fn download_verify_replace() -> Result<String, String> {
+	// una build di sviluppo non si sostituisce mai con una versione pubblicata (è il binario che si sta provando)
+	if cfg!(debug_assertions) {
+		return Err(parola!("rust_updater_build_di_sviluppo"));
+	}
 	let m = fetch_manifest()?;
 
 	// 1) download del nuovo binario
@@ -212,6 +245,27 @@ mod tests {
 	// Vettore firmato con la STESSA chiave privata di rilascio (tauri signer → algoritmo minisign
 	// "ED" prehashed, identico alle release reali). Il gate di firma è la sola cosa che impedisce di
 	// eseguire un binario ostile: se questi test cadono, NON si rilascia.
+
+	#[test]
+	fn il_manifest_scelto_si_legge_anche_da_un_file() {
+		let cartella = std::env::temp_dir().join(format!("reasonance-manifest-{}", std::process::id()));
+		std::fs::create_dir_all(&cartella).unwrap();
+		let f = cartella.join("latest.json");
+		std::fs::write(&f, r#"{"version":"0.0.0","notes":"","url":"http://127.0.0.1:9/","signature":""}"#).unwrap();
+		let m = manifest_da(Some(f.to_string_lossy().into_owned())).unwrap();
+		assert_eq!(m.version, "0.0.0");
+		assert!(!is_newer(&m.version, env!("CARGO_PKG_VERSION")), "il manifest delle prove non propone mai un aggiornamento");
+		assert!(manifest_da(Some(cartella.join("non-c-e.json").to_string_lossy().into_owned())).is_err());
+		let _ = std::fs::remove_dir_all(&cartella);
+	}
+
+	#[test]
+	fn una_build_di_sviluppo_non_si_sostituisce_mai() {
+		// `cargo test` compila con debug_assertions: come il binario delle prove dell'app vera
+		assert!(cfg!(debug_assertions));
+		let e = download_verify_replace().unwrap_err();
+		assert_eq!(e, parola!("rust_updater_build_di_sviluppo"));
+	}
 	const TEST_MSG: &[u8] = b"reasonance-updater-test-vector-v1";
 	const TEST_SIG: &str = "untrusted comment: signature from tauri secret key\nRUS9iMBoiokCIqFGH35yBPhA+DQE+X27GTBOVm4amyCzHLBdbXIbZAQ6xdYiShwYSpkYSABgzEAg7GOsL268YO8rk4Vp7urxgQI=\ntrusted comment: timestamp:1797094994\tfile:tv.bin\nBkJ3il7AGFVO75DzXXZng5G3D6q96a2klAFeFL2nPIXKtv0Fi1jOLRWRZRRYBmMorkwQ2CCNUC3ijBjcw8MCBg==\n";
 

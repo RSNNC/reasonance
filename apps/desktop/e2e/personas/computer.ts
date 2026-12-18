@@ -100,6 +100,11 @@ export interface Computer {
 	/** Il server che l'agente ha acceso è già morto (finito il turno): il proxy verso di lui (`preview_serve` con
 	 *  `upstream`) è rifiutato e la pagina si serve dai file, come fa il lato Rust. */
 	serverMorto?: boolean;
+	/**
+	 * La pagina arriva tardi (#433): `preview_serve` risponde dopo questi millisecondi, come un server che l'agente accende e che è
+	 * pronto solo dopo «Fatto». Di serie subito.
+	 */
+	paginaInRitardoMs?: number;
 	/** Claude scrive la pagina e non dice nessun indirizzo (nessun server acceso): la pagina deve comparire da sola (#426). */
 	paginaSenzaIndirizzo?: boolean;
 	/** Il progetto si avvia con questo comando (`dev_server_suggest`): il suo server è acceso finché non lo si spegne
@@ -1420,7 +1425,11 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							// la cartella è stata spostata o svuotata (la prova lo dice con `sessionStorage`, che resta al riavvio)
 							if (args.folder && sessionStorage.getItem('finto.cartellaSparita'))
 								return Promise.reject('nessun index.html nella cartella');
-							return Promise.resolve('/dev/preview-fixture');
+							return c.paginaInRitardoMs
+								? new Promise((ok) =>
+										setTimeout(() => ok('/dev/preview-fixture'), c.paginaInRitardoMs)
+									)
+								: Promise.resolve('/dev/preview-fixture');
 						// la cartella chiesta all'avvio, una volta sola (#404): come con `reasonance .` dal terminale dentro un progetto
 						case 'da_fuori_iniziale': {
 							const risposta =
@@ -1585,7 +1594,20 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							return Promise.resolve(figurine[String(args.punto)]?.dati ?? null);
 						case 'ripristino_foto_adesso': {
 							if (args.immagine == null) delete figurine.adesso;
-							else figurine.adesso = { dati: String(args.immagine), quando: Date.now() };
+							else {
+								// come il lato Rust (`byte_della_foto`): il base64 nudo o l'indirizzo `data:…;base64,…`, e nient'altro; ridà un
+								// indirizzo `data:` col tipo dai primi byte. Prima qui passava tutto, e la foto rifiutata dall'app vera non si vedeva (#433).
+								const t = String(args.immagine).trim();
+								const b64 = t.startsWith('data:') ? t.split(';base64,')[1] : t;
+								try {
+									if (b64 === undefined) throw new Error();
+									atob(b64);
+								} catch {
+									return Promise.reject('the photo is not base64');
+								}
+								const tipo = b64.startsWith('/9j/') ? 'image/jpeg' : 'image/png';
+								figurine.adesso = { dati: `data:${tipo};base64,${b64}`, quando: Date.now() };
+							}
 							localStorage.setItem('finto.figurine', JSON.stringify(figurine));
 							return Promise.resolve(null);
 						}
