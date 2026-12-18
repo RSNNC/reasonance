@@ -121,9 +121,30 @@ mod tests {
 	#[cfg(target_os = "linux")]
 	#[test]
 	fn il_pcm_null_di_alsa_e_riconosciuto_nei_due_versi() {
-		// `pcm.null` sta nella configurazione di serie di ALSA (alsa.conf), su ogni Linux che ha alsa-lib
-		assert!(pcm_nel_nulla("null", Verso::Uscita));
-		assert!(pcm_nel_nulla("null", Verso::Ingresso));
+		// In un processo figlio con una configurazione di ALSA sua, che dice `pcm.null`: non si dipende da quella di chi prova (il
+		// collaudo senza schermo ne dà una che dice solo `default`, e lì `null` non c'era). L'ambiente si cambia solo nel figlio.
+		if std::env::var_os("REASONANCE_PROVA_FIGLIO_PCM_NULL").is_some() {
+			assert!(pcm_nel_nulla("null", Verso::Uscita), "uscita");
+			assert!(pcm_nel_nulla("null", Verso::Ingresso), "ingresso");
+			return;
+		}
+		let d = std::env::temp_dir().join(format!("reasonance-prova-pcm-null-{}", std::process::id()));
+		std::fs::create_dir_all(&d).unwrap();
+		let conf = d.join("alsa.conf");
+		std::fs::write(&conf, "pcm.null { type null }\n").unwrap();
+		let esito = std::process::Command::new(std::env::current_exe().unwrap())
+			.args(["--exact", "audio::tests::il_pcm_null_di_alsa_e_riconosciuto_nei_due_versi", "--nocapture"])
+			.env("REASONANCE_PROVA_FIGLIO_PCM_NULL", "1")
+			.env("ALSA_CONFIG_PATH", &conf)
+			.output()
+			.unwrap();
+		let _ = std::fs::remove_dir_all(&d);
+		assert!(
+			esito.status.success(),
+			"{}{}",
+			String::from_utf8_lossy(&esito.stdout),
+			String::from_utf8_lossy(&esito.stderr)
+		);
 	}
 
 	#[cfg(target_os = "linux")]
