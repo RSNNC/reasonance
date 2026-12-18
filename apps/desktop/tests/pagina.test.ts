@@ -119,7 +119,12 @@ test('la finestra staccata: «Indica una parte» quando la pagina è pronta; le 
 	const store = createPreviewStore();
 	store.setSource({ kind: 'url', value: 'about:blank', label: 'sito' });
 	const onParte = vi.fn();
-	const screen = await render(PaginaStaccata, { store, nome: 'Ciclofficina Rossi', onParte });
+	const screen = await render(PaginaStaccata, {
+		store,
+		nome: 'Ciclofficina Rossi',
+		onParte,
+		onRiporta: vi.fn()
+	});
 	await expect
 		.element(screen.getByText(/La richiesta va nella chat di/))
 		.toMatchTextContent('La richiesta va nella chat di Ciclofficina Rossi');

@@ -1210,3 +1210,82 @@ test('col testo al 200% è la forma del telefono: il confine e «Mostra solo la 
 	await page.waitForTimeout(300);
 	await expect(page.locator('html')).not.toHaveAttribute('data-senza-risultato', '');
 });
+
+// #428 e #430 (18/12/2026): la pagina in una finestra e il «…», solo con la tastiera. «In una finestra» è premuto e lo dice; il comando
+// «Riportala nel risultato» la riporta e il fuoco torna su «In una finestra» (se nel campo aspettano parti, sul campo); il lettore sente
+// «La pagina è di nuovo qui.». Il «…» si apre con Invio e il fuoco entra nel menu, le frecce girano fra le voci, Esc lo chiude e il fuoco
+// torna al comando; col sito spento il «…» è spento e dice perché. (Esc e Ctrl W dentro la finestra del sistema: l'app vera, `giornata-tipo`.)
+test('la pagina in una finestra e il «…» solo con la tastiera: il fuoco, gli annunci, il ritorno', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		ritmo: 60,
+		progettoAvviabile: 'pnpm run dev'
+	});
+	await page.goto('/');
+	await campo(page).focus();
+	await page.keyboard.type('Fammi una pagina per il mio ristorante');
+	await page.keyboard.press('Enter');
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	if (await cartella.isVisible().catch(() => false)) await page.keyboard.press('Enter');
+	await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
+	const palco = page.locator('#palco');
+	const sito = page.frameLocator('iframe[title="La pagina, com\'è adesso"]');
+	await expect(sito.getByRole('heading', { name: 'Benvenuto nel sito' })).toBeVisible();
+	const annunciatore = page.locator('[data-annunciatore]');
+	const altro = palco.getByRole('button', { name: 'Altro sulla pagina' });
+	const inFinestra = palco.getByRole('button', { name: 'In una finestra' });
+
+	// il «…»: Invio lo apre e il fuoco entra sulla prima voce; le frecce girano; Esc lo chiude e il fuoco torna al comando
+	await altro.focus();
+	await page.keyboard.press('Enter');
+	const menu = page.getByRole('dialog', { name: 'Altro sulla pagina' });
+	await expect(menu.getByRole('button', { name: 'Ricarica la pagina' })).toBeFocused();
+	await page.keyboard.press('ArrowDown');
+	await expect(menu.getByRole('button', { name: 'Apri nel browser' })).toBeFocused();
+	await page.keyboard.press('ArrowDown');
+	await expect(menu.getByRole('button', { name: 'Spegni il sito' })).toBeFocused();
+	await page.keyboard.press('ArrowDown'); // l'indirizzo non si raggiunge con le frecce: si gira
+	await expect(menu.getByRole('button', { name: 'Ricarica la pagina' })).toBeFocused();
+	await expectNoPageA11yViolations(page);
+	await foto(page, PERSONA, '40-menu-altro-da-tastiera');
+	await page.keyboard.press('Escape');
+	await expect(menu).toHaveCount(0);
+	await expect(altro).toBeFocused();
+	// «Ricarica la pagina» lo dice
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('Enter');
+	await expect(annunciatore).toContainText('Pagina ricaricata.');
+
+	// «In una finestra»: premuto e detto; il comando al posto della pagina la riporta, il fuoco torna e lo si sente
+	await inFinestra.focus();
+	await page.keyboard.press('Enter');
+	await expect(inFinestra).toHaveAttribute('aria-pressed', 'true');
+	await expect(palco.getByText('La pagina è in una finestra sua')).toBeVisible();
+	const riporta = palco.getByRole('button', { name: 'Riportala nel risultato' });
+	await riporta.focus();
+	await page.keyboard.press('Enter');
+	await expect(inFinestra).toBeFocused();
+	await expect(inFinestra).toHaveAttribute('aria-pressed', 'false');
+	await expect(annunciatore).toContainText('La pagina è di nuovo qui.');
+
+	// col sito spento «Indica una parte», «In una finestra» e il «…» sono spenti e lo dicono; Invio sul «…» non apre un menu vuoto
+	await altro.focus();
+	await page.keyboard.press('Enter');
+	await menu.getByRole('button', { name: 'Spegni il sito' }).focus();
+	await page.keyboard.press('Enter');
+	await expect(page.getByText('Il sito è spento')).toBeVisible();
+	for (const nome of ['Indica una parte', 'In una finestra', 'Altro sulla pagina'])
+		await expect(palco.getByRole('button', { name: nome })).toHaveAttribute(
+			'aria-disabled',
+			'true'
+		);
+	await expect(altro).toHaveAttribute('title', 'Altro sulla pagina, quando il sito è acceso');
+	await altro.focus();
+	await page.keyboard.press('Enter');
+	await expect(menu).toHaveCount(0);
+	expect(errori).toEqual([]);
+});

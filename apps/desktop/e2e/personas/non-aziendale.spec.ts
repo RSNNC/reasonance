@@ -617,3 +617,61 @@ test('clicca un sito su internet nella risposta: l’app dice che lo ha chiesto 
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://www.fci.be/it/');
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+// #428 e #430 (18/12/2026): sul proprietario la pagina «In una finestra» si è aperta a tutto schermo e non si chiudeva più, e il menu
+// «…» era «esteticamente orribile». Lei mette la pagina in una finestra e la riporta dal comando; il «…» ha le sue voci su una riga con
+// l'icona, «Spegni il sito» dopo un filetto, e l'indirizzo piccolo in fondo, e sta dentro la pagina. (La finestra del sistema, con la
+// sua testata, Esc e Ctrl W, si prova sull'app vera: `e2e-tauri/specs/giornata-tipo.e2e.js`; sul banco `e2e/preview.spec.ts`.)
+test('mette la pagina in una finestra e la riporta dal comando; il «…» ha le voci su una riga e l’indirizzo in fondo', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: false } },
+		progettoAvviabile: 'pnpm run dev'
+	});
+	await primoAvvioCollegaClaude(page, 'clic', PERSONA);
+	await primaPagina(page, 'clic', PERSONA);
+	const palco = page.locator('#palco');
+	const sito = page.frameLocator('iframe[title="La pagina, com\'è adesso"]');
+	await expect(sito.getByRole('heading', { name: 'Benvenuto nel sito' })).toBeVisible();
+
+	// il «…»: voci su una riga, l'indirizzo in fondo, tutto dentro la finestra dell'app
+	await palco.getByRole('button', { name: 'Altro sulla pagina' }).click();
+	const menu = page.getByRole('dialog', { name: 'Altro sulla pagina' });
+	await expect(menu.getByRole('button')).toHaveText([
+		'Ricarica la pagina',
+		'Apri nel browser',
+		'Spegni il sito'
+	]);
+	await expect(menu.locator('.menu__indirizzo')).toContainText(/^Indirizzo\s+\S+$/);
+	const r = await menu.boundingBox();
+	const finestra = page.viewportSize()!;
+	expect(r!.x + r!.width).toBeLessThanOrEqual(finestra.width);
+	await page.waitForTimeout(600); // il menu entra sfumando: la foto è a menu fermo
+	await foto(page, PERSONA, '11-menu-altro-sulla-pagina');
+	await page.keyboard.press('Escape');
+
+	// «In una finestra»: premuto, e al posto della pagina «Riportala nel risultato»
+	const inFinestra = palco.getByRole('button', { name: 'In una finestra' });
+	await inFinestra.click();
+	await expect(inFinestra).toHaveAttribute('aria-pressed', 'true');
+	await expect(palco.getByText('La pagina è in una finestra sua')).toBeVisible();
+	await page.waitForTimeout(600);
+	await foto(page, PERSONA, '12-pagina-in-una-finestra');
+	// lo stesso comando, premuto, la riporta (premuto vuol dire «riportala»); un doppio clic la riporta e basta (non la ristacca)
+	await inFinestra.dblclick();
+	await expect(inFinestra).toHaveAttribute('aria-pressed', 'false');
+	await page.waitForTimeout(800); // il secondo clic non la stacca di nuovo
+	await expect(inFinestra).toHaveAttribute('aria-pressed', 'false');
+	await expect(sito.getByRole('heading', { name: 'Benvenuto nel sito' })).toBeVisible();
+	await expect(inFinestra).toBeFocused();
+	await expect(page.locator('[data-annunciatore]')).toContainText('La pagina è di nuovo qui.');
+
+	// e dal comando al posto della pagina
+	await inFinestra.click();
+	await palco.getByRole('button', { name: 'Riportala nel risultato' }).click();
+	await expect(inFinestra).toHaveAttribute('aria-pressed', 'false');
+	await expect(inFinestra).toBeFocused();
+	expect(errori, 'errori della pagina').toEqual([]);
+});

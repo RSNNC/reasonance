@@ -36,6 +36,17 @@ export function entra(nodo: Element, { ritardo = 0 }: OpzioniEntrata = {}): Tran
 	};
 }
 
+/**
+ * Ciò che torna al suo posto senza spostarsi: solo la dissolvenza, `--t-dissolvenza` con `--curva-dissolvenza`. È la pagina che
+ * la finestra staccata riporta nel risultato (#428: nel percorso `riporta()` la fa riapparire così, dopo che la finestra si è
+ * stretta nel suo posto; nell'app la prima metà è della finestra del sistema). Uguale con meno movimento: la dissolvenza resta.
+ */
+export function dissolvi(nodo: Element): TransitionConfig {
+	const t = durata('--t-dissolvenza', nodo);
+	const c = curva('--curva-dissolvenza', nodo);
+	return { duration: t, css: (p) => `opacity: ${c(p)};` };
+}
+
 /** Ciò che esce: sfuma con passo costante (`--t-uscita`, `--curva-sfuma-via`) e scende di `--spostamento-uscita`. */
 export function esce(nodo: Element): TransitionConfig {
 	const t = durata('--t-uscita', nodo);

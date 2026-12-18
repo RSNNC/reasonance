@@ -12,6 +12,7 @@ export {
 	PREVIEW_EVT,
 	PREVIEW_PART_EVENT,
 	PREVIEW_PARTS_SYNC_EVENT,
+	PREVIEW_RIPORTA_EVENT,
 	isPreviewEvent,
 	readPreviewTheme
 } from './messages';

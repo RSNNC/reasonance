@@ -5,20 +5,25 @@
 	schermo e «Torna alla chat» la richiude.
 
 	Dentro, la pagina (risultato/Pagina.svelte), la cartella (risultato/Cartella.svelte) e la storia
-	(risultato/Storia.svelte). Sulla pagina la testata ha «Indica una parte», «In una finestra» e «Altro sulla pagina» (Apri
-	nel browser, Ricarica la pagina, Spegni il sito); con la pagina in una finestra sua, al suo posto «La pagina è in una
-	finestra sua · Riportala qui».
+	(risultato/Storia.svelte). Sulla pagina la testata ha «Indica una parte», «In una finestra» e «Altro sulla pagina»
+	(Ricarica la pagina, Apri nel browser, Spegni il sito, e in fondo l'indirizzo: #430); con la pagina in una finestra sua,
+	«In una finestra» resta, premuto (premuto vuol dire «riportala»), e al posto della pagina c'è «La pagina è in una finestra
+	sua · Riportala nel risultato» (#428). Col sito spento «Indica una parte», «In una finestra» e il «…» sono spenti e dicono
+	quando serviranno; un comando premuto resta attivo.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import Icona from '../aspetto/Icona.svelte';
 	import Menu from '../aspetto/Menu.svelte';
-	import { sale, scende } from '../aspetto/transizioni';
+	import { dissolvi, sale, scende } from '../aspetto/transizioni';
 	import { escPrima, gruppo } from '../aspetto/tastiera';
 	import { durata, ridotto } from '../aspetto/movimento';
 	import { untrack } from 'svelte';
 	import type { PanelTab } from '../preferences.svelte';
+	import { annuncia } from '../annunci.svelte';
+	import { indirizzoCorto } from '../preview/indirizzo';
 	import { m } from '../paraglide/messages.js';
+	import { SEGNO, dividi } from './Frase.svelte';
 
 	let {
 		stretta = false,
@@ -55,7 +60,7 @@
 		indica?: { acceso: boolean; pronto: boolean; onIndica: () => void } | undefined;
 		/** Non c'è una pagina accesa: la testata dice «spenta». */
 		spenta?: boolean;
-		/** La pagina è in una finestra sua: al suo posto «Riportala qui». */
+		/** La pagina è in una finestra sua: «In una finestra» è premuto, e al posto della pagina c'è «Riportala nel risultato». */
 		staccata?: boolean;
 		onRiporta?: (() => void) | undefined;
 		/**
@@ -140,6 +145,12 @@
 
 	let altro = $state(false);
 	let ancoraAltro = $state<HTMLElement>();
+	// col sito spento, o con la pagina in un'altra finestra, il «…» non c'è o è spento: un menu rimasto aperto si chiude
+	$effect(() => {
+		if (spenta || staccata) altro = false;
+	});
+	/** «Indirizzo 127.0.0.1:5173»: l'indirizzo senza protocollo, piccolo, in fondo al menu, e si seleziona per copiarlo (D10). */
+	const nota = dividi(m.app_palco_indirizzo({ indirizzo: SEGNO }));
 	async function apriFuori() {
 		altro = false;
 		if (!indirizzo) return;
@@ -209,24 +220,36 @@
 					data-indica
 					aria-pressed={indica.acceso}
 					aria-disabled={!indica.pronto || undefined}
-					title={indica.pronto ? undefined : m.app_palco_indica_quando_pagina()}
+					title={indica.pronto
+						? undefined
+						: spenta
+							? m.app_palco_indica_quando_sito()
+							: m.app_palco_indica_quando_pagina()}
 					onclick={() => indica.pronto && indica.onIndica()}
 					><Icona nome="indica" />{m.app_palco_indica()}</button
 				>
 			{/if}
-			<!-- col sito spento la testata tiene i suoi comandi (percorso `#sito-spento`): «In una finestra» e «…» ci sono, spenti, come «Indica
-			     una parte», e dicono quando serviranno -->
-			{#if modo === 'preview' && (onStacca || spenta) && !stretta && !staccata}
+			<!-- col sito spento la testata tiene i suoi comandi (percorso `#menu-pagina-spento`): «Indica una parte», «In una finestra» e il «…»
+			     ci sono, spenti, e dicono quando serviranno (giudizio #428/#430 I1, N3). «In una finestra» con la pagina staccata è premuto
+			     e riporta la pagina: premuto vuol dire «riportala», quindi resta attivo anche col sito spento (N2) -->
+			{#if modo === 'preview' && (onStacca || spenta || staccata) && !stretta}
 				<button
 					type="button"
 					class="comando comando--discreto"
 					data-stacca
-					aria-disabled={!onStacca || undefined}
+					aria-pressed={staccata}
+					aria-disabled={(!onStacca && !staccata) || undefined}
 					aria-label={m.app_palco_in_finestra()}
-					title={onStacca
+					title={onStacca || staccata
 						? m.app_palco_pagina_in_finestra_titolo()
-						: m.app_palco_indica_quando_pagina()}
-					onclick={() => onStacca?.()}
+						: m.app_palco_in_finestra_quando_sito()}
+					onclick={(e) => {
+						// il secondo clic di un doppio clic non fa niente: «In una finestra» è un comando che alterna, e senza questo il
+						// primo riporterebbe la pagina e il secondo la staccherebbe di nuovo (due finestre una dopo l'altra)
+						if (e.detail > 1) return;
+						if (staccata) onRiporta?.();
+						else onStacca?.();
+					}}
 					><Icona nome="stacca" /><span class="comando__nome">{m.app_palco_in_finestra()}</span
 					></button
 				>
@@ -238,9 +261,12 @@
 					bind:this={ancoraAltro}
 					aria-haspopup="dialog"
 					aria-expanded={altro}
+					aria-disabled={spenta || undefined}
 					aria-label={m.app_palco_altro_sulla_pagina()}
-					title={m.app_palco_altro()}
-					onclick={() => (altro = !altro)}><Icona nome="altro" /></button
+					title={spenta ? m.app_palco_altro_quando_sito() : m.app_palco_altro()}
+					onclick={() => {
+						if (!spenta) altro = !altro;
+					}}><Icona nome="altro" /></button
 				>
 			{/if}
 			<button type="button" class="comando anteprima__chiudi" onclick={onChiudi}
@@ -261,16 +287,18 @@
 			<p class="anteprima__altrove-frase">
 				{m.app_palco_altrove_frase()}
 			</p>
-			{#if onRiporta}<button type="button" class="comando" onclick={onRiporta}
-					>{m.app_palco_riportala_qui()}</button
+			{#if onRiporta}<button type="button" class="comando" data-riporta onclick={onRiporta}
+					>{m.app_palco_riportala()}</button
 				>{/if}
 		</div>
 	{:else}
+		<!-- la pagina che torna dalla finestra staccata riappare con la dissolvenza (nel percorso `riporta()`; la prima metà è della finestra del sistema) -->
 		<div
 			class="anteprima__finestra"
 			id="pannello-palco"
 			role="tabpanel"
 			aria-labelledby="vista-{modo}"
+			in:dissolvi
 		>
 			{#if modo === 'preview'}
 				{@render anteprima()}
@@ -288,48 +316,40 @@
 	ancora={ancoraAltro}
 	etichetta={m.app_palco_altro_sulla_pagina()}
 	ruolo="dialog"
+	variante="comandi"
 >
-	{#if indirizzo || spenta}
-		<button
-			type="button"
-			class="menu__voce"
-			aria-disabled={!indirizzo || undefined}
-			title={indirizzo ? undefined : m.app_palco_indica_quando_pagina()}
-			onclick={() => indirizzo && apriFuori()}
-			><span
-				><b>{m.app_palco_apri_nel_browser()}</b>{#if indirizzo}<span class="menu__stato file"
-						>{indirizzo}</span
-					>{/if}</span
-			></button
-		>
-	{/if}
 	{#if onRicarica}
 		<button
 			type="button"
 			class="menu__voce"
+			data-ricarica
 			onclick={() => {
 				altro = false;
 				onRicarica();
-			}}
-			><span
-				><b>{m.app_palco_ricarica()}</b><span class="menu__stato"
-					>{m.app_palco_ricarica_stato()}</span
-				></span
-			></button
+				annuncia(m.app_palco_pagina_ricaricata());
+			}}><Icona nome="rifai" /><b>{m.app_palco_ricarica()}</b></button
+		>
+	{/if}
+	{#if indirizzo}
+		<button type="button" class="menu__voce" data-apri-fuori onclick={() => void apriFuori()}
+			><Icona nome="browser" /><b>{m.app_palco_apri_nel_browser()}</b></button
 		>
 	{/if}
 	{#if onFermaServer}
+		<hr class="menu__filo" />
 		<button
 			type="button"
 			class="menu__voce"
+			data-spegni
+			title={m.app_palco_spegni_stato()}
 			onclick={() => {
 				altro = false;
 				onFermaServer();
-			}}
-			><span
-				><b>{m.app_palco_spegni()}</b><span class="menu__stato">{m.app_palco_spegni_stato()}</span
-				></span
-			></button
+			}}><Icona nome="spegni" /><b>{m.app_palco_spegni()}</b></button
 		>
+	{/if}
+	{#if indirizzo}
+		<hr class="menu__filo" />
+		<p class="menu__indirizzo">{nota[0]}<span>{indirizzoCorto(indirizzo)}</span>{nota[1]}</p>
 	{/if}
 </Menu>

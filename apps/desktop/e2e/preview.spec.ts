@@ -227,3 +227,59 @@ test('un sito su internet cliccato nella pagina si apre nel browser della person
 		await page.evaluate(() => (window as unknown as { __aperti: string[] }).__aperti)
 	).toHaveLength(2);
 });
+
+// #428: la finestra staccata si chiude da sé, sempre. Sul banco, «Riportala nel risultato» (il comando nella testata, Esc, Ctrl W)
+// conta quante volte la finestra l'ha chiesto; nell'app lo ascolta la finestra principale, che chiude questa e riporta la pagina.
+test('finestra staccata: «Riportala nel risultato», Esc e Ctrl W la riportano, anche col fuoco dentro il sito (#428)', async ({
+	page
+}) => {
+	await page.goto('/dev/preview');
+	const sito = page.frameLocator(FRAME);
+	await expect(sito.getByRole('heading', { name: 'Benvenuto nel sito' })).toBeVisible();
+	const riportata = page.getByTestId('riportata');
+	const quante = async () => Number(await riportata.textContent());
+	await expect(riportata).toHaveText('0');
+
+	// il comando, in fondo alla testata
+	const comando = page.getByRole('button', { name: 'Riportala nel risultato' });
+	await expect(comando).toBeVisible();
+	await comando.click();
+	await expect(riportata).toHaveText('1');
+
+	// Esc e Ctrl W col fuoco fuori dal sito (nella testata)
+	await page.getByRole('button', { name: 'Indica una parte' }).focus();
+	await page.keyboard.press('Escape');
+	await expect(riportata).toHaveText('2');
+	await page.keyboard.press('Control+w');
+	await expect(riportata).toHaveText('3');
+
+	// … e col fuoco dentro il sito, di un'altra origine nell'app: lo dice il ponte
+	await sito.locator('#title').click();
+	await page.keyboard.press('Escape');
+	await expect.poll(quante).toBe(4);
+	await page.keyboard.press('Control+w');
+	await expect.poll(quante).toBe(5);
+	await page.keyboard.press('Meta+w');
+	await expect.poll(quante).toBe(6);
+});
+
+test('finestra staccata: con «Indica una parte» acceso il primo Esc lo spegne, anche dentro il sito, e solo il secondo riporta la pagina (#428)', async ({
+	page
+}) => {
+	await page.goto('/dev/preview');
+	const sito = page.frameLocator(FRAME);
+	const indica = page.getByRole('button', { name: 'Indica una parte' });
+	await expect(sito.getByRole('heading', { name: 'Benvenuto nel sito' })).toBeVisible();
+	await indica.click();
+	await expect(indica).toHaveAttribute('aria-pressed', 'true');
+	await sito.locator('#buy').click(); // il fuoco è dentro il sito
+	await page.keyboard.press('Escape');
+	await expect(indica).toHaveAttribute('aria-pressed', 'false');
+	await expect(page.getByTestId('riportata')).toHaveText('0');
+	await page.keyboard.press('Escape');
+	await expect(page.getByTestId('riportata')).toHaveText('1');
+	// le parti indicate restano nel campo: tornare non le perde
+	await expect(
+		page.getByRole('list', { name: 'Parti nel campo' }).getByRole('listitem')
+	).toHaveCount(1);
+});

@@ -20,7 +20,8 @@ import {
 	createPreviewStore,
 	createTauriPreviewServer,
 	PREVIEW_PART_EVENT,
-	PREVIEW_PARTS_SYNC_EVENT
+	PREVIEW_PARTS_SYNC_EVENT,
+	PREVIEW_RIPORTA_EVENT
 } from '../preview';
 import type { PreviewPartPayload, PreviewPartsSyncPayload, PreviewSource } from '../preview';
 import type { DevServer, SuggestedCommand } from '../preview/preview-server';
@@ -237,6 +238,23 @@ export class Finestra {
 				const un = await listen<PreviewPartPayload>(PREVIEW_PART_EVENT, (e) => {
 					this.previewStore.applySelection(e.payload.element, e.payload.selected);
 				});
+				if (vivo) stop = un;
+				else un();
+			})();
+			return () => {
+				vivo = false;
+				stop?.();
+			};
+		});
+		// … e può dire «Riportala nel risultato» (il comando nella sua testata, Esc, Ctrl W: #428): la finestra staccata non ha altro
+		// potere che i suoi eventi, quindi è questa che la chiude e riporta la pagina
+		$effect(() => {
+			if (!inTauri()) return;
+			let stop: (() => void) | undefined;
+			let vivo = true;
+			void (async () => {
+				const { listen } = await import('@tauri-apps/api/event');
+				const un = await listen(PREVIEW_RIPORTA_EVENT, () => void this.riporta());
 				if (vivo) stop = un;
 				else un();
 			})();
@@ -470,8 +488,13 @@ export class Finestra {
 			avvisa(m.lavoro_non_apro_indirizzo(), String(e));
 		}
 	};
-	/** La pagina è in una finestra sua (luogo 18): al posto del risultato «Riportala qui». */
+	/** La pagina è in una finestra sua (luogo 18): «In una finestra» è premuto, e al posto del risultato c'è «Riportala nel risultato». */
 	staccata = $state(false);
+	/**
+	 * Quante volte la pagina è tornata nel risultato dopo essere stata in una finestra sua (il comando, Esc, Ctrl W, la × del sistema).
+	 * Chi disegna lo guarda per dare il fuoco e dirlo (#428); non cresce quando la finestra non si è aperta.
+	 */
+	ritorni = $state(0);
 	stacca = async (): Promise<void> => {
 		if (!this.previewStore.source) return;
 		await this.#staccaIndirizzo(this.previewStore.source.value);
@@ -517,21 +540,27 @@ export class Finestra {
 				this.staccata = false;
 				return;
 			}
-			const via = await w.once('tauri://destroyed', () => {
-				this.staccata = false;
-			});
+			// chiusa dal sistema (la × della sua barra, Alt F4): la pagina torna come col comando; la finestra non c'è più, non serve chiuderla
+			const via = await w.once('tauri://destroyed', () => void this.riporta({ chiudi: false }));
 			this.#smettiDiAscoltare?.();
 			this.#smettiDiAscoltare = via;
 		} catch {
-			/* senza Tauri (le prove nel browser) la finestra non c'è: resta «Riportala qui» */
+			/* senza Tauri (le prove nel browser) la finestra non c'è: resta «Riportala nel risultato» */
 		}
 	}
 	#smettiDiAscoltare: (() => void) | undefined;
-	/** «Riportala qui»: chiude la finestra staccata e la pagina torna nel risultato. */
-	riporta = async (): Promise<void> => {
+	/**
+	 * «Riportala nel risultato»: chiude la finestra staccata, porta davanti questa e la pagina torna nel risultato. Da qualunque
+	 * via arrivi (il comando qui o nella finestra, Esc, Ctrl W, la × del sistema) fa una volta sola. `chiudi: false` quando la finestra
+	 * si è già chiusa da sé (la × del sistema): c'è solo da riportare la pagina.
+	 */
+	riporta = async ({ chiudi = true }: { chiudi?: boolean } = {}): Promise<void> => {
+		if (!this.staccata) return;
 		this.staccata = false;
+		this.ritorni++;
 		this.#smettiDiAscoltare?.();
 		this.#smettiDiAscoltare = undefined;
+		if (!chiudi) return;
 		try {
 			await this.previewServer?.closeDetached();
 		} catch {

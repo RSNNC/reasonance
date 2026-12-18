@@ -378,11 +378,24 @@ function bridgeRuntime(
 			if (el && indexOfEl(el) === -1) segnate.push(creaCornice(el));
 		}
 	}
-	// Esc dentro la pagina esce da «Indica una parte»: la pagina ha il fuoco, e l'app non sentirebbe il tasto
+	// Esc dentro la pagina esce da «Indica una parte»: la pagina ha il fuoco, e l'app non sentirebbe il tasto. Fuori da «Indica»,
+	// Esc e Ctrl W (⌘W) li dice a chi ospita la pagina, che se li vuole li prende (la finestra staccata riporta la pagina, #428;
+	// il risultato della finestra principale non li ascolta). Il ponte non manda altro della pagina che il tasto.
 	document.addEventListener(
 		'keydown',
 		(e: KeyboardEvent) => {
-			if (e.key === 'Escape' && mode === 'select') post({ type: 'preview:esc' });
+			if (e.isComposing) return;
+			if (e.key === 'Escape') {
+				if (mode === 'select') post({ type: 'preview:esc' });
+				else if (!e.repeat) post({ type: 'preview:tasto', tasto: 'esc' });
+			} else if (
+				(e.ctrlKey || e.metaKey) &&
+				!e.shiftKey &&
+				!e.altKey &&
+				!e.repeat &&
+				e.key.toLowerCase() === 'w'
+			)
+				post({ type: 'preview:tasto', tasto: 'chiudi' });
 		},
 		true
 	);

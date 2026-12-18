@@ -699,7 +699,7 @@ for (const tema of TEMI)
 			await page.keyboard.press('Escape');
 			await expect(indica).toHaveAttribute('aria-pressed', 'false');
 
-			// «In a separate window»: al posto della pagina, «Bring it back here» (al telefono non c'è)
+			// «In a separate window»: al posto della pagina, «Bring it back into the result» (al telefono non c'è)
 			if (m.width >= 768) {
 				await page
 					.locator('#palco')
@@ -707,7 +707,7 @@ for (const tema of TEMI)
 					.click();
 				await expect(page.getByText(k('app_palco_altrove_titolo'))).toBeVisible();
 				await guarda(page, 'finestra', tema, m);
-				await page.getByRole('button', { name: k('app_palco_riportala_qui') }).click();
+				await page.getByRole('button', { name: k('app_palco_riportala') }).click();
 				await expect(pagina.getByRole('heading', { name: 'Benvenuto nel sito' })).toBeVisible();
 			}
 

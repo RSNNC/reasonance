@@ -133,12 +133,15 @@ fn urlencoding_minimo(s: &str) -> String {
     out
 }
 
-/// Chiude la finestra staccata (idempotente).
+/// Chiude la finestra staccata (idempotente) e porta davanti la principale (#428): la pagina è tornata nel risultato, e chi
+/// l'ha riportata con Esc o dal comando della finestra staccata sta guardando quella che si è appena chiusa. Su Wayland
+/// l'ultimo passo di `porta_davanti` (il fuoco) può essere negato dal sistema; gli altri due no.
 #[tauri::command]
 pub fn preview_close(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window(DETACHED) {
         let _ = win.close();
     }
+    crate::notifiche::porta_davanti(&app);
     Ok(())
 }
 

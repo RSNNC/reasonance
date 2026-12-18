@@ -8,6 +8,8 @@
 
 	const store = createPreviewStore();
 	store.setSource({ kind: 'url', value: '/dev/preview-fixture', label: 'fixture' });
+	/** Quante volte la finestra ha chiesto di riportare la pagina (il comando, Esc, Ctrl W): nell'app lo ascolta la finestra principale. */
+	let riportata = $state(0);
 	/** Il campo finto della chat: le parti arrivate dalla finestra. */
 	const campo = createPreviewStore();
 	const richiesta = $derived(campo.buildRequest());
@@ -26,9 +28,11 @@
 			{store}
 			nome="Ciclofficina Rossi"
 			onParte={(p, s) => campo.applySelection(p, s)}
+			onRiporta={() => riportata++}
 		/>
 	</div>
 	<aside aria-label="Campo finto della chat">
+		<p data-testid="riportata">{riportata}</p>
 		{#if campo.selected.length}
 			<ul aria-label="Parti nel campo">
 				{#each campo.selected as p, i (p.selector)}
