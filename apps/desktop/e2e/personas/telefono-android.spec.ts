@@ -356,3 +356,63 @@ test('la chat più grande non cambia il telefono: niente confine, niente «Mostr
 	expect(await page.evaluate(() => localStorage.getItem('reasonance-risultato'))).toBe('nascosto');
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+// La casa col progetto sul telefono (#426): il risultato non è in vista, e al suo posto sopra il saluto c'è il progetto in figurina (della famiglia
+// delle tessere di «I tuoi progetti»), col suo nome e il suo stato; un tocco apre il foglio «La pagina», e «Torna alla chat» riporta il fuoco a lei.
+const CARTELLA_AL_TELEFONO = '/home/persona/progetti/ciclofficina';
+for (const [stato, parole, finto] of [
+	['sito acceso', 'La pagina, com’è adesso', { progettoAvviabile: 'npm run dev' }],
+	[
+		'sito spento che si avvia',
+		'Il sito è spento. Puoi avviarlo.',
+		{ progettoAvviabile: 'npm run dev', progettoSpento: true }
+	],
+	[
+		'cartella con un index.html',
+		'Sito spento. La pagina è pronta',
+		{ apertaDa: { cartella: CARTELLA_AL_TELEFONO, file: { 'index.html': '<h1>x</h1>' } } }
+	],
+	['cartella senza pagina', 'Ancora nessuna pagina', {}]
+] as const)
+	test(`la casa col progetto: la figurina dice lo stato (${stato}), un tocco apre «La pagina» e «Torna alla chat» la riporta (Pixel 7)`, async ({
+		page
+	}) => {
+		const errori = erroriDellaPagina(page);
+		await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+		await computer(page, {
+			cli: { claude: { installata: true, collegata: true } },
+			apertaDa: { cartella: CARTELLA_AL_TELEFONO },
+			...finto
+		});
+		await page.goto('/');
+		const figurina = page.locator('[data-tessera-progetto]');
+		await expect(figurina).toBeVisible();
+		await expect(figurina).toContainText('ciclofficina');
+		await expect(figurina).toContainText(parole);
+		// il lettore sente il nome e lo stato, una volta sola
+		await expect(figurina).toHaveAttribute(
+			'aria-label',
+			`Apri «La pagina» per ciclofficina. ${parole}`
+		);
+		// il risultato non è in vista (è un foglio chiuso), e «La pagina» sta nella testata
+		await expect(page.locator('#palco')).toBeHidden();
+		await expect(
+			page.locator('.conversazione__testa').getByRole('button', { name: 'La pagina' })
+		).toBeVisible();
+		await foto(page, 'telefono-android', `casa-col-progetto-${stato.replaceAll(' ', '-')}`);
+		// il bersaglio si prende col dito: almeno 44 px
+		const r = (await figurina.boundingBox())!;
+		expect(r.height).toBeGreaterThanOrEqual(44);
+		await figurina.tap();
+		await expect(page.locator('#palco')).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Torna alla chat' })).toBeFocused();
+		await page.getByRole('button', { name: 'Torna alla chat' }).tap();
+		await expect(figurina).toBeFocused();
+		await expect(campo(page)).toBeVisible();
+		// la prima domanda dal telefono: parte, e il foglio non si apre da solo sopra la risposta
+		await campo(page).fill('Metti gli orari in evidenza');
+		await page.getByRole('button', { name: 'Invia' }).tap();
+		await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 15_000 });
+		await expect(page.locator('[data-tessera-progetto]')).toHaveCount(0);
+		expect(errori, 'errori della pagina').toEqual([]);
+	});

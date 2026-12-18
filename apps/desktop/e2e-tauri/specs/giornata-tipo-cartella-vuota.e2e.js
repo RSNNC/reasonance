@@ -76,6 +76,33 @@ describe('La giornata tipo in una cartella vuota (#426)', () => {
 		await finto?.ferma();
 	});
 
+	it('prima della prima domanda a destra c’è la cartella senza pagina, non «I tuoi progetti» (#426, decisione del 18/12)', async () => {
+		await campo();
+		await browser.waitUntil(async () => await (await $('#palco')).isDisplayed(), {
+			timeout: 20_000,
+			timeoutMsg:
+				'aperta in una cartella vuota, la destra non mostra il progetto prima della prima domanda'
+		});
+		await expect($('#progetti-titolo')).not.toBeDisplayed();
+		// la ricerca finisce: la cartella dice che non ha una pagina, con parole sue e senza un errore
+		await browser.waitUntil(
+			async () => (await testo(await $('#palco'))).includes('Questa cartella non ha una pagina'),
+			{ timeout: 20_000, timeoutMsg: 'la cartella vuota non dice che non ha una pagina' }
+		);
+		const visto = await testo(await $('#palco'));
+		expect(visto).toContain(
+			'I file li trovi in «La cartella». Se Claude fa una pagina, compare qui da sola.'
+		);
+		expect(visto).not.toMatch(GERGO);
+		// la storia comincia con la prima richiesta: è spenta, e dice perché
+		const storia = await perTesto('#palco [role="tab"]', 'La storia');
+		expect(await storia.getAttribute('aria-disabled')).toBe('true');
+		expect(await storia.getAttribute('title')).toBe('La storia comincia con la prima richiesta');
+		// una cartella vuota comincia da zero: gli esempi sono quelli di sempre
+		expect(await testo(await $('.casa__esempi ul'))).toContain('Una pagina per il negozio');
+		await foto('casa-col-progetto-cartella-vuota');
+	});
+
 	it('la prima domanda lavora nella cartella vuota, senza chiederne una nuova', async () => {
 		const pid = Number(
 			execFileSync('pgrep', ['-n', '-f', 'target/debug/reasonance'], { encoding: 'utf8' }).trim()

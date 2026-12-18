@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { aspettaIPassaggi } from '@reasonance/a11y/playwright';
+import { allaCasaConIProgetti } from './aiuti';
 import { computer } from './personas/computer';
 import { campo, conversazione, erroriDellaPagina } from './personas/percorsi';
 
@@ -78,8 +79,8 @@ async function apri(page: Page, { memoria = {} }: { memoria?: Record<string, str
 	});
 	await page.goto('/');
 	await expect(campo(page)).toBeVisible();
-	await page.keyboard.press('Control+n'); // la casa: una chat nuova (la chat salvata ha la sua scena)
-	await expect(page.locator('html')).toHaveAttribute('data-scena', 'casa');
+	// la casa con «I tuoi progetti»: dal menu del progetto (la chat salvata ha la sua scena; Ctrl N la lascerebbe nel suo progetto, #426)
+	await allaCasaConIProgetti(page);
 	return errori;
 }
 

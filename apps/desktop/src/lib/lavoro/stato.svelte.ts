@@ -80,6 +80,12 @@ class StatoInterfaccia {
 	});
 	/** Il telefono (stretto, o girato): la colonna è un cassetto, il palco e le Impostazioni a tutto schermo. */
 	stretta = $state(false);
+	/**
+	 * La casa col progetto (#426) è quella che si vede: la chat vuota ha la sua cartella e a destra c'è il risultato. Lo scrive la
+	 * conversazione e segue la logica (`Finestra.primaDomanda`) tranne nei passaggi, dove aspetta che finisca l'uscita di ciò che
+	 * se ne va: il risultato resta disegnato mentre sfuma, e le tessere dei progetti mentre sfumano.
+	 */
+	primaVista = $state(false);
 	/** Il file da mostrare nel Codice (percorso assoluto o relativo alla cartella del progetto) e la riga citata. */
 	fileScelto = $state<{ percorso: string; riga?: number | undefined } | null>(null);
 	/** I messaggi della chat aperta, vivi (li scrive la conversazione): l'Attività li racconta mentre arrivano. */

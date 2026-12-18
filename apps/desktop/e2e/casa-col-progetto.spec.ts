@@ -1,0 +1,465 @@
+import { test, expect, type Page } from '@playwright/test';
+import { chiamate, computer, type Computer } from './personas/computer';
+import { campo, conversazione } from './personas/percorsi';
+
+// La casa col progetto (#426, `percorso-v1.8.29`, «porting/casa-col-progetto-426»). Una chat nuova che ha già la sua cartella (l'app aperta con
+// `reasonance .`, «Apri una cartella» nella casa, una chat nuova dentro un progetto) mostra a destra il risultato del progetto, non «I tuoi
+// progetti»: il sito acceso, «Avvia il progetto», la cartella con un `index.html`, la cartella senza pagina. La prima domanda non lo tocca. Il
+// computer finto recita il lato Rust: `apertaDa` è la cartella chiesta all'avvio (`da_fuori_iniziale`), con i suoi file.
+
+// `E2E_MOVIMENTO=1`: la stessa suite col movimento pieno (di serie, come ogni prova, con meno movimento): i passaggi si fanno davvero, con le loro uscite
+test.use({
+	viewport: { width: 1440, height: 900 },
+	reducedMotion: process.env.E2E_MOVIMENTO ? 'no-preference' : 'reduce'
+});
+
+const CARTELLA = '/home/persona/progetti/ciclofficina';
+const PAGINA = { 'index.html': '<h1>Ciclofficina</h1>' };
+
+type Stato = 'sito' | 'avvia' | 'pagina' | 'vuota';
+const STATI: Record<Stato, Partial<Computer>> = {
+	sito: { progettoAvviabile: 'npm run dev', apertaDa: { cartella: CARTELLA } },
+	avvia: {
+		progettoAvviabile: 'npm run dev',
+		progettoSpento: true,
+		apertaDa: { cartella: CARTELLA }
+	},
+	pagina: { apertaDa: { cartella: CARTELLA, file: PAGINA } },
+	vuota: { apertaDa: { cartella: CARTELLA } }
+};
+
+/** L'app aperta come con `reasonance .` dentro il progetto (o, senza `stato`, come dal menu: nessuna cartella). */
+async function apri(
+	page: Page,
+	stato?: Stato,
+	extra: Partial<Computer> = {},
+	{ aspetta = true }: { aspetta?: boolean } = {}
+): Promise<void> {
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		ritmo: 150,
+		radiceProgetti: { scelta: CARTELLA },
+		...(stato ? STATI[stato] : {}),
+		...extra
+	});
+	await page.goto('/');
+	await expect(campo(page)).toBeVisible({ timeout: 20_000 });
+	// aperta dentro il progetto: la cartella arriva dal lato Rust a finestra aperta, e il risultato dice che cosa c'è quando la ricerca è finita
+	if (stato && aspetta) {
+		await expect(palco(page)).toBeVisible();
+		await expect(page.locator('#palco .spento[data-cerca]')).toHaveCount(0);
+		await expect(page.locator('[data-esempi]')).not.toHaveAttribute('data-esempi', 'attesa');
+	}
+}
+
+const palco = (page: Page) => page.locator('#palco');
+const progetti = (page: Page) => page.getByRole('region', { name: 'I tuoi progetti' });
+const esempi = (page: Page) => page.getByRole('list', { name: 'Per cominciare' });
+const nomiEsempi = (page: Page) => esempi(page).getByRole('button').allTextContents();
+const storia = (page: Page) => palco(page).getByRole('tab', { name: 'La storia' });
+const indica = (page: Page) => palco(page).getByRole('button', { name: 'Indica una parte' });
+const radice = (page: Page) => page.locator('html');
+
+const DEL_PROGETTO = [
+	'Spiegami il progetto',
+	'Cambia i colori della pagina',
+	'Aggiungi una pagina dei contatti'
+];
+const GENERICI = [
+	'Una pagina per il negozio',
+	'Riordina le foto di una cartella',
+	'Fai i conti dal file della banca'
+];
+
+/** Aspetta che ciò che entra abbia finito (con il movimento pieno la pagina arriva da `scale(0.985)`): le animazioni infinite (il respiro) no. */
+const quieto = (page: Page) =>
+	page.evaluate(async () => {
+		for (let i = 0; i < 20; i++) {
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			const inCorsa = document
+				.getAnimations()
+				.filter((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity);
+			if (!inCorsa.length) return;
+			await Promise.race([
+				Promise.all(inCorsa.map((a) => a.finished.catch(() => undefined))),
+				new Promise((r) => setTimeout(r, 1500))
+			]);
+		}
+	});
+
+/** Ciò che a destra non deve muoversi alla prima domanda: la scatola del risultato e quella della linea. */
+const scatole = async (page: Page) => {
+	await quieto(page);
+	return page.evaluate(() => {
+		const r = (s: string) => {
+			const b = document.querySelector(s)?.getBoundingClientRect();
+			return b ? [b.x, b.y, b.width, b.height].map((n) => Math.round(n * 10) / 10) : null;
+		};
+		return {
+			palco: r('#palco'),
+			finestra: r('#palco .anteprima__finestra'),
+			linea: r('section.linea')
+		};
+	});
+};
+
+test.describe('prima della prima domanda, a destra c’è il progetto (non «I tuoi progetti»)', () => {
+	test('il sito acceso trovato nella cartella: la pagina com’è, con la sua testata', async ({
+		page
+	}) => {
+		await apri(page, 'sito');
+		await expect(palco(page)).toBeVisible();
+		await expect(progetti(page)).toHaveCount(0);
+		await expect(page.locator('#palco iframe')).toBeVisible();
+		await expect(radice(page)).toHaveAttribute('data-prima-domanda', '');
+		await expect(radice(page)).toHaveAttribute('data-scena', 'lavoro');
+		// la testata col suo stato: «La storia» spenta col suo perché, «Indica una parte» e «In una finestra» accesi
+		await expect(storia(page)).toHaveAttribute('aria-disabled', 'true');
+		await expect(storia(page)).toHaveAttribute(
+			'title',
+			'La storia comincia con la prima richiesta'
+		);
+		await expect(palco(page).locator('.anteprima__titolo')).toHaveText("com'è adesso");
+		await expect(palco(page).getByRole('button', { name: 'In una finestra' })).not.toHaveAttribute(
+			'aria-disabled',
+			'true'
+		);
+		// la frase della linea sta in cima alla linea, accanto al risultato
+		await expect(page.locator('.linea__vuota')).toBeVisible();
+		// a sinistra la casa, con gli esempi sul progetto; la testata dice la cartella
+		await expect(page.locator('#casa-saluto')).toBeVisible();
+		await expect(nomiEsempi(page)).resolves.toEqual(DEL_PROGETTO);
+		await expect(page.locator('.conversazione__dove')).toContainText('ciclofficina');
+		// il confine, e il comando che mostra solo la chat, come nel lavoro (#423)
+		await expect(page.getByRole('separator', { name: 'Larghezza della chat' })).toBeVisible();
+		await expect(page.getByRole('button', { name: /^Mostra solo la chat/ })).toBeVisible();
+	});
+
+	test('un progetto che si avvia: «Il sito è spento», «Avvia il progetto» col comando, e «Puoi avviarlo tu»', async ({
+		page
+	}) => {
+		await apri(page, 'avvia');
+		await expect(palco(page).getByText('Il sito è spento', { exact: true })).toBeVisible();
+		await expect(page.getByText('Puoi avviarlo tu, senza chiedere a Claude.')).toBeVisible();
+		await expect(page.getByText('Puoi riaccenderlo tu')).toHaveCount(0);
+		await expect(palco(page).getByRole('button', { name: /^Avvia il progetto/ })).toBeVisible();
+		await expect(
+			palco(page).getByRole('button', { name: /^Mostra il sito della cartella/ })
+		).toBeVisible();
+		await expect(palco(page).locator('.anteprima__titolo')).toHaveText('spenta');
+		// «Indica una parte» spento dice quando serve; «La storia» pure
+		await expect(indica(page)).toHaveAttribute('aria-disabled', 'true');
+		await expect(indica(page)).toHaveAttribute(
+			'title',
+			'Indica una parte, quando il sito è acceso'
+		);
+		await expect(storia(page)).toHaveAttribute('aria-disabled', 'true');
+		await expect(nomiEsempi(page)).resolves.toEqual(DEL_PROGETTO);
+		// «Avvia il progetto»: il sito si accende e la pagina arriva, senza chiedere a Claude
+		await palco(page)
+			.getByRole('button', { name: /^Avvia il progetto/ })
+			.click();
+		await expect(page.locator('#palco iframe')).toBeVisible();
+		await expect(indica(page)).not.toHaveAttribute('aria-disabled', 'true');
+	});
+
+	test('una cartella con un index.html: «Mostra il sito della cartella», senza «Avvia il progetto»', async ({
+		page
+	}) => {
+		await apri(page, 'pagina');
+		await expect(palco(page).getByText('Il sito è spento', { exact: true })).toBeVisible();
+		await expect(page.getByText('Puoi avviarlo tu, senza chiedere a Claude.')).toBeVisible();
+		await expect(palco(page).getByRole('button', { name: /^Avvia il progetto/ })).toHaveCount(0);
+		await expect(palco(page).getByText('Il comando', { exact: true })).toHaveCount(0);
+		await expect(nomiEsempi(page)).resolves.toEqual(DEL_PROGETTO);
+		await palco(page)
+			.getByRole('button', { name: /^Mostra il sito della cartella/ })
+			.click();
+		await expect(page.locator('#palco iframe')).toBeVisible();
+		// il sito è in vista: gli esempi restano sul progetto
+		await expect(nomiEsempi(page)).resolves.toEqual(DEL_PROGETTO);
+	});
+
+	test('una cartella senza pagina: «Questa cartella non ha una pagina», e gli esempi di sempre', async ({
+		page
+	}) => {
+		await apri(page, 'vuota');
+		await expect(page.getByText('Questa cartella non ha una pagina')).toBeVisible();
+		await expect(
+			page.getByText(
+				'I file li trovi in «La cartella». Se Claude fa una pagina, compare qui da sola.'
+			)
+		).toBeVisible();
+		await expect(page.getByText('ha lavorato sui file')).toHaveCount(0);
+		await expect(palco(page).getByRole('button', { name: 'Vai alla cartella' })).toBeVisible();
+		await expect(nomiEsempi(page)).resolves.toEqual(GENERICI);
+		// «Indica una parte» spento dice che serve una pagina, non un sito acceso
+		await expect(indica(page)).toHaveAttribute('aria-disabled', 'true');
+		await expect(indica(page)).toHaveAttribute('title', 'Quando c’è una pagina');
+		await expect(storia(page)).toHaveAttribute('aria-disabled', 'true');
+	});
+
+	test('senza cartella la casa è quella di sempre: «I tuoi progetti», niente risultato, esempi di sempre', async ({
+		page
+	}) => {
+		await apri(page);
+		await expect(progetti(page)).toBeVisible();
+		await expect(palco(page)).toHaveCount(0);
+		await expect(radice(page)).not.toHaveAttribute('data-prima-domanda', '');
+		await expect(radice(page)).toHaveAttribute('data-scena', 'casa');
+		await expect(nomiEsempi(page)).resolves.toEqual(GENERICI);
+		await expect(page.locator('[data-tessera-progetto]')).toHaveCount(0);
+	});
+
+	test('un esempio sul progetto mette la frase nel campo, ci porta il cursore e non invia niente', async ({
+		page
+	}) => {
+		await apri(page, 'sito');
+		await esempi(page).getByRole('button', { name: 'Aggiungi una pagina dei contatti' }).click();
+		await expect(campo(page)).toHaveValue(
+			'Aggiungi una pagina dei contatti e metti un link nella pagina principale. Chiedimi quali recapiti inserire e, se ti do un indirizzo, aggiungi una mappa.'
+		);
+		await expect(campo(page)).toBeFocused();
+		expect(await chiamate(page, 'agent_start')).toHaveLength(0);
+	});
+
+	test('«La storia» spenta non si apre: il clic non fa niente e la testata resta sulla pagina', async ({
+		page
+	}) => {
+		await apri(page, 'sito');
+		await storia(page).click({ force: true }); // spento: Playwright non lo clicca senza `force`, una persona sì
+		await expect(palco(page).getByRole('tab', { name: 'La pagina' })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+		await expect(storia(page)).toHaveAttribute('aria-selected', 'false');
+	});
+
+	test('una cartella che si cerca ancora non dice «non ha una pagina» e non sceglie gli esempi', async ({
+		page
+	}) => {
+		// la ricerca del server non risponde per un po': il risultato tace e gli esempi aspettano (nascosti, senza essere letti)
+		await page.addInitScript(() => {
+			const w = window as unknown as {
+				__TAURI_INTERNALS__?: { invoke: (c: string, a?: unknown) => Promise<unknown> };
+			};
+			let giro = 0;
+			const aspetta = () => {
+				const t = w.__TAURI_INTERNALS__;
+				if (!t) return void setTimeout(aspetta, 0);
+				const vero = t.invoke.bind(t);
+				t.invoke = (cmd, args) =>
+					cmd === 'dev_server_find' && giro++ === 0
+						? new Promise((ok) => setTimeout(() => ok(vero(cmd, args)), 1500))
+						: vero(cmd, args);
+			};
+			aspetta();
+		});
+		await apri(page, 'vuota', {}, { aspetta: false });
+		await expect(page.getByText('Questa cartella non ha una pagina')).toHaveCount(0);
+		await expect(page.locator('#palco .spento[data-cerca]')).toBeAttached();
+		// (nascosta non è nell'albero dell'accessibilità: si cerca per l'attributo)
+		await expect(page.locator('[data-esempi]')).toHaveAttribute('data-esempi', 'attesa');
+		await expect(page.locator('[data-esempi]')).toBeHidden();
+		// finita la ricerca: lo stato giusto, e gli esempi
+		await expect(page.getByText('Questa cartella non ha una pagina')).toBeVisible({
+			timeout: 8000
+		});
+		await expect(nomiEsempi(page)).resolves.toEqual(GENERICI);
+	});
+});
+
+test.describe('la prima domanda non tocca il risultato', () => {
+	test('con la cartella già scelta la domanda parte subito, e a destra niente si muove né si ricarica', async ({
+		page
+	}) => {
+		await apri(page, 'sito');
+		await expect(page.locator('#palco iframe')).toBeVisible();
+		const prima = await scatole(page);
+		const cornice = await page.locator('#palco iframe').elementHandle();
+		await campo(page).fill('Metti gli orari della domenica in evidenza');
+		await campo(page).press('Enter');
+		// nessuna domanda sul nome di una cartella: la cartella c'è
+		await expect(page.getByRole('dialog', { name: 'Come chiamo la cartella?' })).toHaveCount(0);
+		await expect(conversazione(page)).toHaveAttribute('aria-busy', 'true');
+		await expect(page.locator('#turni > li.turno')).toHaveCount(1);
+		await expect(radice(page)).not.toHaveAttribute('data-prima-domanda', '');
+		await expect(page.locator('#casa-saluto')).toHaveCount(0);
+		// la pagina è la stessa nel momento in cui la domanda è partita (più tardi l'agente accende il suo sito, e il sito prende il posto della pagina trovata)
+		expect(await cornice!.evaluate((n) => n.isConnected)).toBe(true);
+		await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
+		// la destra com'era: le stesse scatole, e la stessa pagina (la cornice non è stata rifatta)
+		expect(await scatole(page)).toEqual(prima);
+		await expect(storia(page)).not.toHaveAttribute('aria-disabled', 'true');
+		await expect(page.locator('.linea__vuota')).toBeHidden();
+		// il lavoro è andato nella cartella aperta, non in una nuova
+		const avvio = (await chiamate(page, 'agent_start'))[0];
+		expect(JSON.stringify(avvio?.args)).toContain(CARTELLA);
+		expect(await chiamate(page, 'project_create')).toHaveLength(0);
+	});
+
+	test('nella cartella vuota la pagina arriva da sola, dopo la richiesta, e la storia si accende', async ({
+		page
+	}) => {
+		await apri(page, 'vuota');
+		const prima = await scatole(page);
+		await campo(page).fill('Fammi una pagina per la Ciclofficina Rossi');
+		await campo(page).press('Enter');
+		await expect(conversazione(page)).toHaveAttribute('aria-busy', 'true');
+		// la cornice del risultato non cambia misura: dentro, la frase della cartella lascia il posto all'attesa della pagina
+		expect((await scatole(page)).palco).toEqual(prima.palco);
+		await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
+		await expect(page.locator('#palco iframe')).toBeVisible({ timeout: 10_000 });
+		await expect(storia(page)).not.toHaveAttribute('aria-disabled', 'true');
+	});
+});
+
+test.describe('«Nuova chat» e Ctrl N dentro un progetto tengono la cartella e il sito', () => {
+	test('Ctrl N dalla casa col progetto: la chat è la stessa, la cartella resta, il sito non si spegne', async ({
+		page
+	}) => {
+		await apri(page, 'sito');
+		const cornice = await page.locator('#palco iframe').elementHandle();
+		await page.keyboard.press('Control+n');
+		await expect(palco(page)).toBeVisible();
+		await expect(progetti(page)).toHaveCount(0);
+		await expect(page.locator('.conversazione__dove')).toContainText('ciclofficina');
+		await expect(page.locator('#palco iframe')).toBeVisible();
+		expect(await cornice!.evaluate((n) => n.isConnected), 'la pagina non è stata rifatta').toBe(
+			true
+		);
+		await expect(nomiEsempi(page)).resolves.toEqual(DEL_PROGETTO);
+	});
+
+	test('«Nuova chat» del menu del progetto, dalla casa col progetto: lo stesso', async ({
+		page
+	}) => {
+		await apri(page, 'sito');
+		await page.locator('.testata__progetto').click();
+		await page
+			.getByRole('dialog', { name: 'Il progetto' })
+			.getByRole('button', { name: /^Nuova chat/ })
+			.click();
+		await expect(palco(page)).toBeVisible();
+		await expect(page.locator('#palco iframe')).toBeVisible();
+		await expect(page.locator('.conversazione__dove')).toContainText('ciclofficina');
+		await expect(progetti(page)).toHaveCount(0);
+	});
+
+	test('Ctrl N da una chat cominciata nel progetto: una chat vuota nella stessa cartella, il sito resta', async ({
+		page
+	}) => {
+		await apri(page, 'sito');
+		await campo(page).fill('Metti gli orari in evidenza');
+		await campo(page).press('Enter');
+		await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
+		await expect(page.locator('#palco iframe')).toBeVisible();
+		await page.keyboard.press('Control+n');
+		await expect(page.locator('#casa-saluto')).toBeVisible();
+		await expect(radice(page)).toHaveAttribute('data-prima-domanda', '');
+		await expect(page.locator('#palco iframe')).toBeVisible();
+		await expect(page.locator('.conversazione__dove')).toContainText('ciclofficina');
+	});
+
+	test('«I tuoi progetti» del menu porta alla casa senza cartella, con i progetti; «Apri una cartella» torna al progetto', async ({
+		page
+	}) => {
+		await apri(page, 'sito');
+		await page.locator('.testata__progetto').click();
+		await page
+			.getByRole('dialog', { name: 'Il progetto' })
+			.getByRole('button', { name: /^I tuoi progetti/ })
+			.click();
+		await expect(progetti(page)).toBeVisible();
+		await expect(palco(page)).toHaveCount(0);
+		await expect(radice(page)).toHaveAttribute('data-scena', 'casa');
+		await expect(page.locator('.conversazione__dove')).toContainText('una cartella nuova');
+		await expect(nomiEsempi(page)).resolves.toEqual(GENERICI);
+		// e da lì la cartella si riapre: il progetto torna a destra
+		await progetti(page)
+			.getByRole('button', { name: /Apri una cartella/ })
+			.click();
+		await expect(palco(page)).toBeVisible();
+		await expect(progetti(page)).toHaveCount(0);
+		await expect(page.locator('.conversazione__dove')).toContainText('ciclofficina');
+		await expect(nomiEsempi(page)).resolves.toEqual(DEL_PROGETTO);
+	});
+
+	test('«Una cartella nuova» in «Dove lavoriamo» torna alla casa senza cartella', async ({
+		page
+	}) => {
+		await apri(page, 'sito');
+		await page.locator('.conversazione__dove .testata__scelta').first().click();
+		const dove = page.getByRole('dialog', { name: 'Dove lavoriamo' });
+		await dove.getByRole('radio', { name: /Una cartella nuova/ }).click();
+		await expect(progetti(page)).toBeVisible();
+		await expect(palco(page)).toHaveCount(0);
+		await expect(radice(page)).toHaveAttribute('data-scena', 'casa');
+	});
+});
+
+test.describe('«Apri una cartella» nella casa', () => {
+	test('la cartella scelta diventa il progetto: a destra il risultato, e il lavoro va lì', async ({
+		page
+	}) => {
+		await apri(page, undefined, { progettoAvviabile: 'npm run dev' });
+		await expect(progetti(page)).toBeVisible();
+		await progetti(page)
+			.getByRole('button', { name: /Apri una cartella/ })
+			.click();
+		await expect(palco(page)).toBeVisible();
+		await expect(progetti(page)).toHaveCount(0);
+		await expect(page.locator('.conversazione__dove')).toContainText('ciclofficina');
+		await expect(page.locator('#palco iframe')).toBeVisible();
+		await expect(radice(page)).toHaveAttribute('data-prima-domanda', '');
+		await campo(page).fill('Metti gli orari in evidenza');
+		await campo(page).press('Enter');
+		await expect(page.getByRole('dialog', { name: 'Come chiamo la cartella?' })).toHaveCount(0);
+		await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
+		expect(JSON.stringify((await chiamate(page, 'agent_start'))[0]?.args)).toContain(CARTELLA);
+	});
+});
+
+test.describe('«Mostra solo la chat» e il confine nella casa col progetto', () => {
+	test('Ctrl B nasconde il risultato e lo riapre; la prima domanda col risultato nascosto va', async ({
+		page
+	}) => {
+		await apri(page, 'sito');
+		await page.keyboard.press('Control+b');
+		await expect(radice(page)).toHaveAttribute('data-senza-risultato', '');
+		await expect(palco(page)).toBeHidden();
+		await expect(page.locator('#casa-saluto')).toBeVisible();
+		await page.keyboard.press('Control+b');
+		await expect(radice(page)).not.toHaveAttribute('data-senza-risultato', '');
+		await expect(palco(page)).toBeVisible();
+		await page.keyboard.press('Control+b');
+		await expect(palco(page)).toBeHidden();
+		await campo(page).fill('Metti gli orari in evidenza');
+		await campo(page).press('Enter');
+		await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
+		await expect(page.locator('#turni > li.turno')).toHaveCount(1);
+	});
+
+	test('il confine si sposta con le frecce e la misura resta alla prima domanda', async ({
+		page
+	}) => {
+		await apri(page, 'sito');
+		const separatore = page.getByRole('separator', { name: 'Larghezza della chat' });
+		await separatore.focus();
+		const larga = () =>
+			page
+				.locator('.app__corpo')
+				.evaluate((e) => parseFloat(getComputedStyle(e).gridTemplateColumns));
+		const prima = await larga();
+		await page.keyboard.press('ArrowRight');
+		await page.waitForTimeout(500);
+		const dopo = await larga();
+		expect(dopo).toBeGreaterThan(prima);
+		await campo(page).fill('Metti gli orari in evidenza');
+		await campo(page).press('Enter');
+		await expect(page.locator('#turni > li.turno')).toHaveCount(1);
+		await page.waitForTimeout(600);
+		expect(Math.abs((await larga()) - dopo)).toBeLessThan(2);
+	});
+});

@@ -114,8 +114,11 @@ function anima(
  * L'arrivo della Casa (percorso `arrivo()` con `scena === 'casa'`): la barra appare, poi salgono in fila la testata, il
  * saluto con gli esempi, i progetti (e con loro sfuma il confine, #423) e il campo, e la linea appare. Sfalsati di `--t-scatto`; con meno movimento solo
  * dissolvenze. `dove` è la finestra (`.app`): i pezzi si cercano lì.
+ *
+ * `conProgetto` (#426, la casa col progetto): a destra non ci sono i progetti ma il risultato, e arriva come nel percorso (`arrivo()` con la
+ * scena `nuovo`): la testata del risultato appare, la pagina arriva da `scale(0.985)` con `--curva-arrivo` e il confine con loro.
  */
-export function arrivoDellaCasa(dove: ParentNode): void {
+export function arrivoDellaCasa(dove: ParentNode, { conProgetto = false } = {}): void {
 	const S = durata('--t-scatto');
 	const E = durata('--t-entrata');
 	const M = durata('--t-medio');
@@ -123,10 +126,70 @@ export function arrivoDellaCasa(dove: ParentNode): void {
 	anima(q('.barra-titolo'), false, M, 0);
 	anima(q('.conversazione__testa'), true, E, S);
 	anima(q('.casa__inizio'), true, E, S * 2);
-	anima(q('.casa__progetti'), true, E, S * 3);
-	anima(q('[data-confine]'), false, E, S * 3); // #423: il confine arriva con i progetti, sfuma e non si sposta
+	if (conProgetto) risultatoCheArriva(dove, { telefono: false, ritardo: S * 2, pagina: true });
+	else anima(q('.casa__progetti'), true, E, S * 3);
+	anima(q('[data-confine]'), false, E, S * 3); // #423: il confine arriva con la parte destra (i progetti, o il risultato), sfuma e non si sposta
 	anima(q('.conversazione__campo'), true, E, S * 6);
 	anima(q('section.linea'), false, M, S * 4);
+}
+
+/**
+ * Il risultato del progetto che arriva (#426; percorso `versoIlProgetto` e `arrivo()`): la testata appare, la pagina arriva da
+ * `scale(0.985)` con `--curva-arrivo` e il comando «Mostra solo la chat» appare dopo di loro. Al telefono la pagina non è in vista:
+ * arrivano «La pagina» nella testata e il progetto in figurina, che sale. Con meno movimento solo dissolvenze.
+ */
+export function risultatoCheArriva(
+	dove: ParentNode,
+	{
+		telefono,
+		ritardo = 0,
+		pagina = false
+	}: { telefono: boolean; ritardo?: number; pagina?: boolean }
+): void {
+	const S = durata('--t-scatto');
+	const E = durata('--t-entrata');
+	const L = durata('--t-lungo');
+	const D = durata('--t-dissolvenza');
+	const cd = token('--curva-dissolvenza') || 'ease';
+	const q = (s: string) => dove.querySelector(s);
+	const appare = (el: Element | null | undefined, durataMs: number, delay: number) =>
+		el?.animate?.([{ opacity: 0 }, { opacity: 1 }], {
+			fill: 'backwards',
+			easing: cd,
+			duration: durataMs,
+			delay
+		});
+	if (telefono) {
+		appare(q('.conversazione__testa [data-apri-anteprima]'), D, ritardo);
+		const figurina = q('[data-tessera-progetto]');
+		appare(figurina, E, ritardo);
+		if (!ridotto() && figurina?.animate)
+			figurina.animate(
+				[
+					{ transform: `translateY(${spostamento('--spostamento-entrata')}px)` },
+					{ transform: 'none' }
+				],
+				{
+					duration: E,
+					delay: ritardo,
+					easing: token('--curva-entrata') || 'ease',
+					fill: 'backwards'
+				}
+			);
+		return;
+	}
+	appare(q('.anteprima__testa'), E, ritardo + S);
+	const finestra = q('.anteprima__finestra');
+	if (!ridotto() && finestra?.animate)
+		finestra.animate([{ transform: 'scale(0.985)' }, { transform: 'none' }], {
+			duration: L,
+			delay: ritardo,
+			easing: token('--curva-arrivo') || 'ease',
+			fill: 'backwards'
+		});
+	// la pagina arriva (la finestra del risultato): la prima volta insieme alla casa, dopo un passaggio da sola
+	appare(finestra, Math.max(L * 0.8, D), ritardo);
+	if (!pagina) appare(q('.confine-comando'), E, ritardo + S * 3);
 }
 
 /**

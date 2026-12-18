@@ -47,6 +47,12 @@ a.comando { text-decoration: none; }
 .comando--pericolo:hover { --comando-fondo: var(--c-errore); --comando-bordo: var(--c-testo); } /* P19 (giudizio #373): puntato, il fondo chiaro di .comando:hover vinceva su quello rosso e il testo restava bianco: un riquadro vuoto proprio nel clic più grave; come il primario, il fondo resta e il filetto passa al colore del testo */
 .comando--discreto { --comando-fondo: transparent; --comando-bordo: transparent; --comando-testo: var(--c-testo-3); padding: 0 var(--s-2); }
 .comando--discreto:hover { --comando-fondo: var(--c-superficie-alta); --comando-bordo: transparent; --comando-testo: var(--c-testo); }
+/* giudizio #426 (preesistente): spento, il comando discreto prendeva il filetto dello spento (.comando[aria-disabled], più specifico) che acceso non ha:
+   nella testata del risultato «Indica una parte», «In una finestra» e «…» spenti sembravano più in vista di quelli accesi. Spento resta senza bordo:
+   lo dicono il testo nel colore dello spento (--c-spento, un passo più chiaro del grigio dell'acceso; secondo giudizio #426 M1: prima era lo stesso
+   grigio e i due si confondevano) e l'icona più chiara, come le voci spente del menu «…» */
+.comando--discreto:is([disabled], [aria-disabled="true"]) { --comando-bordo: transparent; --comando-fondo: transparent; --comando-testo: var(--c-spento); } /* anche col puntatore sopra: lo spento non risponde */
+.comando--discreto:is([disabled], [aria-disabled="true"]) > .icona { opacity: 0.6; } /* come la voce spenta del menu «…» (menu.css): l'icona un passo più chiara */
 /* M2 (giudizio #428/#430, v1.8.28): un comando acceso (aria-pressed) col puntatore sopra resta acceso. `.comando--discreto:hover` ha la stessa
    specificità di `.comando[aria-pressed="true"]` e viene dopo: «In una finestra» e «Indica una parte», appena premuti, con il puntatore ancora
    sopra, avevano il fondo bianco e nessun bordo dell'accento, e la persona non vedeva che il comando si era acceso. Il bordo resta quello
@@ -75,5 +81,5 @@ a.comando { text-decoration: none; }
    dell'accento; col sistema che rende i bordi tutti uguali non si vedeva più se era acceso. Acceso si riempie del colore d'evidenza. */
 @media (forced-colors: active) {
   .comando[aria-pressed="true"] { forced-color-adjust: none; background: var(--fc-evidenza); border-color: var(--fc-evidenza); color: var(--fc-testo-evidenza); }
-  .comando[aria-disabled="true"] { color: var(--fc-spento); border-color: var(--fc-spento); } /* giudizio #428/#430: lo spento via aria (il «…» col sito spento) come lo spento vero, che il sistema già dipinge in GrayText */
+  .comando[aria-disabled="true"] { color: var(--fc-spento); border-color: var(--fc-spento); }
 }

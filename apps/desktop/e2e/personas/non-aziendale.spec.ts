@@ -762,3 +762,184 @@ test('mette la pagina in una finestra e la riporta dal comando; il «…» ha le
 	await expect(inFinestra).toBeFocused();
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+// La casa col progetto (#426, decisione del 18/12/2026): lei apre Reasonance dentro il suo progetto (`reasonance .` dal terminale, che
+// una persona non aziendale fa seguendo una guida, o «Apri una cartella» dalla casa) e prima ancora di chiedere vede il suo progetto a
+// destra, non «I tuoi progetti» con la tessera «Apri una cartella» per la cartella che ha appena aperto.
+const CARTELLA_DEL_PROGETTO = '/home/persona/progetti/ciclofficina';
+
+test('apre Reasonance dentro il suo progetto: vede subito il suo sito, sceglie un esempio sul progetto e Claude lavora lì', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		progettoAvviabile: 'npm run dev',
+		apertaDa: { cartella: CARTELLA_DEL_PROGETTO }
+	});
+	await page.goto('/');
+	// il suo sito, subito, accanto alla casa: non «I tuoi progetti», e nessuna cartella da aprire
+	const palco = page.locator('#palco');
+	await expect(
+		page.frameLocator('iframe[title="La pagina, com\'è adesso"]').getByRole('heading', {
+			name: 'Benvenuto nel sito'
+		})
+	).toBeVisible();
+	await expect(page.getByRole('region', { name: 'I tuoi progetti' })).toHaveCount(0);
+	await expect(page.locator('.conversazione__dove')).toContainText('ciclofficina');
+	await foto(page, PERSONA, 'casa-col-progetto-sito');
+	// gli esempi parlano del suo progetto: ne sceglie uno, la frase va nel campo e può cambiarla prima di mandarla
+	await page.getByRole('button', { name: 'Spiegami il progetto' }).click();
+	await expect(campo(page)).toHaveValue(/^Spiegami che cosa fa questo progetto/);
+	await campo(page).press('Enter');
+	// nessuna domanda sul nome di una cartella: la cartella c'è già, e il lavoro va lì
+	await expect(page.getByRole('dialog', { name: 'Come chiamo la cartella?' })).toHaveCount(0);
+	await expect(page.getByRole('list', { name: 'La conversazione' })).toHaveAttribute(
+		'aria-busy',
+		'false',
+		{ timeout: 15_000 }
+	);
+	expect(JSON.stringify((await chiamate(page, 'agent_start'))[0]?.args)).toContain(
+		CARTELLA_DEL_PROGETTO
+	);
+	expect(await chiamate(page, 'project_create')).toHaveLength(0);
+	// il suo sito è ancora lì, e «La storia» ora racconta la richiesta
+	await expect(palco.locator('iframe')).toBeVisible();
+	await expect(palco.getByRole('tab', { name: 'La storia' })).not.toHaveAttribute(
+		'aria-disabled',
+		'true'
+	);
+	await foto(page, PERSONA, 'casa-col-progetto-dopo-la-prima-risposta');
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+test('apre Reasonance in un progetto che si avvia: «Avvia il progetto» lo accende senza chiedere a Claude, e la pagina arriva', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		progettoAvviabile: 'npm run dev',
+		progettoSpento: true,
+		apertaDa: { cartella: CARTELLA_DEL_PROGETTO }
+	});
+	await page.goto('/');
+	const palco = page.locator('#palco');
+	// il sito è spento e glielo dice con parole sue, e una sola scelta ovvia
+	await expect(palco.getByText('Il sito è spento', { exact: true })).toBeVisible();
+	await expect(palco.getByText('Puoi avviarlo tu, senza chiedere a Claude.')).toBeVisible();
+	await foto(page, PERSONA, 'casa-col-progetto-avvia');
+	await palco.getByRole('button', { name: /^Avvia il progetto/ }).click();
+	await expect(
+		page.frameLocator('iframe[title="La pagina, com\'è adesso"]').getByRole('heading', {
+			name: 'Benvenuto nel sito'
+		})
+	).toBeVisible();
+	// non ha speso niente: nessuna richiesta a Claude
+	expect(await chiamate(page, 'agent_start')).toHaveLength(0);
+	// spento di nuovo, il testo non dice più «prima volta»: lo riaccende
+	await palco.getByRole('button', { name: 'Altro sulla pagina' }).click();
+	await page
+		.getByRole('dialog', { name: 'Altro sulla pagina' })
+		.getByRole('button', { name: /Spegni il sito/ })
+		.click();
+	await expect(palco.getByText('Puoi riaccenderlo tu, senza chiedere a Claude.')).toBeVisible();
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+test('apre Reasonance in una cartella con un index.html: «Mostra il sito della cartella» lo mostra, e la prima domanda lo lascia dov’è', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		apertaDa: {
+			cartella: CARTELLA_DEL_PROGETTO,
+			file: { 'index.html': '<h1>Ciclofficina</h1>' }
+		}
+	});
+	await page.goto('/');
+	const palco = page.locator('#palco');
+	await expect(palco.getByText('Il sito è spento', { exact: true })).toBeVisible();
+	await expect(palco.getByRole('button', { name: /^Mostra il sito della cartella/ })).toBeVisible();
+	await expect(palco.getByRole('button', { name: /^Avvia il progetto/ })).toHaveCount(0);
+	await palco.getByRole('button', { name: /^Mostra il sito della cartella/ }).click();
+	await expect(palco.locator('iframe')).toBeVisible();
+	await foto(page, PERSONA, 'casa-col-progetto-index');
+	await campo(page).fill('Metti gli orari in evidenza');
+	await campo(page).press('Enter');
+	await expect(page.getByRole('list', { name: 'La conversazione' })).toHaveAttribute(
+		'aria-busy',
+		'false',
+		{ timeout: 15_000 }
+	);
+	await expect(palco.locator('iframe')).toBeVisible();
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+test('apre Reasonance in una cartella vuota: lo dice, e dopo la prima richiesta la pagina compare da sola', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		paginaSenzaIndirizzo: true,
+		apertaDa: { cartella: '/home/persona/progetti/orto' }
+	});
+	await page.goto('/');
+	const palco = page.locator('#palco');
+	await expect(palco.getByText('Questa cartella non ha una pagina')).toBeVisible();
+	await expect(
+		palco.getByText(
+			'I file li trovi in «La cartella». Se Claude fa una pagina, compare qui da sola.'
+		)
+	).toBeVisible();
+	// cartella vuota: gli esempi sono quelli per cominciare da zero
+	await expect(page.getByRole('button', { name: 'Una pagina per il negozio' })).toBeVisible();
+	await foto(page, PERSONA, 'casa-col-progetto-vuota');
+	await campo(page).fill('Fammi una pagina per l’orto');
+	await campo(page).press('Enter');
+	await expect(page.getByRole('list', { name: 'La conversazione' })).toHaveAttribute(
+		'aria-busy',
+		'false',
+		{ timeout: 15_000 }
+	);
+	await expect(palco.locator('iframe')).toBeVisible({ timeout: 10_000 });
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+test('dalla casa sceglie «Apri una cartella»: il suo progetto arriva a destra, e da lì torna ai suoi progetti dal menu', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		progettoAvviabile: 'npm run dev',
+		radiceProgetti: { scelta: CARTELLA_DEL_PROGETTO }
+	});
+	await page.goto('/');
+	const progetti = page.getByRole('region', { name: 'I tuoi progetti' });
+	await expect(progetti).toBeVisible();
+	await foto(page, PERSONA, 'casa-senza-cartella');
+	await progetti.getByRole('button', { name: /Apri una cartella/ }).click();
+	await expect(page.locator('#palco iframe')).toBeVisible();
+	await expect(progetti).toHaveCount(0);
+	await expect(page.locator('.conversazione__dove')).toContainText('ciclofficina');
+	// Ctrl N non la porta via dal progetto: la chat è già nuova, e il sito resta
+	await page.keyboard.press('Control+n');
+	await expect(page.locator('#palco iframe')).toBeVisible();
+	// per i suoi progetti c'è il menu
+	await page.locator('.testata__progetto').click();
+	await page
+		.getByRole('dialog', { name: 'Il progetto' })
+		.getByRole('button', { name: /^I tuoi progetti/ })
+		.click();
+	await expect(progetti).toBeVisible();
+	await expect(page.locator('#palco')).toHaveCount(0);
+	expect(errori, 'errori della pagina').toEqual([]);
+});

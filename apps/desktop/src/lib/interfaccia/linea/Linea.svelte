@@ -45,6 +45,7 @@
 
 	let {
 		messaggi,
+		primaDomanda = false,
 		inCorso = false,
 		nomeAi = m.linea_l_ai(),
 		conferma = null,
@@ -62,6 +63,11 @@
 		onEvidenza
 	}: {
 		messaggi: readonly UiMessage[];
+		/**
+		 * La casa col progetto (#426): la linea tiene già il suo posto e la sua altezza (la testa e la pista ci sono, nascoste dal foglio),
+		 * con la frase in cima: alla prima domanda il risultato sopra di lei non si accorcia, e il suo primo punto si disegna dove c'era la pista.
+		 */
+		primaDomanda?: boolean;
 		inCorso?: boolean;
 		nomeAi?: string;
 		/** La conferma di un ritorno chiesta (dalla scheda, dal margine della risposta, dalla storia). */
@@ -152,7 +158,9 @@
 	const conAdesso = $derived(conFigurine && !inCorso);
 	/** Se le figurine, tutte, non ci stanno senza toccarsi la linea è compatta (punti e ore), come col testo grande. */
 	const compatta = $derived.by(() => {
-		if (!conFigurine) return true;
+		// la casa col progetto (#426): la prima richiesta avrà il suo punto con la figurina, e la linea ha già la forma di allora (con la testa), così alla
+		// prima domanda non cambia altezza e il risultato sopra di lei non si accorcia
+		if (!conFigurine && !(primaDomanda && !punti.length && conComEra)) return true;
 		// col risultato nascosto la linea sta sotto il campo e non più accanto al risultato (#418): dove l'altezza è poca prende
 		// la forma compatta, e la chat tiene 72 px in più (design system, `percorso-v1.8.25`)
 		if (colonne.nascostoVisto && colonne.corta && !ui.stretta) return true;
@@ -726,6 +734,11 @@
 	<p class="linea__vuota">
 		{conComEra ? m.linea_vuota_figurine() : m.linea_vuota()}
 	</p>
+	{#if primaDomanda && !punti.length}
+		<!-- il posto della testa e della pista, che il foglio nasconde (casa.css, `data-prima-domanda`): nessuno li vede né li legge -->
+		<div class="linea__testa" aria-hidden="true"><span class="linea__giorno">&nbsp;</span></div>
+		<div class="linea__pista" aria-hidden="true"></div>
+	{/if}
 	{#if punti.length}
 		<div class="linea__testa">
 			<span class="linea__giorno">{giornoDi}</span>

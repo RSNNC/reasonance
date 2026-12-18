@@ -1296,3 +1296,88 @@ test('la pagina in una finestra e il «…» solo con la tastiera: il fuoco, gli
 	await expect(menu).toHaveCount(0);
 	expect(errori).toEqual([]);
 });
+
+// La casa col progetto (#426) solo con la tastiera e il lettore di schermo: aprendo l'app dentro un progetto il lettore sente dove guardare
+// («La pagina»), i comandi spenti dicono perché, il Tab attraversa la casa e il risultato nell'ordine giusto, e «La storia» non si apre.
+test('la casa col progetto solo con la tastiera: l’annuncio dice dove guardare, i comandi spenti dicono perché, il Tab va dal campo al confine al risultato (#426)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		progettoAvviabile: 'npm run dev',
+		progettoSpento: true,
+		apertaDa: { cartella: '/home/persona/progetti/ciclofficina' }
+	});
+	await page.goto('/');
+	await expect(page.locator('html')).toHaveAttribute('data-prima-domanda', '');
+	await expect(campo(page)).toBeFocused();
+	await expectNoPageA11yViolations(page);
+	// il lettore sente, una volta sola, dove guardare: la pagina non si vede da sola se non la si cerca
+	await expect
+		.poll(async () => await annunci(page), { timeout: 5000 })
+		.toContain('Se il progetto ha una pagina, la trovi in «La pagina».');
+	const palco = page.locator('#palco');
+	// i comandi spenti dicono perché (la descrizione di chi li legge è il loro titolo), e non si attivano
+	const storia = palco.getByRole('tab', { name: 'La storia' });
+	await expect(storia).toHaveAttribute('aria-disabled', 'true');
+	await expect(storia).toHaveAccessibleDescription('La storia comincia con la prima richiesta');
+	const indica = palco.getByRole('button', { name: 'Indica una parte' });
+	await expect(indica).toHaveAttribute('aria-disabled', 'true');
+	await expect(indica).toHaveAccessibleDescription('Indica una parte, quando il sito è acceso');
+	// dal campo, con Tab: «Mostra solo la chat», poi il confine, poi il risultato (le schede, i comandi, il pannello del sito spento)
+	const giro: string[] = [];
+	for (let i = 0; i < 16; i++) {
+		await page.keyboard.press('Tab');
+		const f = await fuoco(page);
+		giro.push(f.ruolo === 'separator' ? 'confine' : f.nome);
+		if (/^Avvia il progetto/.test(f.nome)) break;
+	}
+	expect(
+		giro.indexOf('confine'),
+		`il confine viene dopo il campo: ${giro.join(' | ')}`
+	).toBeGreaterThan(-1);
+	expect(giro.findIndex((n) => /^Mostra solo la chat/.test(n))).toBeLessThan(
+		giro.indexOf('confine')
+	);
+	expect(giro.indexOf('confine')).toBeLessThan(giro.indexOf('La pagina'));
+	expect(giro.at(-1), `il Tab arriva ad «Avvia il progetto»: ${giro.join(' | ')}`).toMatch(
+		/^Avvia il progetto/
+	);
+	// «La storia» spenta non si apre: con le frecce fra le schede si salta (come ogni comando spento del disegno), e a chi la cerca col mouse o con
+	// un lettore che legge la descrizione dice perché
+	await palco.getByRole('tab', { name: 'La pagina' }).focus();
+	await page.keyboard.press('ArrowRight');
+	expect((await fuoco(page)).nome).toBe('La cartella');
+	await page.keyboard.press('ArrowRight');
+	expect((await fuoco(page)).nome, 'la scheda spenta si salta').toBe('La pagina');
+	await expect(storia).toHaveAttribute('aria-selected', 'false');
+	await foto(page, PERSONA, 'casa-col-progetto-tastiera');
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+test('la casa col progetto: Ctrl N e «Nuova chat» restano nel progetto, e un esempio si sceglie con Invio senza mandarlo (#426)', async ({
+	page
+}) => {
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		progettoAvviabile: 'npm run dev',
+		apertaDa: { cartella: '/home/persona/progetti/ciclofficina' }
+	});
+	await page.goto('/');
+	await expect(page.locator('#palco iframe')).toBeVisible();
+	await page.keyboard.press('Control+n');
+	await expect(page.locator('html')).toHaveAttribute('data-prima-domanda', '');
+	await expect(page.locator('.conversazione__dove')).toContainText('ciclofficina');
+	await expect(page.locator('#palco iframe')).toBeVisible();
+	// un esempio sul progetto: con la tastiera come col mouse, il cursore va nel campo e non parte niente
+	const esempio = page.getByRole('button', { name: 'Cambia i colori della pagina' });
+	await esempio.focus();
+	await page.keyboard.press('Enter');
+	await expect(campo(page)).toHaveValue(/^Usa colori più chiari per la pagina/);
+	await expect(campo(page)).toBeFocused();
+	expect(await annunci(page)).toContain("L'esempio è nel campo: cambialo come vuoi, poi Invio.");
+	expect(await chiamate(page, 'agent_start')).toHaveLength(0);
+});

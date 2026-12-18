@@ -1,13 +1,37 @@
 <!--
 	La casa (design system, componenti/casa.css): una chat nuova, ancora vuota, nella stessa finestra del lavoro. Il saluto
 	con l'ora del dispositivo, che cosa si fa qui, tre esempi di lavori diversi che riempiono il campo senza mandarlo.
+
+	La casa col progetto (#426): se la chat ha già la sua cartella, a destra c'è il risultato del progetto e gli esempi parlano
+	del progetto (se ha una pagina o un sito; nella cartella vuota restano quelli di sempre, per cominciare da zero). Al
+	telefono e nella finestra stretta, dove il risultato non è in vista, sopra il saluto c'è il progetto in figurina: della
+	famiglia delle tessere di «I tuoi progetti», col suo nome e il suo stato, e un tocco apre «La pagina».
 -->
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import Icona from '../../aspetto/Icona.svelte';
+	import type { NomeIcona } from '../../aspetto/icone';
+	import { durata, token } from '../../aspetto/movimento';
 	import { composerDraft } from '../../chat/composerDraft.svelte';
 	import { annuncia } from '../../annunci.svelte';
+	import { miniature } from '../../lavoro/miniature.svelte';
+	import type { EsempiDellaCasa, StatoProgetto } from '../../lavoro/progetto';
 	import { m } from '../../paraglide/messages.js';
 
-	let { ai }: { ai: string } = $props();
+	let {
+		ai,
+		esempi = 'generici',
+		progetto,
+		onApriPagina
+	}: {
+		ai: string;
+		/** Quali esempi: quelli di sempre, quelli sul progetto, o ancora nessuno (si sta cercando che cosa c'è nella cartella). */
+		esempi?: EsempiDellaCasa;
+		/** La casa col progetto (#426): il nome della cartella, la sua cartella (per la foto) e che cosa c'è da mostrare. */
+		progetto?: { nome: string; cartella: string; stato: StatoProgetto } | undefined;
+		/** Il tocco sulla figurina apre «La pagina» (al telefono e nella finestra stretta). */
+		onApriPagina?: ((e: Event) => void) | undefined;
+	} = $props();
 
 	const ora = new Date().getHours();
 	const saluto =
@@ -16,7 +40,7 @@
 			: ora >= 12 && ora < 18
 				? m.casa_saluto_pomeriggio()
 				: m.casa_saluto_sera();
-	const ESEMPI = [
+	const GENERICI = [
 		{
 			nome: m.casa_esempio_negozio_nome,
 			testo: m.casa_esempio_negozio_testo
@@ -30,20 +54,102 @@
 			testo: m.casa_esempio_conti_testo
 		}
 	];
+	/** Sul progetto (#426, parole.md): spiegare, cambiare, aggiungere. Stessa forma di quelli di sempre: il nome è il pulsante, il testo va nel campo. */
+	const DEL_PROGETTO = [
+		{
+			nome: m.casa_esempio_progetto_spiega_nome,
+			testo: m.casa_esempio_progetto_spiega_testo
+		},
+		{
+			nome: m.casa_esempio_progetto_colori_nome,
+			testo: m.casa_esempio_progetto_colori_testo
+		},
+		{
+			nome: m.casa_esempio_progetto_contatti_nome,
+			testo: m.casa_esempio_progetto_contatti_testo
+		}
+	];
+	const ESEMPI = $derived(esempi === 'progetto' ? DEL_PROGETTO : GENERICI);
 	function esempio(testo: string): void {
 		composerDraft.set(testo);
 		annuncia(m.casa_esempio_annuncio());
 	}
+
+	// La lista non sceglie finché non si sa che cosa c'è nella cartella: tiene il suo posto (nascosta, senza essere letta né raggiunta
+	// con Tab) e, quando lo sa, sfuma (dissolvenza dei token): non mostra una lista per cambiarla un istante dopo.
+	let elenco = $state<HTMLElement>();
+	let eraInAttesa = untrack(() => esempi === 'attesa');
+	$effect(() => {
+		const attesa = esempi === 'attesa';
+		const el = elenco;
+		if (eraInAttesa && !attesa && el && typeof el.animate === 'function')
+			el.animate([{ opacity: 0 }, { opacity: 1 }], {
+				duration: durata('--t-dissolvenza', el),
+				easing: token('--curva-dissolvenza', el) || 'ease'
+			});
+		eraInAttesa = attesa;
+	});
+
+	// ---------- Il progetto in figurina (telefono e finestra stretta) ----------
+	/** Che cosa dice lo stato, una volta sola, sotto il nome (parole.md, 6-9): `cerca` non dice niente (la figurina aspetta). */
+	const STATO: Record<StatoProgetto, () => string> = {
+		cerca: () => '',
+		sito: m.casa_progetto_stato_sito,
+		avviabile: m.casa_progetto_stato_avviabile,
+		pagina: m.casa_progetto_stato_pagina,
+		vuota: m.casa_progetto_stato_vuota
+	};
+	/** La figura: la pagina in piccolo se il sito è acceso (la foto che si è presa, se c'è); se è spento o non c'è una pagina, la figura vuota col suo segno. */
+	const SEGNO: Record<StatoProgetto, NomeIcona> = {
+		cerca: 'occhio',
+		sito: 'occhio',
+		avviabile: 'spegni',
+		pagina: 'spegni',
+		vuota: 'cartella'
+	};
+	const foto = $derived(
+		progetto && progetto.stato === 'sito' ? miniature.di(progetto.cartella) : undefined
+	);
+	const detto = $derived(progetto ? STATO[progetto.stato]() : '');
 </script>
 
 <section class="casa__inizio" id="casa-inizio" aria-labelledby="casa-saluto">
+	{#if progetto}
+		<!-- visibile solo dove il risultato non è in vista (casa.css, `.tessera--progetto`); apre il foglio «La pagina» -->
+		<button
+			type="button"
+			class="tessera tessera--progetto"
+			data-tessera-progetto
+			data-stato={progetto.stato}
+			style:visibility={progetto.stato === 'cerca' ? 'hidden' : undefined}
+			inert={progetto.stato === 'cerca' || undefined}
+			aria-label={m.casa_progetto_apri({ cartella: progetto.nome, stato: detto })}
+			onclick={(e) => onApriPagina?.(e)}
+		>
+			{#if foto}
+				<span class="tessera__figura" aria-hidden="true"><img src={foto} alt="" /></span>
+			{:else}
+				<span class="tessera__figura tessera__figura--apri" aria-hidden="true"
+					><Icona nome={SEGNO[progetto.stato]} grande /></span
+				>
+			{/if}
+			<Icona nome="occhio" classe="tessera__segno" />
+			<b>{progetto.nome}</b><span>{detto}</span>
+		</button>
+	{/if}
 	<p class="casa__saluto" id="casa-saluto">{saluto}</p>
 	<p class="casa__domanda">
 		{m.casa_domanda({ ai })}
 	</p>
 	<div class="casa__esempi">
 		<p class="casa__etichetta" id="esempi-titolo">{m.casa_per_cominciare()}</p>
-		<ul aria-labelledby="esempi-titolo">
+		<ul
+			aria-labelledby="esempi-titolo"
+			bind:this={elenco}
+			data-esempi={esempi}
+			style:visibility={esempi === 'attesa' ? 'hidden' : undefined}
+			inert={esempi === 'attesa' || undefined}
+		>
 			{#each ESEMPI as e (e.nome())}
 				<li>
 					<button type="button" class="esempio" onclick={() => esempio(e.testo())}
@@ -54,3 +160,14 @@
 		</ul>
 	</div>
 </section>
+
+<style>
+	/* la foto vera dell'anteprima riempie la figurina, dall'alto (come nelle tessere di «I tuoi progetti») */
+	.tessera__figura img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		object-position: top;
+	}
+</style>

@@ -171,10 +171,14 @@ const GRUPPI = [
 			const lanciatore = join(d, 'reasonance');
 			writeFileSync(lanciatore, `#!/bin/sh\ncd '${home}' || exit 1\nexec '${binario}' "$@"\n`);
 			chmodSync(lanciatore, 0o755);
+			// una cartella da scegliere con «Apri una cartella» nella casa (#426): un sito statico, copia fresca
+			const daAprire = join(casa('da-aprire'), 'sito-statico');
+			cpSync(join(import.meta.dirname, 'progetti', 'sito-statico'), daAprire, { recursive: true });
 			return {
 				REASONANCE_E2E_HOME: home,
 				REASONANCE_E2E_ISTRUZIONI: '1',
 				REASONANCE_E2E_GIORNATA_CASA: home,
+				REASONANCE_E2E_CARTELLA_DA_APRIRE: daAprire,
 				REASONANCE_E2E_BINARIO: lanciatore,
 				REASONANCE_E2E_ARGOMENTI: JSON.stringify([]),
 				REASONANCE_E2E_APRI: join(d, 'aperti.log'),

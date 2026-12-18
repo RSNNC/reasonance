@@ -81,3 +81,23 @@ test('una chat che ha già i suoi messaggi non cambia cartella', () => {
 		ferma();
 	}
 });
+
+test('#426 la cartella tolta alla chat vuota («I tuoi progetti» dal menu): la chat la lascia, e il primo invio chiede il nome di una cartella nuova', async () => {
+	const { props, turno, trasporto, nomi, ferma } = conLaCartellaDopo();
+	try {
+		props.projectDir = '/home/marta/sito-statico';
+		flushSync();
+		expect(turno.cartellaChat).toBe('/home/marta/sito-statico');
+		props.projectDir = undefined;
+		flushSync();
+		expect(turno.boundFolder).toBeUndefined();
+		expect(turno.cartellaChat, 'la casa non ha più il progetto').toBeUndefined();
+		const stacca = turno.ascolta();
+		await turno.invia('Fammi una pagina');
+		stacca();
+		expect(nomi, 'torna la domanda del nome: è una cartella nuova').toEqual(['Fammi una pagina']);
+		expect(trasporto.inviati[0]?.cwd).not.toBe('/home/marta/sito-statico');
+	} finally {
+		ferma();
+	}
+});

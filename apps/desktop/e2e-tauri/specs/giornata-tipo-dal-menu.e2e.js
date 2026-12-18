@@ -11,6 +11,8 @@ import { avviaFinto } from '../finti.mjs';
 // vuoto, doppio clic su «Crea e comincia», la finestra stretta a metà lavoro), e si guarda ciò che vede la persona.
 
 const CASA = process.env.REASONANCE_E2E_GIORNATA_CASA;
+/** Una cartella (un sito statico, copia fresca) da scegliere nel selettore del sistema: «Apri una cartella» nella casa (#426). */
+const DA_APRIRE = process.env.REASONANCE_E2E_CARTELLA_DA_APRIRE;
 const PORTA = 18791;
 const FOTO = resolve(import.meta.dirname, '../../../../screenshot-app-test/giornata-tipo-dal-menu');
 
@@ -96,6 +98,61 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 		await foto('apertura');
 		// la casa: i progetti (nessuno ancora) e la chat nuova; nessun progetto nella testata
 		expect(await $$('#turni .turno__domanda')).toHaveLength(0);
+	});
+
+	it('«Apri una cartella» nella casa: il progetto scelto arriva a destra al posto di «I tuoi progetti», e «I tuoi progetti» del menu riporta alla casa (#426)', async function () {
+		// il selettore è una finestra GTK: la si guida con xdotool, come `selettore-cartella.e2e.js` (solo su X11, che qui c'è: display virtuale)
+		let xdotool = false;
+		try {
+			execFileSync('xdotool', ['version']);
+			xdotool = true;
+		} catch {
+			/* manca */
+		}
+		if (!xdotool || !DA_APRIRE) this.skip(); // saltata: manca xdotool o la cartella da aprire (lo dice senza-account.mjs)
+		const x = (...args) => execFileSync('xdotool', args, { encoding: 'utf8' });
+		const finestre = () => {
+			try {
+				return new Set(x('search', '--onlyvisible', '--name', '').split('\n').filter(Boolean));
+			} catch {
+				return new Set();
+			}
+		};
+		await expect($('#progetti-titolo')).toBeDisplayed();
+		const prima = finestre();
+		await (await perTesto('.casa__progetti button.tessera b', 'Apri una cartella')).click();
+		let selettore = '';
+		await browser.waitUntil(
+			async () => {
+				selettore = [...finestre()].find((w) => !prima.has(w)) ?? '';
+				return selettore !== '';
+			},
+			{ timeout: 20_000, interval: 250, timeoutMsg: 'il selettore del sistema non si è aperto' }
+		);
+		// la persona scrive il percorso (Ctrl L) e conferma; in «scegli una cartella» il secondo Invio apre la cartella corrente
+		x('windowfocus', '--sync', selettore);
+		x('key', '--clearmodifiers', 'ctrl+l');
+		x('type', '--delay', '30', DA_APRIRE);
+		await pausa(300);
+		x('key', '--clearmodifiers', 'Return');
+		await pausa(700);
+		if ([...finestre()].some((w) => w === selettore)) x('key', '--clearmodifiers', 'Return');
+		await foto('apri-una-cartella-scelta');
+		// a destra il progetto, non «I tuoi progetti»; la testata dice la cartella
+		await browser.waitUntil(
+			async () =>
+				(await (await $('#palco')).isDisplayed().catch(() => false)) &&
+				!(await (await $('#progetti-titolo')).isDisplayed().catch(() => false)),
+			{ timeout: 20_000, timeoutMsg: 'scelta la cartella, a destra non arriva il progetto' }
+		);
+		expect(await testo(await $('.conversazione__testa'))).toContain('sito-statico');
+		await foto('la-casa-col-progetto');
+		// il menu del progetto → «I tuoi progetti»: la casa senza cartella, con i progetti
+		await (await $('.testata__progetto')).click();
+		await (await perTesto('#menu-progetto .menu__voce b', 'I tuoi progetti')).click();
+		await (await $('#progetti-titolo')).waitForDisplayed({ timeout: 10_000 });
+		await expect($('#palco')).not.toBeDisplayed();
+		await foto('di-nuovo-la-casa');
 	});
 
 	it('Invia a campo vuoto non fa niente e non rompe niente', async () => {

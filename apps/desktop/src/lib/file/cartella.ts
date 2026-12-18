@@ -5,6 +5,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { inTauri } from '../transport/cli';
+import { haLaPagina } from '../lavoro/progetto';
 
 /** Il codice dell'errore di una chat la cui cartella non c'è più: un valore stabile, mai il testo mostrato. */
 export const CARTELLA_SPARITA = 'folder_missing';
@@ -23,5 +24,21 @@ export async function cartellaCe(percorso: string): Promise<boolean> {
 		return (await invoke<boolean>('cartella_c_e', { percorso })) !== false;
 	} catch {
 		return true;
+	}
+}
+
+/**
+ * La cartella ha una pagina da mostrare (un `index.html`)? Si guarda l'elenco della cartella, senza servirla: serve alla casa col
+ * progetto (#426) per dire «La pagina è pronta» prima di accendere niente. Nel dubbio (fuori da Tauri, un errore) `false`: il
+ * risultato dice che la cartella non ha una pagina, e «Mostra il sito della cartella» resta fra le scelte.
+ */
+export async function cartellaHaUnaPagina(percorso: string): Promise<boolean> {
+	if (!inTauri()) return false;
+	try {
+		return haLaPagina(
+			await invoke<{ name: string; is_dir: boolean }[]>('files_list', { base: percorso, rel: '' })
+		);
+	} catch {
+		return false;
 	}
 }

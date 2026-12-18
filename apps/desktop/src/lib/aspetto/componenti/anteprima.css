@@ -100,3 +100,11 @@
 @media not ((max-width: 48rem) or ((max-height: 28rem) and (pointer: coarse))) { :where(:root:not([data-stretta])) .indica-barra { display: none; } }
 /* P4, I3: «Com'era alle …» è una funzione da fare (D14): l'etichetta sta nel chip del passato */
 .anteprima__quando .da-fare { margin-inline-start: var(--s-2); background: var(--c-superficie-alta); }
+
+/* Giudizio #426 (preesistente): coi colori forzati il filetto delle scelte del sito spento era un'ombra, che il sistema toglie: «Avvia il progetto»,
+   «Mostra il sito della cartella», «Apri un indirizzo» restavano testi senza un'area da premere. Con un bordo vero (colore di sistema) sembrano comandi,
+   come gli esempi e le tessere della casa (casa.css) */
+@media (forced-colors: active) {
+  .spento__scelta { border: var(--filetto) solid var(--fc-bordo); }
+  .spento__scelta[aria-disabled="true"] { border-color: var(--fc-spento); }
+}

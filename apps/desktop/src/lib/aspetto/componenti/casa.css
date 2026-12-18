@@ -24,6 +24,8 @@
   padding: var(--s-6) var(--s-6) var(--s-4);
 }
 .casa__inizio > :first-child { margin-top: auto; } /* in basso, vicino al campo; se non c'è posto si scorre dall'inizio */
+.casa__inizio > .tessera--progetto + .casa__saluto { margin-top: auto; } /* #426: la figurina del progetto, quando non c'è (quasi sempre), non toglie al saluto il suo posto in basso */
+.casa__inizio > .tessera--progetto { display: none; }
 .casa__saluto { font-size: var(--testo-grande); font-weight: var(--peso-forte); letter-spacing: var(--spaziatura-titolo); line-height: var(--interlinea-stretta); }
 .casa__domanda { color: var(--c-testo-2); max-width: var(--misura-frase); text-wrap: pretty; }
 .casa__esempi { display: grid; gap: var(--s-2); margin-top: var(--s-2); }
@@ -112,3 +114,62 @@ a.tessera:not([aria-disabled="true"]):hover .tessera__figura, button.tessera:hov
   .esempio { border: var(--filetto) solid var(--fc-bordo); }
   .tessera__figura { border: var(--filetto) solid var(--fc-bordo); }
 }
+
+/* #426 (18/12/2026, RSNNC/reasonance-archivio#426) — la casa col progetto. Quando la chat nuova ha già la sua cartella (avvio da `reasonance .`,
+   «Apri una cartella» nella casa, una chat nuova dentro un progetto), prima della prima domanda la parte destra è il risultato del progetto, con la
+   sua testata, com'è nel lavoro: il sito, «Avvia il progetto», il sito della cartella, la cartella senza pagina (gli stati del risultato che ci sono già).
+   È la scena del lavoro prima della prima domanda (`data-prima-domanda` sulla radice, accanto a `data-scena` del lavoro), non la casa: a destra,
+   al confine, a «Mostra solo la chat» (Ctrl B) e al telefono vale tutto ciò che vale nel lavoro, e la prima domanda cambia solo la colonna di sinistra
+   (la casa lascia il posto al turno) e la linea (la frase lascia il posto al primo punto). Senza cartella la casa resta com'è, con «I tuoi progetti»,
+   che con la cartella stanno nel menu del progetto («I tuoi progetti») e tornano scegliendo «Una cartella nuova» in «Dove lavoriamo».
+   Fonte: la composizione del lavoro (composizione.css) e della casa (sopra); scelta dichiarata (porting/casa-col-progetto-426): la ricerca non ha
+   un'interfaccia che apra un progetto prima della prima richiesta. */
+:root[data-prima-domanda] .conversazione__turni { display: none; }
+:root[data-prima-domanda] .casa__inizio { display: flex; grid-area: turni; }
+/* la linea tiene già il suo posto e la sua altezza (la testa e la pista ci sono, nascoste): la frase sta sopra di loro, e alla prima domanda niente
+   si sposta, né la linea né il risultato sopra di lei (con la frase sola la fascia in basso era 19 px più bassa a 1440×900, e il risultato si accorciava) */
+:root[data-prima-domanda] .linea__testa { grid-row: 1; grid-column: 1; visibility: hidden; }
+:root[data-prima-domanda] .linea__pista { grid-row: 2; grid-column: 1; visibility: hidden; }
+:root[data-prima-domanda] .linea__vuota { display: block; grid-row: 1 / -1; grid-column: 1; align-self: start; } /* in cima, dove arriverà «Oggi, …»: la frase sta accanto al risultato, e sotto resta il posto dei punti */
+/* nel menu «Chi lavora con te» un'altra AI non apre una chat nuova (non è ancora cominciata), e lo spazio della chat non si dice (menu.css, come nella casa) */
+:root[data-prima-domanda] [data-nuova-chat], :root[data-prima-domanda] .menu__spazio { display: none; }
+/* telefono e finestra stretta: la colonna della casa (saluto, esempi, campo); il risultato si apre con «La pagina» nella testata, come nel lavoro;
+   la linea non c'è ancora (nella casa al telefono non c'è) */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) { :root[data-prima-domanda] .linea { display: none; } }
+:where(:root[data-stretta])[data-prima-domanda] .linea { display: none; }
+/* Giudizio #426 M2: al telefono e nella finestra stretta il risultato non è in vista, e sopra il saluto restavano 300-350 px vuoti: la casa senza
+   cartella lì mostra «I tuoi progetti», quella col progetto non mostrava niente del progetto. Ora c'è il progetto in figurina, della stessa famiglia
+   delle tessere di «I tuoi progetti» (la pagina in piccolo; spento o senza pagina, le parole dello stato come nelle tessere disegnate), col suo nome
+   e il suo stato sotto; un tocco apre il foglio «La pagina», come «La pagina» nella testata. Larga una tessera e mezza (scelta: a 390×844 lascia in vista saluto, domanda e i tre esempi; larga quanto la prima tessera della casa, doppia, li spingeva sotto il bordo). */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  :root[data-prima-domanda] .casa__inizio > .tessera--progetto { display: var(--tessera-progetto-forma, grid); width: min(100%, calc(var(--tessera-min) * 1.5)); flex: none; }
+  :root[data-prima-domanda] .tessera--progetto + .casa__saluto { margin-top: var(--s-2); }
+}
+:where(:root[data-stretta])[data-prima-domanda] .casa__inizio > .tessera--progetto { display: var(--tessera-progetto-forma, grid); width: min(100%, calc(var(--tessera-min) * 1.5)); flex: none; }
+:where(:root[data-stretta])[data-prima-domanda] .tessera--progetto + .casa__saluto { margin-top: var(--s-2); }
+/* Secondo giudizio #426 N1: sugli schermi bassi (forma.js, ≤ 42 rem: 360×640, il telefono girato) e col testo grande la figurina spingeva fuori il saluto
+   e gli esempi (al 200% il campo la tagliava). Lì diventa una riga: il segno di «La pagina», il nome e lo stato, nel riquadro delle scelte del
+   risultato spento (filetto, --r-comando); apre lo stesso foglio. Così a 360×640 restano in vista i tre esempi, come senza figurina.
+   .tessera--riga: la stessa forma, da sola (il catalogo). */
+.tessera__segno { display: none; }
+.tessera--progetto.tessera--riga { display: flex; }
+:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .casa__inizio > .tessera--progetto, .tessera--progetto.tessera--riga {
+  --tessera-progetto-forma: flex; /* solo dove la figurina si vede (sopra): qui cambia la forma, non se c'è */ flex-wrap: wrap; align-items: baseline; column-gap: var(--s-2); width: 100%; position: relative;
+  padding: var(--s-2) var(--s-3) var(--s-2) calc(var(--s-3) + var(--icona) + var(--s-2)); border-radius: var(--r-comando); box-shadow: inset 0 0 0 var(--filetto) var(--c-linea-forte);
+} /* una riga sola quando ci sta (nome e stato uno accanto all'altro): al telefono girato ogni riga conta; col testo grande va a capo, intera. Terzo giudizio N6: sempre larga quanto la colonna, in ogni stato (con lo stato breve si stringeva sul contenuto, con quello lungo prendeva tutta la colonna: il riquadro cambiava forma da uno stato all'altro) */
+/* Terzo giudizio #426 N1: col testo dal 150% in su (390×844) la riga, la frase e il saluto, con lo spazio fra i pezzi di una colonna di testo normale, spingevano tutti
+   gli esempi sotto il campo: ne restava solo l'etichetta «Per cominciare». I pezzi della colonna stanno più vicini (--s-2, non --s-4) e la riga non ha il margine in più
+   sopra il saluto: così almeno il primo esempio si vede, e gli altri si raggiungono scorrendo come nella casa senza cartella. Solo col testo grande: a 360×640 e al
+   telefono girato la colonna è già quella della casa. */
+:root[data-prima-domanda]:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .casa__inizio { gap: var(--s-2); }
+:root[data-prima-domanda]:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto + .casa__saluto { margin-top: 0; }
+:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto .tessera__figura, .tessera--riga .tessera__figura { display: none; }
+:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto .tessera__segno, .tessera--riga .tessera__segno { display: block; position: absolute; left: var(--s-3); top: 50%; translate: 0 -50%; color: var(--c-testo-3); } /* il segno fuori dal flusso: se lo stato va a capo, comincia sotto il nome */
+:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto > b, .tessera--riga > b { margin-top: 0; }
+:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto:hover, .tessera--riga:hover { background: var(--c-superficie-alta); }
+@media (forced-colors: active) { .tessera--progetto { border: var(--filetto) solid var(--fc-bordo); } }
+.tessera--progetto .tessera__figura > .sito { width: calc(100% / (var(--tessera-scala) * 2)); height: calc(100% / (var(--tessera-scala) * 2)); transform: scale(calc(var(--tessera-scala) * 2)); } /* la pagina in piccolo come nella prima tessera della casa, che è doppia */
+/* Giudizio #426 N2: a 800×600 della casa col progetto la lista non ci sta (mancano 42 px; nella casa senza progetto 25) e dell'ultimo esempio si
+   vede l'orlo sopra il campo. La sfumatura al bordo, messa dopo il primo giudizio, non diceva che continua (secondo giudizio) ed è tolta: resta
+   l'esempio tagliato netto, come nella casa scelta dal proprietario, e la barra che compare passandoci sopra. Una barra sempre in vista non è
+   un segno affidabile (nascosta nel browser senza testa, sovrapposta e sfuggente in WebKitGTK); un segno nuovo con parole è del proprietario. */

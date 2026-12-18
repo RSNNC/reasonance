@@ -38,8 +38,16 @@
 	} from '../../chat/turno.svelte';
 	import { mettiProgetto } from '../../file/contesto';
 	import { mostraNellaCartella } from '../../file/apri';
-	import { ridotto } from '../../aspetto/movimento';
+	import { durata, ridotto } from '../../aspetto/movimento';
+	import { annuncia } from '../../annunci.svelte';
 	import { arrivoDellaCasa, primaVolta } from '../../aspetto/arrivo';
+	import {
+		passaggioPrimaDomanda,
+		passaggioVersoIlProgetto,
+		passaggioVersoLaCasa,
+		postiCheRestano
+	} from '../../aspetto/passaggi';
+	import type { EsempiDellaCasa, StatoProgetto } from '../../lavoro/progetto';
 	import { sale } from '../../aspetto/transizioni';
 	import * as ripristino from '../../file/ripristino.svelte';
 	import { ora as oraDi } from '../../chat/ore';
@@ -70,6 +78,8 @@
 		titolo = '',
 		initialDraft,
 		progetti = [],
+		statoProgetto = 'cerca',
+		esempi = 'generici',
 		parti,
 		onTogliParte,
 		prendiParti,
@@ -111,6 +121,10 @@
 		initialDraft?: string;
 		/** I progetti della persona (Dove lavoriamo, le tessere della casa). */
 		progetti?: readonly Progetto[];
+		/** Che cosa mostra il risultato del progetto prima della prima domanda (#426): la figurina del telefono lo dice. */
+		statoProgetto?: StatoProgetto;
+		/** Gli esempi «Per cominciare» della casa: quelli di sempre, quelli sul progetto, o ancora nessuno (#426). */
+		esempi?: EsempiDellaCasa;
 		/** Le parti della pagina indicate con «Indica una parte», in parole (D4): nel campo, e si tolgono. */
 		parti?: readonly string[];
 		onTogliParte?: ((i: number) => void) | undefined;
@@ -239,13 +253,83 @@
 		ui.annulloAperto = null;
 	});
 
-	// ---------- La scena: la casa o il lavoro (gli attributi della radice che i fogli leggono) ----------
+	// ---------- La scena: la casa, la casa col progetto o il lavoro (gli attributi della radice che i fogli leggono) ----------
 	const inCasa = $derived(turno.messages.length === 0);
+	/**
+	 * La casa col progetto (#426): la chat è ancora vuota ma ha già la sua cartella (avvio da `reasonance .`, «Apri una cartella» nella
+	 * casa, una chat nuova dentro un progetto). A destra c'è il risultato del progetto, non «I tuoi progetti»; la prima domanda non lo tocca.
+	 */
+	const primaDomanda = $derived(inCasa && !!turno.cartellaChat);
+	/**
+	 * Ciò che si disegna. Segue `primaDomanda`, tranne nei tre passaggi, dove aspetta l'uscita di ciò che se ne va: «I tuoi progetti»
+	 * che sfumano prima che arrivi il risultato, il risultato che si fa da parte prima che tornino i progetti, la casa che sfuma alla prima
+	 * domanda mentre a destra non si muove niente (`aspetto/passaggi.ts`).
+	 */
+	let primaVista = $state(untrack(() => primaDomanda));
+	/**
+	 * Si disegna la casa (sinistra): la chat vuota, o ancora per il tempo dell'uscita. Alla prima domanda della casa col progetto la chat ha già
+	 * il suo turno ma `primaVista` resta vera finché il passaggio non ha finito: la casa sfuma al suo posto, e il turno sale dopo (#426).
+	 */
+	const casaVista = $derived(inCasa || primaVista);
+	let dentro = false;
+	let passaggio = 0;
+	$effect(() => {
+		ui.primaVista = primaVista;
+		return () => {
+			ui.primaVista = false;
+		};
+	});
+	/** La conversazione si mostra e la finestra non è dietro il cancello: da qui in avanti ogni cambio è un passaggio che si vede. */
+	const siVede = () => dentro && !ui.cancello && casaArrivata;
+	/** Dov'erano il saluto, il campo e la frase della linea prima che il campo si svuotasse (la prima domanda). */
+	let postiAllInvio: (number | null)[] = [];
+	$effect(() => {
+		const voluta = primaDomanda;
+		const incasa = inCasa;
+		untrack(() => {
+			if (voluta === primaVista) return;
+			const questo = ++passaggio;
+			const ancora = () => questo === passaggio;
+			if (!siVede() || document.hidden) {
+				// la finestra ancora non si vede (il cancello, l'arrivo, un'altra scheda): niente da far vedere, la scena è subito quella giusta
+				primaVista = voluta;
+				return;
+			}
+			if (voluta) {
+				void passaggioVersoIlProgetto(async () => {
+					if (!ancora()) return;
+					primaVista = true;
+					await tick();
+				});
+			} else if (incasa) {
+				void passaggioVersoLaCasa(async () => {
+					if (!ancora()) return;
+					primaVista = false;
+					await tick();
+				});
+			} else {
+				void passaggioPrimaDomanda(async () => {
+					if (ancora()) primaVista = false;
+					await tick();
+				}, postiAllInvio);
+			}
+		});
+	});
+	onMount(() => {
+		dentro = true;
+		return () => {
+			passaggio++;
+			dentro = false;
+		};
+	});
 	$effect(() => {
 		const r = document.documentElement;
-		r.dataset.scena = inCasa ? 'casa' : 'lavoro';
+		r.dataset.scena = casaVista && !primaVista ? 'casa' : 'lavoro';
+		if (casaVista && primaVista) r.dataset.primaDomanda = '';
+		else delete r.dataset.primaDomanda;
 		return () => {
 			delete r.dataset.scena;
+			delete r.dataset.primaDomanda;
 		};
 	});
 	/** Il nome tecnico della cartella: si legge solo dove si parla della cartella, a un clic (D10). */
@@ -455,13 +539,20 @@
 		if (ui.cancello || !inCasa || casaArrivata) return;
 		casaArrivata = true;
 		untrack(() => {
-			if (primaVolta('casa')) arrivoDellaCasa(document.getElementById('app') ?? document);
+			if (primaVolta('casa'))
+				arrivoDellaCasa(document.getElementById('app') ?? document, { conProgetto: primaVista });
 			if (!matchMedia('(pointer: coarse)').matches && !document.querySelector('dialog[open]'))
 				void tick().then(() => {
 					const a = document.activeElement;
 					if (!a || a === document.body) campoEl?.fuoco();
 				});
 		});
+	});
+	// all'apertura della casa col progetto lo si dice a chi non vede la pagina a destra: dove sta, e che c'è se il progetto la ha (parole.md, 5)
+	$effect(() => {
+		if (ui.cancello || !primaVista) return;
+		const t = setTimeout(() => annuncia(m.casa_progetto_annuncio()), durata('--t-lungo'));
+		return () => clearTimeout(t);
 	});
 	let eraInSospeso = false;
 	let hoVistoLavorare = false;
@@ -678,6 +769,8 @@
 		documenti: DocAttachment[],
 		opts?: { dettato?: boolean }
 	): void {
+		// la prima domanda della casa col progetto: la casa esce da dove si trova, non da dove la porta il campo che si svuota (#426)
+		if (primaVista) postiAllInvio = postiCheRestano();
 		const p = prendiParti?.() ?? null;
 		// la foto di una parte va all'AI e basta: nel turno la parte è il suo nome in parole, non un riquadro con una foto
 		// quasi trasparente (revisione estetica, c P2)
@@ -709,7 +802,7 @@
 	{menuProgetto}
 	{menuCartella}
 	{menuAi}
-	anteprima={!inCasa}
+	anteprima={!inCasa || primaVista}
 	nascosto={colonne.nascostoVisto}
 	novita={ui.novitaRisultato}
 	bind:ancoraProgetto
@@ -721,8 +814,15 @@
 	{onAnteprima}
 />
 
-{#if inCasa}
-	<Casa ai={turno.ai.nome} />
+{#if casaVista}
+	<Casa
+		ai={turno.ai.nome}
+		{esempi}
+		progetto={primaVista
+			? { nome: cartellaNome, cartella: turno.cartellaChat ?? '', stato: statoProgetto }
+			: undefined}
+		onApriPagina={onAnteprima}
+	/>
 {/if}
 <ol
 	class="conversazione__turni"
@@ -757,6 +857,7 @@
 				inPausa={turno.paused}
 				inizio={ultimoTurno ? (turno.inizioTurno ?? turno.ultimaDomanda) : undefined}
 				nuovo={!turniDiPrima.has(t.domanda?.id ?? t.risposta?.id)}
+				arrivaDopo={primaVista ? 'uscita' : undefined}
 				nomeAi={turno.ai.nome}
 				modello={t.risposta ? turno.modelloDellaRisposta(t.risposta) : ''}
 				frase={turno.workingPhrase}
@@ -967,9 +1068,10 @@
 	<section class="conversazione__campo" aria-label={m.campo_sezione()}></section>
 {/if}
 
-{#if inCasa}
-	<!-- il confine fra la chat nuova e «I tuoi progetti» (#423), prima di loro nel Tab come nel lavoro viene prima del risultato -->
-	<Confine casa />
+{#if inCasa && !primaVista}
+	<!-- il confine fra la chat nuova e «I tuoi progetti» (#423), prima di loro nel Tab come nel lavoro viene prima del risultato. Con la cartella
+	     già scelta (#426) a destra c'è il risultato e il confine è quello della finestra (`App.svelte`): qui non c'è, e nemmeno le tessere -->
+	{#if !primaDomanda}<Confine casa />{/if}
 	<Tessere
 		progetti={conCartella}
 		onApri={onApriProgetto}
@@ -980,6 +1082,7 @@
 <Linea
 	bind:this={lineaDelLavoro}
 	messaggi={turno.messages}
+	primaDomanda={primaVista}
 	inCorso={turno.streaming}
 	nomeAi={turno.ai.nome}
 	conferma={confermaNellaLinea ? turno.tornaDi : null}

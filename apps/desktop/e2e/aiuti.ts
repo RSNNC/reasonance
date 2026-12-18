@@ -27,6 +27,19 @@ export async function invia(page: Page, testo: string, { aspetta = true } = {}):
 /** Il nome del progetto nella testata: apre il suo menu (Nuova chat, I tuoi progetti, Tutte le chat, Impostazioni). */
 export const nomeProgetto = (page: Page) => page.locator('.testata__progetto');
 
+/**
+ * «I tuoi progetti» dal menu del progetto: la casa senza cartella, con i progetti a destra (#426). Ctrl N e «Nuova chat» da una chat dentro un
+ * progetto portano a una chat vuota nella stessa cartella (la casa col progetto): per i progetti si passa da qui.
+ */
+export async function allaCasaConIProgetti(page: Page): Promise<void> {
+	await nomeProgetto(page).click();
+	await page
+		.getByRole('dialog', { name: 'Il progetto' })
+		.getByRole('button', { name: /^I tuoi progetti/ })
+		.click();
+	await expect(page.locator('html')).toHaveAttribute('data-scena', 'casa');
+}
+
 /** «Progetti e chat»: sale dal nome del progetto, con «Tutte le chat». */
 export const elenco = (page: Page) => page.getByRole('complementary', { name: 'Progetti e chat' });
 

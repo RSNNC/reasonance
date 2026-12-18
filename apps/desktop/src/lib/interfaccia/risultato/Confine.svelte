@@ -14,8 +14,11 @@
 	import { TASTI, TASTI_ARIA, colonne, confine, nomeAlTocco } from '../../aspetto/colonne.svelte';
 	import { m } from '../../paraglide/messages.js';
 
-	/** Nella casa (una chat nuova): a destra i progetti, non un risultato. Il confine c'è, il comando per nascondere no. */
-	let { casa = false }: { casa?: boolean } = $props();
+	/**
+	 * Nella casa (una chat nuova): a destra i progetti, non un risultato. Il confine c'è, il comando per nascondere no.
+	 * `primaDomanda` (#426, la casa col progetto): a destra c'è il risultato come nel lavoro, e il separatore regola la casa, non i turni.
+	 */
+	let { casa = false, primaDomanda = false }: { casa?: boolean; primaDomanda?: boolean } = $props();
 
 	/** Al tocco il nome è solo il nome (i tasti sono di una tastiera); col mouse porta i tasti. */
 	let alTocco = $state(typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
@@ -46,7 +49,7 @@
 	data-confine
 	role="separator"
 	aria-orientation="vertical"
-	aria-controls={casa ? 'casa-inizio' : 'turni'}
+	aria-controls={casa || primaDomanda ? 'casa-inizio' : 'turni'}
 	aria-label={m.colonne_confine_nome()}
 	tabindex="0"
 	hidden={casa ? false : colonne.nascostoVisto}

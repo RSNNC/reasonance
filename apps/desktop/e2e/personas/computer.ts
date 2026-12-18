@@ -106,6 +106,16 @@ export interface Computer {
 	 *  (`dev_server_find` lo trova, `dev_server_stop` lo spegne, `dev_server_start` lo riaccende). */
 	progettoAvviabile?: string;
 	/**
+	 * Il progetto si avvia (`progettoAvviabile`) ma il suo server è spento all'apertura (#426: «Avvia il progetto» prima della prima
+	 * domanda): `dev_server_find` non lo trova finché `dev_server_start` non lo accende. Di serie è acceso.
+	 */
+	progettoSpento?: boolean;
+	/**
+	 * L'app è stata aperta dentro un progetto, come con `reasonance .` (#404, #426, `da_fuori_iniziale`): la cartella chiesta all'avvio e i
+	 * file che ha. Con `index.html` la cartella ha una pagina da mostrare; senza file è una cartella vuota.
+	 */
+	apertaDa?: { cartella: string; file?: Readonly<Record<string, string>> };
+	/**
 	 * Il pacchetto voce (`voice_model_*`): i modelli già sul computer, e a che punto si ferma lo scaricamento (0-1, per
 	 * fotografarlo a metà; di serie arriva in fondo). Senza, l'elenco dei modelli è quello vero con niente installato.
 	 * `annullaFallisce`: `voice_model_download_cancel` risponde con un errore e lo scaricamento va avanti (#389).
@@ -423,6 +433,19 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 				(file[dir] ??= {})[nome] = testo;
 				localStorage.setItem('finto.file', JSON.stringify(file));
 			};
+			// l'app aperta dentro un progetto (`reasonance .`): i suoi file ci sono fin dall'inizio, e il server spento se il progetto parte spento
+			if (c.apertaDa && !sessionStorage.getItem('finto.apertaDa')) {
+				sessionStorage.setItem('finto.apertaDa', '1');
+				file[c.apertaDa.cartella] = { ...(c.apertaDa.file ?? {}) };
+				localStorage.setItem('finto.file', JSON.stringify(file));
+				if (c.progettoSpento) sessionStorage.setItem('finto.progettoSpento', '1');
+			}
+			if (
+				c.progettoSpento &&
+				sessionStorage.getItem('finto.progettoSpento') &&
+				w.__progettoAcceso === undefined
+			)
+				w.__progettoAcceso = false;
 			// la persona che tocca un file da sé, fuori dall'AI (una prova: `window.__finto.scriviFile(cartella, nome, testo)`, #392)
 			(window as unknown as { __finto?: unknown }).__finto = { scriviFile };
 
@@ -1393,6 +1416,17 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							if (args.folder && sessionStorage.getItem('finto.cartellaSparita'))
 								return Promise.reject('nessun index.html nella cartella');
 							return Promise.resolve('/dev/preview-fixture');
+						// la cartella chiesta all'avvio, una volta sola (#404): come con `reasonance .` dal terminale dentro un progetto
+						case 'da_fuori_iniziale': {
+							if (!c.apertaDa || sessionStorage.getItem('finto.apertaDaUsata'))
+								return Promise.resolve(null);
+							sessionStorage.setItem('finto.apertaDaUsata', '1');
+							return Promise.resolve({
+								cartella: c.apertaDa.cartella,
+								chiesto: '.',
+								problema: null
+							});
+						}
 						case 'cartella_c_e':
 							// la cartella della chat spostata con l'app aperta (#426): la prova lo dice con `sessionStorage`
 							return Promise.resolve(!sessionStorage.getItem('finto.cartellaSparita'));

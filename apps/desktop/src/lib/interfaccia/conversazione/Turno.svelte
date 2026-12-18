@@ -55,6 +55,7 @@
 		inPausa = false,
 		inizio,
 		nuovo = false,
+		arrivaDopo,
 		nomeAi,
 		modello = '',
 		frase = '',
@@ -94,6 +95,11 @@
 		inizio?: number | undefined;
 		/** Il turno nasce adesso (la persona ha appena mandato la domanda): arriva salendo e sfumando (giudizio b1). */
 		nuovo?: boolean;
+		/**
+		 * Il turno è la prima domanda della casa col progetto (#426): sale dopo che la casa ha finito di sfumare (`'uscita'`), invece di salire
+		 * mentre la sua colonna è ancora coperta dalla casa.
+		 */
+		arrivaDopo?: 'uscita' | undefined;
 		nomeAi: string;
 		/** Il modello che ha risposto davvero («Opus 5.5»), per chi lo vuole sapere: nel dettaglio. */
 		modello?: string;
@@ -422,7 +428,7 @@
 	data-passo-in-uscita={passoInUscita || undefined}
 	data-turno={domanda?.id}
 	data-risposta={risposta?.id}
-	use:arriva={nuovo}
+	use:arriva={{ quando: nuovo, dopo: arrivaDopo }}
 >
 	{#if at}
 		<time class="ora" datetime={new Date(at).toISOString()} title={quandoPreciso(at)}

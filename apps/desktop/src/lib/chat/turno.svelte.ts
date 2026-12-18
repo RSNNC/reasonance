@@ -677,9 +677,11 @@ export class Turno {
 		// `reasonance .` la cartella arriva quando la chat vuota è già sullo schermo (`Finestra.apriDaFuori` la scrive nella
 		// chat, la conversazione non rinasce). La testata la diceva, ma il primo invio chiedeva «Come chiamo la cartella?» e il
 		// lavoro finiva in una cartella nuova. Finché la chat non ha messaggi, la sua cartella è quella della chat.
+		// … e se la cartella le viene tolta (#426, «I tuoi progetti» dal menu: la chat vuota torna «una cartella nuova») la chat la lascia: senza
+		// questo la casa col progetto restava, con a destra un risultato che la finestra non mostra più
 		$effect(() => {
 			const dir = this.#p.projectDir;
-			if (!dir || this.messages.length > 0 || untrack(() => this.boundFolder) === dir) return;
+			if (this.messages.length > 0 || untrack(() => this.boundFolder) === dir) return;
 			this.boundFolder = dir;
 			this.#currentProjectDir = dir;
 		});

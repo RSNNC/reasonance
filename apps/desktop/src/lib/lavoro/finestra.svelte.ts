@@ -48,6 +48,8 @@ import { nomeCartella, raggruppa } from '../shell/progetti';
 import { ui } from './stato.svelte';
 import { ricordaPagina, ultimaPagina } from './contesto';
 import { cartellaDellAvvio, type ArrivoDaFuori } from './daFuori';
+import { esempiDellaCasa, statoDelProgetto, type StatoProgetto } from './progetto';
+import { cartellaHaUnaPagina } from '../file/cartella';
 import { sitoDelComputer } from '../file/link';
 import { apriNelBrowser } from '../chat/markdown';
 import { m } from '../paraglide/messages.js';
@@ -70,6 +72,13 @@ export class Finestra {
 	progetti = $derived.by(() => raggruppa(this.store.chats));
 	cartellaAperta = $derived.by(() => this.store.current?.projectDir);
 	vuota = $derived.by(() => (this.store.current?.messages.length ?? 0) === 0);
+	/**
+	 * La casa col progetto (#426): la chat è ancora vuota ma ha già la sua cartella (avvio da `reasonance .`, «Apri una cartella» nella casa,
+	 * una chat nuova dentro un progetto). A destra c'è il risultato del progetto, non «I tuoi progetti»; la prima domanda non lo tocca.
+	 */
+	primaDomanda = $derived.by(() => this.vuota && !!this.cartellaAperta);
+	/** Il risultato c'è: la chat è cominciata, o è vuota ma ha già il suo progetto. Nella casa senza cartella non c'è. */
+	conRisultato = $derived.by(() => !this.vuota || !!this.cartellaAperta);
 	ai = $derived.by(
 		() => ui.ai ?? identita(this.store.current?.modelSel ?? parseSelection('sub:default'))
 	);
@@ -91,6 +100,26 @@ export class Finestra {
 	devSuggestion = $state<SuggestedCommand | null>(null);
 	devBusy = $state(false);
 	devError = $state('');
+	/** La ricerca del server e della pagina della cartella di questa chat è finita (finché no, il progetto non si sa dire: `cerca`). */
+	cercato = $state(false);
+	/**
+	 * Il sito di questa cartella è stato in vista almeno una volta: spento, «Puoi riaccenderlo tu»; mai acceso (la casa col progetto, un
+	 * progetto appena aperto), «Puoi avviarlo tu» (#426).
+	 */
+	sitoVisto = $state(false);
+	/** La cartella ha un `index.html`, e nessun sito è acceso: «Mostra il sito della cartella» ha una pagina da mostrare (#426). */
+	paginaNellaCartella = $state(false);
+	/** Che cosa mostra il risultato del progetto prima della prima domanda: valore stabile, mai il testo mostrato (#426). */
+	statoProgetto: StatoProgetto = $derived.by(() =>
+		statoDelProgetto({
+			sito: !!this.previewStore.source,
+			cercato: this.cercato,
+			avviabile: !!this.devSuggestion,
+			conPagina: this.paginaNellaCartella
+		})
+	);
+	/** Quali esempi «Per cominciare» mostra la casa: sul progetto, di sempre, o ancora nessuno finché non si sa che cosa c'è. */
+	esempi = $derived.by(() => esempiDellaCasa(this.primaDomanda ? this.statoProgetto : null));
 	/** Il server degli strumenti dell'anteprima è acceso? Finché non lo si sa, non si allarma nessuno (#262). */
 	serverStrumenti = $state(true);
 	/** L'AI della chat non può usare l'anteprima: il pannello lo dice col suo nome (#262). */
@@ -170,14 +199,19 @@ export class Finestra {
 			this.devSuggestion = null;
 			this.devError = '';
 			this.#dalProgetto = null;
+			this.paginaNellaCartella = false;
+			this.sitoVisto = !!untrack(() => this.previewStore.source);
 			if (!dir || !this.previewServer) {
 				this.#avviata = true;
+				this.cercato = true; // niente da cercare: il progetto si sa dire subito (nel browser delle prove non c'è un lato Rust)
 				return;
 			}
+			this.cercato = false;
 			let vivo = true;
 			let t: ReturnType<typeof setTimeout> | undefined;
 			const giro = async (): Promise<void> => {
 				await this.#cercaServer(dir);
+				if (vivo) this.cercato = true;
 				this.#avviata = true;
 				if (vivo)
 					t = setTimeout(giro, this.devServer ? cadenzaServer.trovato : cadenzaServer.cerca);
@@ -188,6 +222,10 @@ export class Finestra {
 				vivo = false;
 				clearTimeout(t);
 			};
+		});
+		// un sito in vista c'è stato: se poi si spegne, «riaccenderlo» (e non «avviarlo», come la prima volta)
+		$effect(() => {
+			if (this.previewStore.source) this.sitoVisto = true;
 		});
 		$effect(() => {
 			if (!inTauri()) return;
@@ -502,7 +540,12 @@ export class Finestra {
 		if (prima) return; // era acceso: la pagina resta com'è
 		await this.#rimostraLaPaginaDiPrima(dir);
 		this.devServer = null;
-		this.devSuggestion = await server.suggestDevCommand(dir).catch(() => null);
+		const suggerito = await server.suggestDevCommand(dir).catch(() => null);
+		const conPagina = await cartellaHaUnaPagina(dir);
+		// nel frattempo la persona può aver cambiato chat: ciò che si è trovato è di un'altra cartella
+		if (this.store.current?.projectDir !== dir) return;
+		this.devSuggestion = suggerito;
+		this.paginaNellaCartella = conPagina;
 	}
 	/**
 	 * La cartella che il risultato mostrava prima dell'ultima chiusura, di questa chat, si serve di nuovo (la porta del
@@ -589,7 +632,11 @@ export class Finestra {
 		this.devServer = null;
 		this.previewStore.setSource(null);
 		const dir = this.store.current?.projectDir;
-		if (dir) this.devSuggestion = await server.suggestDevCommand(dir).catch(() => null);
+		if (!dir) return;
+		this.devSuggestion = await server.suggestDevCommand(dir).catch(() => null);
+		// la cartella può avere ora una pagina che alla prima ricerca non c'era (l'agente l'ha scritta): il sito spento la offre
+		const conPagina = await cartellaHaUnaPagina(dir);
+		if (this.store.current?.projectDir === dir) this.paginaNellaCartella = conPagina;
 	};
 	/**
 	 * Un link a un sito di questo computer (`http://localhost:8765/`) toccato in una risposta (#425): il sito del progetto si
@@ -793,14 +840,37 @@ export class Finestra {
 	};
 
 	// ---------- Navigare ----------
-	/** Una chat nuova, nel progetto da cui vieni («una chat nuova qui»); riusa la chat vuota se ce n'è una. */
+	/**
+	 * Una chat nuova, nel progetto da cui vieni («una chat nuova qui»); riusa la chat vuota se ce n'è una.
+	 *
+	 * Il risultato resta se il progetto resta (#426, la casa col progetto): da una chat nuova che ha già la sua cartella, o da una chat
+	 * cominciata, «Nuova chat» e Ctrl N portano a una chat vuota nella stessa cartella, e il sito che si stava guardando è ancora
+	 * quello di quel progetto. Solo se la cartella cambia (un'altra chat vuota, un altro progetto) il risultato si svuota.
+	 */
 	nuova = (): void => {
 		const store = this.store;
+		const prima = store.current?.projectDir;
 		const dove = store.current?.messages.length ? store.current.projectDir : undefined;
 		const vuotaGia = store.chats.find((c) => c.messages.length === 0);
 		const chat = vuotaGia ?? store.newChat();
 		store.select(chat.id);
 		store.setProjectDir(chat.id, dove ?? chat.projectDir);
+		if (prima !== undefined && prima === store.current?.projectDir) return;
+		this.previewStore.setSource(null);
+		this.#spentoDallaPersona = false;
+	};
+	/**
+	 * «I tuoi progetti» del menu del progetto (#426): la casa senza cartella, dove a destra ci sono i progetti. Una chat vuota senza
+	 * cartella (riusa quella vuota, e le toglie la cartella: «una cartella nuova»); il risultato si svuota, è di un altro progetto.
+	 * Dalla casa che è già senza cartella non cambia niente.
+	 */
+	casa = (): void => {
+		const store = this.store;
+		const prima = store.current;
+		if (prima && prima.messages.length === 0 && !prima.projectDir) return;
+		const chat = store.chats.find((c) => c.messages.length === 0) ?? store.newChat();
+		store.select(chat.id);
+		store.setProjectDir(chat.id, undefined);
 		this.previewStore.setSource(null);
 		this.#spentoDallaPersona = false;
 	};
@@ -817,9 +887,12 @@ export class Finestra {
 			return;
 		}
 		const store = this.store;
+		const prima = store.current?.projectDir;
 		const chat = store.chats.find((c) => c.messages.length === 0) ?? store.newChat();
 		store.select(chat.id);
 		store.setProjectDir(chat.id, arrivo.cartella);
+		// la stessa cartella di prima (una seconda chiamata dal terminale, nel progetto che già si guarda): il sito resta
+		if (prima === arrivo.cartella) return;
 		this.previewStore.setSource(null);
 	};
 	/** La cartella chiesta all'avvio (#404), se c'era. Se il lato Rust non risponde la persona lo legge, non resta il silenzio. */

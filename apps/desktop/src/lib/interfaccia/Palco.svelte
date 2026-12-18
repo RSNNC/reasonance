@@ -44,6 +44,8 @@
 		staccata = false,
 		onRiporta,
 		passato,
+		storiaSpenta = false,
+		senzaPagina = false,
 		anteprima,
 		attivita,
 		codice
@@ -72,15 +74,20 @@
 		 * si torna ad adesso («Torna ad adesso», Esc).
 		 */
 		passato?: { ora: string; onAdesso: () => void } | undefined;
+		/** Prima della prima domanda (#426) la storia non c'è ancora: «La storia» è spenta e dice quando comincia. */
+		storiaSpenta?: boolean;
+		/** La cartella non ha una pagina né un sito da accendere (#426): «Indica una parte» dice che serve una pagina, non un sito acceso. */
+		senzaPagina?: boolean;
 		anteprima: Snippet;
 		attivita: Snippet;
 		codice: Snippet;
 	} = $props();
 
-	const VISTE: { valore: PanelTab; nome: () => string }[] = [
+	const VISTE: { valore: PanelTab; nome: () => string; dallaPrimaRichiesta?: boolean }[] = [
 		{ valore: 'preview', nome: m.app_palco_vista_pagina },
 		{ valore: 'code', nome: m.app_palco_vista_cartella },
-		{ valore: 'activity', nome: m.app_palco_vista_storia }
+		// la storia racconta le richieste: prima della prima (la casa col progetto, #426) non c'è
+		{ valore: 'activity', nome: m.app_palco_vista_storia, dallaPrimaRichiesta: true }
 	];
 
 	/** Esc torna ad adesso, dopo ciò che ha la precedenza: le finestre con il velo, i menu, la scheda del punto. */
@@ -215,8 +222,14 @@
 					id="vista-{v.valore}"
 					aria-selected={modo === v.valore}
 					aria-controls="pannello-palco"
+					aria-disabled={(v.dallaPrimaRichiesta && storiaSpenta) || undefined}
+					title={v.dallaPrimaRichiesta && storiaSpenta ? m.app_palco_storia_spenta() : undefined}
 					tabindex={modo === v.valore ? 0 : -1}
-					onclick={() => onModo(v.valore)}>{v.nome()}</button
+					onclick={() => {
+						// la storia comincia con la prima richiesta: prima il clic non fa niente (resta com'è, e dice perché)
+						if (v.dallaPrimaRichiesta && storiaSpenta) return;
+						onModo(v.valore);
+					}}>{v.nome()}</button
 				>
 			{/each}
 		</div>
@@ -253,7 +266,7 @@
 					aria-disabled={!indica.pronto || undefined}
 					title={indica.pronto
 						? undefined
-						: spenta
+						: spenta && !senzaPagina
 							? m.app_palco_indica_quando_sito()
 							: m.app_palco_indica_quando_pagina()}
 					onclick={() => indica.pronto && indica.onIndica()}

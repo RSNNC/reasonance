@@ -1,0 +1,421 @@
+import { test, expect, type Page } from '@playwright/test';
+import { computer, type Computer } from '../personas/computer';
+import { campo } from '../personas/percorsi';
+import { curvaNorma } from '../aiuti';
+
+// Il movimento pieno della casa col progetto (#426, `percorso-v1.8.30`; progetto «movimento-pieno» di playwright.config.ts), letto dal runtime
+// (`getAnimations()`) come lo fa il percorso (`porting/casa-col-progetto-426/misure/`): tre passaggi, nessun tempo né curva nuovi.
+//   1. dalla casa alla casa col progetto («Apri una cartella»): «I tuoi progetti» sfumano via (`--t-uscita`, `--curva-sfuma-via`), poi il risultato
+//      arriva come all'apertura (`--t-lungo`, `--curva-arrivo`, `scale(0.985)`) e la colonna di sinistra scivola insieme (`--t-colonne`);
+//   2. dalla casa col progetto alla casa («I tuoi progetti» del menu): il risultato si fa da parte (`--t-breve`, `--spostamento-ritorno`), poi i
+//      progetti entrano (`--t-entrata`);
+//   3. la prima domanda: la casa e la frase della linea sfumano da ferme (`--t-uscita`), il turno sale dopo di loro, **a destra niente si muove**.
+// Con meno movimento solo dissolvenze. Nessun valore scritto qui: i tempi sono quelli dei token.
+
+test.use({ viewport: { width: 1440, height: 900 } });
+
+const CARTELLA = '/home/persona/progetti/ciclofficina';
+
+async function apri(page: Page, c: Partial<Computer> = {}): Promise<void> {
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		ritmo: 150,
+		radiceProgetti: { scelta: CARTELLA },
+		progettoAvviabile: 'npm run dev',
+		...c
+	});
+	await page.goto('/');
+	await expect(campo(page)).toBeVisible({ timeout: 20_000 });
+}
+
+/** La finestra aperta dentro il progetto, ferma: l'arrivo è finito. */
+async function apriNelProgetto(page: Page): Promise<void> {
+	await apri(page, { apertaDa: { cartella: CARTELLA } });
+	await expect(page.locator('#palco iframe')).toBeVisible();
+	await quieto(page);
+}
+
+const quieto = (page: Page) =>
+	page.evaluate(async () => {
+		for (let i = 0; i < 20; i++) {
+			await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			const inCorsa = document
+				.getAnimations()
+				.filter((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity);
+			if (!inCorsa.length) return;
+			await Promise.race([
+				Promise.all(inCorsa.map((a) => a.finished.catch(() => undefined))),
+				new Promise((r) => setTimeout(r, 1500))
+			]);
+		}
+	});
+
+interface Moto {
+	props: string[];
+	durata: number;
+	ritardo: number;
+	curva: string;
+	da: Record<string, string | number | null>;
+}
+
+/** Le animazioni di un elemento (solo lui): che cosa si muove, quanto dura, con quale curva, da dove parte. */
+const moti = (page: Page, selettore: string): Promise<Moto[]> =>
+	page.evaluate((s) => {
+		const el = document.querySelector(s);
+		if (!el) return [];
+		return (
+			el
+				.getAnimations()
+				.map((a) => {
+					const e = a.effect as KeyframeEffect;
+					const t = e.getTiming();
+					const k = e.getKeyframes();
+					return {
+						props: Object.keys(k[0] ?? {}).filter(
+							(x) => !['offset', 'computedOffset', 'easing', 'composite'].includes(x)
+						),
+						durata: Number(t.duration),
+						ritardo: Number(t.delay),
+						curva: String(t.easing),
+						da: k[0] as Moto['da']
+					};
+				})
+				// le transizioni CSS delle barre di scorrimento (casa.css) non sono il passaggio
+				.filter((m) => m.props.length > 0 && !m.props.includes('scrollbarColor'))
+		);
+	}, selettore);
+
+/**
+ * Aspetta che la radice cambi scena (`data-scena` o `data-prima-domanda`) e legge subito ciò che si muove nei selettori dati: il momento in cui
+ * il passaggio ha finito di far uscire e comincia a far arrivare.
+ */
+const alloScambio = (page: Page, selettori: string[], quando: 'scena' | 'prima-domanda-via') =>
+	page.evaluate(
+		async ({ selettori, quando }) => {
+			const r = document.documentElement;
+			const inizio = {
+				scena: r.dataset.scena,
+				prima: r.hasAttribute('data-prima-domanda')
+			};
+			await new Promise<void>((ok) => {
+				const f = () => {
+					const cambiata =
+						quando === 'scena'
+							? r.dataset.scena !== inizio.scena
+							: r.hasAttribute('data-prima-domanda') !== inizio.prima;
+					if (cambiata) ok();
+					else requestAnimationFrame(f);
+				};
+				f();
+			});
+			// un fotogramma dopo il cambio: le animazioni di arrivo sono partite
+			await new Promise((ok) => requestAnimationFrame(() => ok(null)));
+			const leggi = (s: string) => {
+				const el = document.querySelector(s);
+				return el
+					? el
+							.getAnimations()
+							.map((a) => {
+								const e = a.effect as KeyframeEffect;
+								const t = e.getTiming();
+								const k = e.getKeyframes();
+								return {
+									props: Object.keys(k[0] ?? {}).filter(
+										(x) => !['offset', 'computedOffset', 'easing', 'composite'].includes(x)
+									),
+									durata: Number(t.duration),
+									ritardo: Number(t.delay),
+									curva: String(t.easing),
+									da: k[0] as Record<string, string | number | null>
+								};
+							})
+							.filter((m) => !m.props.includes('scrollbarColor'))
+					: [];
+			};
+			return Object.fromEntries(selettori.map((s) => [s, leggi(s)]));
+		},
+		{ selettori, quando }
+	);
+
+/**
+ * Registra, a ogni fotogramma, la prima animazione che un elemento ha (chi parte da sé dopo un'attesa, come il passaggio che aspetta l'apertura
+ * del selettore delle cartelle, non si legge «subito dopo il clic»). `registrati` dà ciò che l'elemento aveva al primo fotogramma in cui si muoveva.
+ */
+async function registra(page: Page, selettori: string[]): Promise<void> {
+	await page.evaluate((selettori) => {
+		const w = window as unknown as { __moti: Record<string, unknown> };
+		w.__moti = {};
+		const f = () => {
+			for (const s of selettori) {
+				if (w.__moti[s]) continue;
+				const el = document.querySelector(s);
+				if (!el) continue;
+				const tutte = el
+					.getAnimations()
+					.map((a) => {
+						const e = a.effect as KeyframeEffect;
+						const t = e.getTiming();
+						const k = e.getKeyframes();
+						return {
+							props: Object.keys(k[0] ?? {}).filter(
+								(x) => !['offset', 'computedOffset', 'easing', 'composite'].includes(x)
+							),
+							durata: Number(t.duration),
+							ritardo: Number(t.delay),
+							curva: String(t.easing),
+							da: k[0]
+						};
+					})
+					.filter((m) => m.props.length > 0 && !m.props.includes('scrollbarColor'));
+				if (tutte.length) w.__moti[s] = tutte;
+			}
+			requestAnimationFrame(f);
+		};
+		f();
+	}, selettori);
+}
+const registrati = async (page: Page, selettore: string): Promise<Moto[]> => {
+	await expect
+		.poll(() =>
+			page.evaluate(
+				(s) => !!(window as unknown as { __moti: Record<string, unknown> }).__moti[s],
+				selettore
+			)
+		)
+		.toBe(true);
+	return page.evaluate(
+		(s) => (window as unknown as { __moti: Record<string, Moto[]> }).__moti[s]!,
+		selettore
+	);
+};
+
+const tempo = (page: Page, nome: string): Promise<number> =>
+	page.evaluate((n) => {
+		const v = getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+		return v.endsWith('ms') ? parseFloat(v) : parseFloat(v) * 1000;
+	}, nome);
+const curva = (page: Page, nome: string): Promise<string> =>
+	page
+		.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n), nome)
+		.then(curvaNorma);
+const progetti = (page: Page) => page.getByRole('region', { name: 'I tuoi progetti' });
+
+test('dalla casa al progetto: «I tuoi progetti» sfumano via, poi il risultato arriva come all’apertura e la colonna scivola', async ({
+	page
+}) => {
+	await apri(page, { progettoAvviabile: 'npm run dev' });
+	await expect(progetti(page)).toBeVisible();
+	await quieto(page);
+	const uscita = await tempo(page, '--t-uscita');
+	const lungo = await tempo(page, '--t-lungo');
+	const scatto = await tempo(page, '--t-scatto');
+	const entrata = await tempo(page, '--t-entrata');
+	const colonne = await tempo(page, '--t-colonne');
+	const dissolvenza = await tempo(page, '--t-dissolvenza');
+	const sfumaVia = await curva(page, '--curva-sfuma-via');
+	const arrivo = await curva(page, '--curva-arrivo');
+	const curvaEntrata = await curva(page, '--curva-entrata');
+
+	await registra(page, ['.casa__progetti']);
+	await progetti(page)
+		.getByRole('button', { name: /Apri una cartella/ })
+		.click();
+	// primo tempo: i progetti sfumano via, e la scena è ancora la casa (il risultato non c'è ancora)
+	const via = await registrati(page, '.casa__progetti');
+	expect(via).toHaveLength(1);
+	expect(via[0]!.props).toEqual(['opacity']);
+	expect(via[0]!.durata).toBe(uscita);
+	expect(curvaNorma(via[0]!.curva)).toBe(sfumaVia);
+	expect(await page.locator('html').getAttribute('data-scena')).toBe('casa');
+	expect(await page.locator('#palco').isVisible()).toBe(false);
+	// secondo tempo: la scena cambia, il risultato arriva e la colonna di sinistra scivola insieme
+	const due = await alloScambio(
+		page,
+		[
+			'#palco .anteprima__testa',
+			'#palco .anteprima__finestra',
+			'#casa-saluto',
+			'.conversazione__campo'
+		],
+		'scena'
+	);
+	expect(await page.locator('html').getAttribute('data-prima-domanda')).toBe('');
+	const testa = due['#palco .anteprima__testa']!;
+	expect(testa.find((m) => m.props.includes('opacity'))!.durata).toBe(entrata);
+	expect(testa.find((m) => m.props.includes('opacity'))!.ritardo).toBe(scatto);
+	const finestra = due['#palco .anteprima__finestra']!;
+	const scala = finestra.find((m) => m.props.includes('transform'))!;
+	expect(scala.durata).toBe(lungo);
+	expect(norma(scala.curva)).toBe(arrivo);
+	expect(String(scala.da.transform)).toBe('scale(0.985)');
+	const sfuma = finestra.find((m) => m.props.includes('opacity'))!;
+	expect(sfuma.durata).toBe(Math.max(lungo * 0.8, dissolvenza));
+	// la colonna di sinistra: il saluto e il campo scorrono dal posto di prima, con il tempo e la curva delle colonne
+	const campoAnim = due['.conversazione__campo']!.find((m) => m.props.includes('translate'));
+	expect(campoAnim, 'il campo scivola').toBeTruthy();
+	expect(campoAnim!.durata).toBe(colonne);
+	expect(norma(campoAnim!.curva)).toBe(curvaEntrata);
+	const salutoAnim = (await moti(page, '#casa-saluto')).find((m) => m.props.includes('translate'));
+	expect(salutoAnim, 'il contenuto della casa scivola insieme').toBeTruthy();
+	// il risultato è davvero arrivato: la pagina, e niente più «I tuoi progetti»
+	await expect(page.locator('#palco iframe')).toBeVisible();
+	await expect(progetti(page)).toHaveCount(0);
+});
+
+test('il progetto torna alla casa: il risultato si fa da parte e i progetti entrano, con i tempi dei token', async ({
+	page
+}) => {
+	await apriNelProgetto(page);
+	const breve = await tempo(page, '--t-breve');
+	const entrata = await tempo(page, '--t-entrata');
+	const sfumaVia = await curva(page, '--curva-sfuma-via');
+	const curvaEntrata = await curva(page, '--curva-entrata');
+	await page.locator('.testata__progetto').click();
+	await page
+		.getByRole('dialog', { name: 'Il progetto' })
+		.getByRole('button', { name: /^I tuoi progetti/ })
+		.click();
+	// il risultato esce con il comando e il confine: sfuma e scivola di `--spostamento-ritorno`; la scena è ancora quella del progetto
+	const esce = await moti(page, '#palco');
+	expect(esce.map((m) => m.props.sort())).toContainEqual(['opacity', 'translate']);
+	const m = esce.find((x) => x.props.includes('translate'))!;
+	expect(m.durata).toBe(breve);
+	expect(norma(m.curva)).toBe(sfumaVia);
+	expect(String(m.da.translate)).toMatch(/^0/); // parte da fermo e va di `--spostamento-ritorno` (il token)
+	expect(await page.locator('html').getAttribute('data-prima-domanda')).toBe('');
+	// poi la scena cambia e i progetti entrano
+	const dopo = await alloScambio(page, ['.casa__progetti'], 'scena');
+	const entra = dopo['.casa__progetti']!;
+	const sale = entra.find((x) => x.props.includes('transform'))!;
+	expect(sale.durata).toBe(entrata);
+	expect(norma(sale.curva)).toBe(curvaEntrata);
+	expect(String(sale.da.transform)).toMatch(/^translateY\(\d/);
+	expect(Number(sale.da.opacity)).toBe(0);
+	await expect(page.locator('#palco')).toHaveCount(0);
+	await expect(progetti(page)).toBeVisible();
+});
+
+test('la prima domanda: la casa sfuma da ferma, il turno sale dopo, e a destra non si muove niente', async ({
+	page
+}) => {
+	await apriNelProgetto(page);
+	const uscita = await tempo(page, '--t-uscita');
+	const sfumaVia = await curva(page, '--curva-sfuma-via');
+	// il risultato, fotogramma per fotogramma, dal clic su Invia fino a dopo l'arrivo del turno: stessa scatola, nessuna animazione, opacità piena
+	await page.evaluate(() => {
+		const w = window as unknown as { __destra: string[]; __fermo: boolean };
+		w.__destra = [];
+		w.__fermo = false;
+		const palco = document.querySelector<HTMLElement>('#palco')!;
+		const f = () => {
+			const r = palco.getBoundingClientRect();
+			const finestra = palco.querySelector('.anteprima__finestra')!.getBoundingClientRect();
+			// ciò che si muove o sfuma sotto il risultato: non i colori che cambiano (la scheda «La storia» che si accende)
+			const sotto = palco
+				.getAnimations({ subtree: true })
+				.filter((a) =>
+					Object.keys((a.effect as KeyframeEffect).getKeyframes()[0] ?? {}).some((k) =>
+						[
+							'transform',
+							'translate',
+							'scale',
+							'opacity',
+							'top',
+							'left',
+							'width',
+							'height',
+							'marginInlineStart'
+						].includes(k)
+					)
+				).length;
+			w.__destra.push(
+				JSON.stringify([
+					r.x,
+					r.y,
+					r.width,
+					r.height,
+					finestra.x,
+					finestra.y,
+					finestra.width,
+					finestra.height,
+					sotto,
+					getComputedStyle(palco).opacity
+				])
+			);
+			if (!w.__fermo) requestAnimationFrame(f);
+		};
+		f();
+	});
+	await campo(page).fill('Metti gli orari della domenica in evidenza');
+	await registra(page, ['#casa-inizio', '.linea__vuota', '#turni > li.turno']);
+	await campo(page).press('Enter');
+	// la casa sfuma via con la sua frase della linea, e resta dov'è (parte appena la domanda è nella chat)
+	const casa = await registrati(page, '#casa-inizio');
+	expect(casa).toHaveLength(1);
+	expect(casa[0]!.props.sort()).toEqual(['opacity', 'translate']);
+	expect(casa[0]!.durata).toBe(uscita);
+	expect(norma(casa[0]!.curva)).toBe(sfumaVia);
+	expect(Number(casa[0]!.da.opacity)).toBe(1);
+	const frase = await registrati(page, '.linea__vuota');
+	expect(frase.find((m) => m.props.includes('opacity'))!.durata).toBe(uscita);
+	expect(await page.locator('html').getAttribute('data-prima-domanda')).toBe('');
+	// il turno aspetta l'uscita, poi sale
+	const turno = (await registrati(page, '#turni > li.turno'))[0];
+	expect(turno?.ritardo, 'il turno sale quando la casa ha finito di sfumare').toBe(uscita);
+	// finito il passaggio la scena è quella del lavoro
+	await expect(page.locator('html')).not.toHaveAttribute('data-prima-domanda', '');
+	await page.waitForTimeout(1200);
+	const destra = await page.evaluate(() => {
+		const w = window as unknown as { __destra: string[]; __fermo: boolean };
+		w.__fermo = true;
+		return w.__destra;
+	});
+	expect(destra.length, 'si è guardato a ogni fotogramma').toBeGreaterThan(10);
+	// tutti i fotogrammi hanno la stessa scatola, nessuna animazione sotto il risultato, opacità piena
+	expect([...new Set(destra)], 'a destra non si muove niente').toHaveLength(1);
+	const [, , , , , , , , sotto, opacita] = JSON.parse(destra[0]!) as number[];
+	expect(sotto).toBe(0);
+	expect(Number(opacita)).toBe(1);
+});
+
+test.describe('con meno movimento', () => {
+	test.use({ reducedMotion: 'reduce' });
+
+	test('dalla casa al progetto: solo dissolvenze, il risultato non scala né scivola', async ({
+		page
+	}) => {
+		await apri(page, { progettoAvviabile: 'npm run dev' });
+		await expect(progetti(page)).toBeVisible();
+		await quieto(page);
+		await registra(page, ['.casa__progetti']);
+		await progetti(page)
+			.getByRole('button', { name: /Apri una cartella/ })
+			.click();
+		const via = await registrati(page, '.casa__progetti');
+		expect(via[0]!.props).toEqual(['opacity']);
+		const due = await alloScambio(
+			page,
+			['#palco .anteprima__finestra', '#palco .anteprima__testa', '.conversazione__campo'],
+			'scena'
+		);
+		for (const s of ['#palco .anteprima__finestra', '#palco .anteprima__testa'])
+			for (const m of due[s]!) expect(m.props, s).toEqual(['opacity']);
+		const campoAnim = due['.conversazione__campo']!;
+		for (const m of campoAnim) expect(m.props, 'il campo non scivola').toEqual(['opacity']);
+	});
+
+	test('il progetto torna alla casa: dissolvenze, senza scivolare', async ({ page }) => {
+		await apriNelProgetto(page);
+		await page.locator('.testata__progetto').click();
+		await page
+			.getByRole('dialog', { name: 'Il progetto' })
+			.getByRole('button', { name: /^I tuoi progetti/ })
+			.click();
+		for (const m of await moti(page, '#palco')) expect(m.props).toEqual(['opacity']);
+		const dopo = await alloScambio(page, ['.casa__progetti'], 'scena');
+		for (const m of dopo['.casa__progetti']!) expect(m.props).toEqual(['opacity']);
+	});
+});
+
+const norma = curvaNorma;

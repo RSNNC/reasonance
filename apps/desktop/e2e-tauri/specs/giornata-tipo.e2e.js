@@ -156,11 +156,24 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 		// aperta dentro il progetto, la casa non chiede di aprire una cartella: mostra il risultato del progetto
 		await browser.waitUntil(async () => await (await $('#palco')).isDisplayed(), {
 			timeout: 20_000,
-			timeoutMsg: 'con «reasonance .» la destra non mostra il progetto prima della prima domanda (#426)'
+			timeoutMsg:
+				'con «reasonance .» la destra non mostra il progetto prima della prima domanda (#426)'
 		});
 		await expect($('#progetti-titolo')).not.toBeDisplayed({
 			message: 'con la cartella già scelta la destra dice ancora «I tuoi progetti» (#426)'
 		});
+		// un sito statico (ha un `index.html`, nessun server): è spento e si mostra da qui, e gli esempi parlano del progetto
+		await browser.waitUntil(
+			async () => (await testo(await $('#palco'))).includes('Mostra il sito della cartella'),
+			{
+				timeout: 20_000,
+				timeoutMsg: 'la cartella con un index.html non offre «Mostra il sito della cartella»'
+			}
+		);
+		expect(await testo(await $('#palco'))).toContain('Puoi avviarlo tu, senza chiedere a Claude.');
+		expect(await testo(await $('.casa__esempi ul'))).toContain('Spiegami il progetto');
+		const storia = await perTesto('#palco [role="tab"]', 'La storia');
+		expect(await storia.getAttribute('aria-disabled')).toBe('true');
 		await foto('casa-col-progetto');
 	});
 

@@ -96,7 +96,12 @@ const STATI = {
 	'colonne-minima': '#colonna-minima',
 	// il confine anche nella casa (#423, percorso-v1.8.26): la casa a riposo è `casa` (qui sopra, col confine); la chat ai due limiti
 	'casa-colonne-larga': '#casa-colonna-larga',
-	'casa-colonne-minima': '#casa-colonna-minima'
+	'casa-colonne-minima': '#casa-colonna-minima',
+	// la casa col progetto (#426, percorso-v1.8.30): prima della prima domanda a destra c'è il progetto, nei quattro stati del risultato
+	'casa-progetto': '#casa-progetto',
+	'casa-progetto-avvia': '#casa-progetto-avvia',
+	'casa-progetto-index': '#casa-progetto-index',
+	'casa-progetto-vuota': '#casa-progetto-vuota'
 } as const;
 type Stato = keyof typeof STATI;
 
@@ -156,7 +161,18 @@ async function apri(
 	page: Page,
 	tema: Tema,
 	m: Misura,
-	opz: Partial<Pick<Computer, 'avvioRotto' | 'fotoDellaPagina' | 'modelliCli'>> = {}
+	opz: Partial<
+		Pick<
+			Computer,
+			| 'avvioRotto'
+			| 'fotoDellaPagina'
+			| 'modelliCli'
+			| 'apertaDa'
+			| 'progettoAvviabile'
+			| 'progettoSpento'
+			| 'radiceProgetti'
+		>
+	> = {}
 ) {
 	await page.setViewportSize({ width: m.width, height: m.height });
 	await page.addInitScript((t) => {
@@ -680,6 +696,40 @@ for (const tema of TEMI)
 			await page.waitForTimeout(700);
 			await guarda(page, 'casa-colonne-minima', tema, m);
 		});
+
+// La casa col progetto (#426, percorso-v1.8.30), alle quattro misure e nei due temi: l'app aperta con `reasonance .` dentro un progetto, nei quattro stati del
+// risultato (il sito acceso, «Avvia il progetto», una cartella con un `index.html`, una cartella senza pagina). Al telefono e nella finestra stretta il
+// risultato non è in vista e c'è il progetto in figurina (sugli schermi bassi una riga). In ogni stato: niente scorrimento di lato, axe, i controlli della skill.
+const CARTELLA_APERTA = '/home/persona/progetti/ciclofficina';
+const STATI_CASA_COL_PROGETTO = {
+	'casa-progetto': { progettoAvviabile: 'npm run dev', apertaDa: { cartella: CARTELLA_APERTA } },
+	'casa-progetto-avvia': {
+		progettoAvviabile: 'npm run dev',
+		progettoSpento: true,
+		apertaDa: { cartella: CARTELLA_APERTA }
+	},
+	'casa-progetto-index': {
+		apertaDa: { cartella: CARTELLA_APERTA, file: { 'index.html': '<h1>Ciclofficina</h1>' } }
+	},
+	'casa-progetto-vuota': { apertaDa: { cartella: CARTELLA_APERTA } }
+} as const;
+for (const tema of TEMI)
+	for (const m of MISURE)
+		for (const [stato, computerFinto] of Object.entries(STATI_CASA_COL_PROGETTO) as [
+			keyof typeof STATI_CASA_COL_PROGETTO,
+			(typeof STATI_CASA_COL_PROGETTO)[keyof typeof STATI_CASA_COL_PROGETTO]
+		][])
+			test(`la casa col progetto, ${stato} (${tema}, ${m.nome})`, async ({ page }) => {
+				await apri(page, tema, m, computerFinto as Parameters<typeof apri>[3]);
+				// la ricerca del progetto è finita e il risultato ha detto che cosa c'è
+				await expect(page.locator('[data-esempi]')).not.toHaveAttribute('data-esempi', 'attesa', {
+					timeout: 15_000
+				});
+				await expect(page.locator('html')).toHaveAttribute('data-prima-domanda', '');
+				if (m.width > 768) await expect(page.locator('#palco')).toBeVisible();
+				else await expect(page.locator('[data-tessera-progetto]')).toBeVisible();
+				await guarda(page, stato, tema, m);
+			});
 
 /** Le foto dello stesso stato nella pagina viva del percorso, e le due insieme, fianco a fianco. */
 test('fianco a fianco con il percorso', async ({ browser }) => {

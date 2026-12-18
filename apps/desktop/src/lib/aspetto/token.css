@@ -58,6 +58,8 @@
   --c-testo: #121212;           /* fonte: base #121212 (R41, R14, R23, R13, R39, R02) */
   --c-testo-2: #444444;         /* fonte: base #444444 (R09, R27, R39, R37, R01): le risposte */
   --c-testo-3: #696969;         /* fonte: base #696969 (R36, R28, R23, R04): ore, note; scelta: un passo più scuro di #767676 (R01, R06, R08) perché sul piano caldo misurava 4,1:1 (contrasto-qa) */
+  --c-spento: #8d8c8d;          /* fonte: base #8d8c8d (R01, R20, R34, R17); scelta (#426, secondo giudizio M1): il testo di un comando discreto spento, un passo più chiaro di --c-testo-3 (il discreto acceso): 3,03:1 sul piano, si legge e si vede spento */
+  --c-spento-alto: #696969;     /* fonte: base #696969; scelta (#426): con «Più contrasto» lo spento è il grigio terzo di sempre (4,96:1), e l'acceso diventa il testo pieno */
   --c-accento: #005eb8;         /* fonte: base #005eb8 (R08, R09); il blu della selezione e del comando principale nelle superfici di lavoro (R13 «Publish» e cornice scelta, R20), scuro per leggere sul chiaro — un solo accento: adesso, scelto, da premere */
   --c-accento-testo: #ffffff;   /* fonte: base #ffffff */
   --c-accento-velo: #005eb824;  /* fonte: base #005eb8 con trasparenza — scelta: l'alone del punto «adesso» e del campo col fuoco */
@@ -237,6 +239,8 @@
   --c-testo: #ffffff;           /* fonte: base #ffffff */
   --c-testo-2: #bdc0c2;         /* fonte: base #bdc0c2 (R08, R35, R33, R39) */
   --c-testo-3: #999999;         /* fonte: base #999999 (R13, R39, R23, R27, R02, R37: testo); scelta (P7, D20): era #8d8c8d (R01, R20, R34, R17), 4,28:1 sui fogli e sui menu (#2a2a2a: 54 testi in contrasto-qa); #999999 vi misura 5,04:1 e resta un passo sotto #bdc0c2 (lavoro/P7/vterzo.jpg) */
+  --c-spento: #767676;          /* fonte: base #767676 (R01, R06, R08); scelta (#426): di notte lo spento è un passo più scuro di --c-testo-3 (#999999): 4,12:1 sul fondo, 3,16:1 sui fogli (#696969 lì scendeva a 2,61:1) */
+  --c-spento-alto: #999999;     /* fonte: base #999999; scelta (#426): con «Più contrasto» il grigio terzo di sempre */
   --c-accento: #0091ff;         /* fonte: base #0091ff (R20, R22, R35): lo stesso blu, chiaro per leggere sullo scuro */
   --c-accento-testo: #121212;   /* fonte: base #121212; scelta (P7, D20): di notte il testo sul blu è il fondo scuro, non il bianco: bianco su #0091ff misurava 3,23:1, scuro 5,79:1. Il blu resta lo stesso dell'«adesso» e della scelta (un solo accento); di notte il comando principale è chiaro con il testo scuro, come in R04 (Frame.io, «Start Free Trial» sul fondo scuro; i concorrenti non sono fonte, D1). Provati e scartati: #2274ca e #005eb8 con il bianco (4,75 e 6,38:1), spenti sullo scuro e un secondo blu (lavoro/P7/vp-primo-grande.jpg). Vale anche per «Elimina» */
   --c-accento-velo: #0091ff29;  /* fonte: base #0091ff con trasparenza */
@@ -264,6 +268,8 @@
     --c-testo: #ffffff;           /* fonte: base #ffffff */
     --c-testo-2: #bdc0c2;         /* fonte: base #bdc0c2 (R08, R35, R33, R39) */
     --c-testo-3: #999999;         /* fonte: base #999999 (R13, R39, R23, R27, R02, R37: testo); scelta (P7, D20): era #8d8c8d (R01, R20, R34, R17), 4,28:1 sui fogli e sui menu (#2a2a2a: 54 testi in contrasto-qa); #999999 vi misura 5,04:1 e resta un passo sotto #bdc0c2 (lavoro/P7/vterzo.jpg) */
+    --c-spento: #767676;          /* fonte: base #767676 (R01, R06, R08); scelta (#426): di notte lo spento è un passo più scuro di --c-testo-3 (#999999): 4,12:1 sul fondo, 3,16:1 sui fogli (#696969 lì scendeva a 2,61:1) */
+    --c-spento-alto: #999999;     /* fonte: base #999999; scelta (#426): con «Più contrasto» il grigio terzo di sempre */
     --c-accento: #0091ff;         /* fonte: base #0091ff (R20, R22, R35): lo stesso blu, chiaro per leggere sullo scuro */
     --c-accento-testo: #121212;   /* fonte: base #121212; scelta (P7, D20): di notte il testo sul blu è il fondo scuro, non il bianco: bianco su #0091ff misurava 3,23:1, scuro 5,79:1. Il blu resta lo stesso dell'«adesso» e della scelta (un solo accento); di notte il comando principale è chiaro con il testo scuro, come in R04 (Frame.io, «Start Free Trial» sul fondo scuro; i concorrenti non sono fonte, D1). Provati e scartati: #2274ca e #005eb8 con il bianco (4,75 e 6,38:1), spenti sullo scuro e un secondo blu (lavoro/P7/vp-primo-grande.jpg). Vale anche per «Elimina» */
     --c-accento-velo: #0091ff29;  /* fonte: base #0091ff con trasparenza */
@@ -287,6 +293,7 @@
 :root[data-contrasto="alto"] {
   --c-testo-2: var(--c-testo);
   --c-testo-3: var(--c-testo-2);
+  --c-spento: var(--c-spento-alto);
   --c-linea: var(--c-linea-forte);
   --confine-riga: var(--c-testo-3); /* #423: la riga a riposo del confine, che nel grigio dei filetti forti (1,35:1) con «Più contrasto» restava uguale, diventa il testo terzo, cioè il colore del testo */
 }
@@ -294,6 +301,7 @@
   :root:not([data-contrasto="normale"]) {
     --c-testo-2: var(--c-testo);
     --c-testo-3: var(--c-testo-2);
+    --c-spento: var(--c-spento-alto);
     --c-linea: var(--c-linea-forte);
     --confine-riga: var(--c-testo-3);
   }

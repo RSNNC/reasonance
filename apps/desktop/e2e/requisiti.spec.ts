@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
+	allaCasaConIProgetti,
 	benvenutoVisto,
 	campo,
 	colonna,
@@ -361,7 +362,7 @@ const CHAT_DEL_PROGETTO = {
 
 test('i progetti in casa: toccato un progetto si riapre la sua ultima chat', async ({ page }) => {
 	await conIlComputer(page, { chatSalvate: [CHAT_DEL_PROGETTO] });
-	await page.keyboard.press('Control+n');
+	await allaCasaConIProgetti(page); // Ctrl N dentro un progetto porta alla casa col progetto (#426): per i progetti si passa dal menu
 	const progetti = page.getByRole('region', { name: 'I tuoi progetti' });
 	const ricette = progetti.getByRole('button', { name: /^ricette .* 1 chat$/ });
 	await expect(ricette).toBeVisible();

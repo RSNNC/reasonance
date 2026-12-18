@@ -50,6 +50,13 @@
 	const store = finestra.store;
 	const previewStore = finestra.previewStore;
 	const previewServer = finestra.previewServer;
+	/**
+	 * Il risultato è disegnato: la chat è cominciata, o è ancora vuota ma ha già la sua cartella (la casa col progetto, #426). Nei passaggi
+	 * resta disegnato finché sfuma (`ui.primaVista` aspetta l'uscita), e non prima che «I tuoi progetti» abbiano finito di sfumare.
+	 */
+	const risultatoDisegnato = $derived(finestra.conRisultato || ui.primaVista);
+	/** La casa col progetto che si vede: a destra il risultato, a sinistra la casa. */
+	const primaDomanda = $derived(ui.primaVista);
 
 	// il registro (D23): la prima riga dice che Reasonance è partita, con la versione e il sistema; in Tauri resta sul
 	// disco 7 giorni e porta qui le righe dei giorni prima (D25)
@@ -164,7 +171,7 @@
 			f.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 	}
 	/** Al telefono il risultato è un foglio a tutto schermo, aperto dalla risposta o dalla testata. */
-	const risultatoAperto = $derived(stretta && preferences.panelOpen && !finestra.vuota);
+	const risultatoAperto = $derived(stretta && preferences.panelOpen && risultatoDisegnato);
 	/**
 	 * Il risultato a tutto schermo copre la chat (#386): ciò che sta sotto non si vede, e allora non si raggiunge col Tab né
 	 * lo si sente dal lettore di schermo. Come nel percorso (`inerteConversazione`): inerte tutto ciò che sta accanto al
@@ -175,7 +182,7 @@
 		if (!risultatoAperto) return;
 		const coperti = [
 			...document.querySelectorAll<HTMLElement>(
-				'#main .conversazione__testa, #main .conversazione__turni, #main .conversazione__campo, #main .linea'
+				'#main .conversazione__testa, #main .conversazione__turni, #main .casa__inizio, #main .conversazione__campo, #main .linea'
 			)
 		];
 		for (const c of coperti) c.inert = true;
@@ -276,6 +283,12 @@
 		elenco = false;
 		fuocoAlCampo();
 	}
+	/** «I tuoi progetti»: la casa senza cartella, con i progetti a destra (#426). */
+	function casa() {
+		finestra.casa();
+		elenco = false;
+		fuocoAlCampo();
+	}
 	function scegli(id: string) {
 		finestra.scegli(id);
 		elenco = false;
@@ -287,7 +300,10 @@
 	}
 	/** «La pagina» dalla testa o dalla risposta. Nella forma stretta il risultato copre la chat: il fuoco va su «Torna
 	 *  alla chat», che lo richiude (il percorso, P12), invece di restare su un comando nascosto sotto. */
+	let apertaDallaFigurina = false;
 	async function apriAnteprima(e?: Event): Promise<void> {
+		// il progetto in figurina (la casa col progetto, al telefono e nella finestra stretta): «Torna alla chat» riporta il fuoco a lei (#426)
+		apertaDallaFigurina = !!(e?.target as Element | null)?.closest?.('[data-tessera-progetto]');
 		// col risultato nascosto, al computer, «La pagina» (e «Guarda la pagina») lo riapre al suo posto (#418); da «La pagina»
 		// nella testata il fuoco va a «Mostra solo la chat», da dove si è partiti per nascondere
 		if (!stretta && colonne.nascostoVisto) {
@@ -333,7 +349,12 @@
 		if (id) await new Promise((r) => setTimeout(r, durata('--t-dissolvenza') || 0));
 		passato.torna();
 		await tick();
+		const figurina = apertaDallaFigurina
+			? document.querySelector<HTMLElement>('[data-tessera-progetto]')
+			: null;
+		apertaDallaFigurina = false;
 		if (id) conversazione?.fuocoAlPunto(id);
+		else if (figurina && figurina.offsetParent !== null) figurina.focus({ preventScroll: true });
 		else document.querySelector<HTMLElement>('#domanda')?.focus();
 	}
 	function tasti(e: KeyboardEvent) {
@@ -345,7 +366,7 @@
 			!e.altKey &&
 			e.key.toLowerCase() === 'b' &&
 			!stretta &&
-			!finestra.vuota &&
+			risultatoDisegnato &&
 			!document.querySelector('dialog[open]')
 		) {
 			e.preventDefault();
@@ -412,6 +433,8 @@
 					titolo={store.current?.title}
 					initialDraft={store.current?.draft}
 					progetti={finestra.progetti}
+					statoProgetto={finestra.statoProgetto}
+					esempi={finestra.esempi}
 					anteprima={!!previewStore.source}
 					onSessionId={(s) => store.setSessionId(id, s)}
 					onFirstMessage={(t) => store.setTitleFromFirstMessage(id, t)}
@@ -427,7 +450,7 @@
 					onPaginaScritta={finestra.paginaScritta}
 					onApriProgetto={apriProgetto}
 					onNuovaChat={nuova}
-					onCasa={nuova}
+					onCasa={casa}
 					onElenco={() => (elenco = true)}
 					onAnteprima={apriAnteprima}
 					onSito={apriSito}
@@ -440,12 +463,16 @@
 			{/if}
 		{/key}
 
-		{#if !finestra.vuota}
-			<Confine />
+		{#if risultatoDisegnato}
+			<Confine {primaDomanda} />
 			<Palco
 				{stretta}
 				aperto={risultatoAperto}
-				modo={preferences.panelTab}
+				modo={primaDomanda && preferences.panelTab === 'activity'
+					? 'preview'
+					: preferences.panelTab}
+				storiaSpenta={primaDomanda}
+				senzaPagina={finestra.statoProgetto === 'vuota'}
 				indirizzo={previewStore.source?.label?.startsWith('http')
 					? previewStore.source.label
 					: previewStore.source?.kind === 'folder'
@@ -487,6 +514,10 @@
 						onOpenUrl={previewServer ? finestra.apriIndirizzo : undefined}
 						onStartDev={previewServer ? finestra.avviaServer : undefined}
 						onCartella={() => finestra.modo('code')}
+						maiAcceso={!finestra.sitoVisto}
+						chatVuota={finestra.vuota}
+						conPagina={finestra.paginaNellaCartella}
+						cerca={!finestra.cercato}
 					/>
 				{/snippet}
 				{#snippet attivita()}

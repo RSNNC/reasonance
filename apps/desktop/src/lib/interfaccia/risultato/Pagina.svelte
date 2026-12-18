@@ -51,6 +51,10 @@
 		onCartella,
 		senzaStrumenti,
 		pilota = true,
+		maiAcceso = false,
+		chatVuota = false,
+		conPagina = false,
+		cerca = false,
 		onTasto
 	}: {
 		store: PreviewStore;
@@ -71,6 +75,14 @@
 		senzaStrumenti?: string | undefined;
 		/** La pagina presta la sua finestra ai comandi del browser dell'AI (#249): sì nel risultato, no nella finestra staccata. */
 		pilota?: boolean;
+		/** Il sito spento non è mai stato acceso (la casa col progetto, #426): «Puoi avviarlo tu», non «riaccenderlo». */
+		maiAcceso?: boolean;
+		/** La chat non ha ancora una richiesta (#426): la cartella senza pagina non è stata lavorata, e lo dice senza «ha lavorato sui file». */
+		chatVuota?: boolean;
+		/** La cartella ha un `index.html` (e il sito è spento): è un sito spento che si mostra da qui, anche se non c'è un comando che lo avvia (#426). */
+		conPagina?: boolean;
+		/** Si sta ancora cercando che cosa c'è nella cartella: niente da dire finché non si sa (non «non ha una pagina» per un istante). */
+		cerca?: boolean;
 		/**
 		 * Esc (fuori da «Indica una parte») o Ctrl W / ⌘W premuti con il fuoco dentro il sito: il ponte lo dice (`preview:tasto`) e la
 		 * pagina lo passa a chi la contiene. La finestra staccata riporta la pagina (#428); nel risultato nessuno lo ascolta.
@@ -404,8 +416,8 @@
 	let indirizzo = $state('');
 	let conIndirizzo = $state(false);
 	let altriAperti = $state(false);
-	/** Un progetto che si avvia (c'è il comando) è un sito spento; altrimenti la cartella non ha (ancora) una pagina. */
-	const conSito = $derived(!!devSuggestion);
+	/** Un progetto che si avvia (c'è il comando) o una cartella con la sua pagina è un sito spento; altrimenti la cartella non ha (ancora) una pagina. */
+	const conSito = $derived(!!devSuggestion || conPagina);
 	function apriIndirizzo(e: Event): void {
 		e.preventDefault();
 		const v = indirizzo.trim();
@@ -492,7 +504,10 @@
 	</p>
 {/if}
 
-{#if !store.source}
+{#if !store.source && cerca && !lavora}
+	<!-- si cerca che cosa c'è nella cartella (il server, la pagina): finché non si sa non si dice niente, invece di «non ha una pagina» per un istante -->
+	<div class="spento" data-cerca aria-busy="true"></div>
+{:else if !store.source}
 	<div
 		class="spento"
 		data-senza-sito={(!conSito && !lavora) || undefined}
@@ -505,9 +520,15 @@
 				{conSito ? m.risultato_spenta_sito_spento() : m.risultato_spenta_senza_pagina()}
 			</p>
 			<p class="spento__frase">
-				{conSito
-					? m.risultato_spenta_riaccendi({ nome: nomeAi })
-					: m.risultato_spenta_file({ nome: nomeAi })}
+				{#if conSito}
+					{(maiAcceso ? m.risultato_spenta_avvia_tu : m.risultato_spenta_riaccendi)({
+						nome: nomeAi
+					})}
+				{:else}
+					{(chatVuota ? m.risultato_spenta_file_prima : m.risultato_spenta_file)({
+						nome: nomeAi
+					})}
+				{/if}
 			</p>
 			{#if senzaStrumenti}
 				<p class="spento__frase">

@@ -122,11 +122,31 @@ describe('La giornata tipo con un progetto npm (#426)', () => {
 		}
 	});
 
-	it('aperta nel progetto, l’anteprima propone di avviarlo, col comando del progetto', async () => {
+	it('aperta nel progetto, prima della prima domanda a destra c’è «Avvia il progetto», col comando del progetto (#426, decisione del 18/12)', async () => {
 		expect(readlinkSync(`/proc/${pidApp()}/cwd`)).toBe(PROGETTO);
 		await campo();
 		await foto('apertura');
-		// la prima domanda: la chat nasce nel progetto, e a destra arriva il risultato
+		// la destra è il progetto, non «I tuoi progetti»: il sito è spento e si accende da qui, senza chiedere a Claude
+		await (
+			await avvia()
+		).waitForDisplayed({
+			timeoutMsg:
+				'aperta in un progetto npm la destra non propone «Avvia il progetto» prima della prima domanda'
+		});
+		await expect($('#progetti-titolo')).not.toBeDisplayed();
+		const prima = await testo(await $('#palco'));
+		expect(prima).toContain('Puoi avviarlo tu, senza chiedere a Claude.');
+		expect(
+			await browser.execute(() => document.querySelector('#palco .spento__comando')?.value ?? '')
+		).toBe('npm run dev');
+		expect(serverAccesi()).toEqual([]);
+		// con un progetto che si avvia gli esempi parlano del progetto
+		expect(await testo(await $('.casa__esempi ul'))).toContain('Spiegami il progetto');
+		await foto('casa-col-progetto-avvia');
+	});
+
+	it('la prima domanda non muove la destra: «Avvia il progetto» resta dov’è, col comando del progetto', async () => {
+		// la prima domanda: la chat nasce nel progetto, e a destra il risultato resta com'era
 		await conClaude();
 		await (await campo()).setValue('Che cosa c’è in questa cartella?');
 		await (await $('button[aria-label="Invia"]')).click();
@@ -215,12 +235,10 @@ describe('La giornata tipo con un progetto npm (#426)', () => {
 		await foto('riaperta');
 	});
 
-	it('riaperta, la chat di prima propone di nuovo di avviarlo (non una pagina morta)', async () => {
-		const tessera = await $('button.tessera[title="bottega-npm"]');
-		await tessera.waitForDisplayed({ timeout: 20_000 });
-		await tessera.click();
-		await laPagina();
-		await (await avvia()).waitForDisplayed();
+	it('riaperta nel progetto, la destra propone di nuovo di avviarlo (non una pagina morta)', async () => {
+		// riaperta con `reasonance .` nel progetto (come la apre una persona): la casa col progetto, prima di ogni domanda
+		await (await avvia()).waitForDisplayed({ timeout: 20_000 });
+		await expect($('#progetti-titolo')).not.toBeDisplayed();
 		const visto = await cosaSiVede();
 		expect(visto).not.toMatch(/connessione rifiutata|Connection refused|os error/);
 		await foto('riaperta-propone-di-nuovo');

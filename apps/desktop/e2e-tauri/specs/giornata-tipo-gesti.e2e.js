@@ -105,6 +105,30 @@ describe('La giornata tipo, i gesti sbagliati (#426)', () => {
 		}
 	});
 
+	it('Ctrl N nella casa col progetto non perde la cartella né il sito che si guarda (#426)', async () => {
+		await campo();
+		// il sito della cartella si mostra da «Mostra il sito della cartella» (c'è un index.html, nessun server)
+		await (
+			await perTesto('#palco .spento__scelta b', 'Mostra il sito della cartella', {
+				timeout: 20_000
+			})
+		).click();
+		await browser.waitUntil(async () => await (await $('#palco iframe')).isExisting(), {
+			timeout: 20_000,
+			timeoutMsg: 'il sito della cartella non si vede'
+		});
+		const prima = await browser.execute(() => document.querySelector('#palco iframe')?.src ?? '');
+		await browser.keys(['Control', 'n']);
+		await pausa(1500);
+		// la chat è la stessa (era già nuova), la cartella resta, il sito non si spegne e non si ricarica
+		expect(await testo(await $('.conversazione__testa'))).toContain('sito-statico');
+		expect(await browser.execute(() => document.querySelector('#palco iframe')?.src ?? '')).toBe(
+			prima
+		);
+		await expect($('#progetti-titolo')).not.toBeDisplayed();
+		await foto('ctrl-n-nella-casa-col-progetto');
+	});
+
 	it('mentre l’AI lavora: la domanda dopo si scrive, Invio non la perde, e parte quando l’AI ha finito', async () => {
 		await campo();
 		await conClaude();
