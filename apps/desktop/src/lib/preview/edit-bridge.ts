@@ -393,8 +393,12 @@ function bridgeRuntime(
 				e.key.toLowerCase() === 'w'
 			)
 				post({ type: 'preview:tasto', tasto: 'chiudi' });
-			// Esc fuori da «Indica»: si decide dopo il sito (sotto). Qui si guarda solo se il sito ha una finestrella aperta.
-			else if (e.key === 'Escape') escServiva = finestrellaAperta();
+			// Esc fuori da «Indica»: si decide dopo il sito (sotto). Qui si guarda se il sito ha una finestrella aperta, e si comincia a
+			// guardare se il sito risponde al tasto.
+			else if (e.key === 'Escape') {
+				escServiva = finestrellaAperta();
+				guardaIlSito(e);
+			}
 		},
 		true
 	);
@@ -423,12 +427,39 @@ function bridgeRuntime(
 	// dice con `preventDefault()` (o la finestrella era aperta, e lo si è visto sopra), e allora Esc è suo e non si manda niente.
 	// Altrimenti lo si dice a chi ospita la pagina, che se lo vuole lo prende (la finestra staccata riporta la pagina, #428; il
 	// risultato della finestra principale non lo ascolta). Il ponte non manda altro della pagina che il tasto.
-	window.addEventListener('keydown', (e: KeyboardEvent) => {
-		if (e.key !== 'Escape' || mode === 'select' || e.isComposing || e.repeat) return;
+	//
+	// #432: un sito che chiude un suo menu con Esc senza `preventDefault()` e senza una finestrella riconoscibile (un menu fatto con una
+	// classe, `hidden`, `aria-expanded`) chiudeva anche la finestra staccata. Ora si guarda se il sito ha risposto al tasto: se mentre
+	// il tasto passava (e subito dopo, quando i suoi gestori hanno finito) ha cambiato com'è la pagina o dove sta il fuoco, Esc era suo.
+	// Il testo che cambia da sé (un orologio) non conta.
+	let escArrivato: KeyboardEvent | null = null;
+	function guardaIlSito(e: KeyboardEvent): void {
+		if (mode === 'select' || e.isComposing || e.repeat) return;
+		const fuocoPrima = document.activeElement;
+		// i cambiamenti si contano nella funzione dell'osservatore: quando la si chiama, `takeRecords()` non li ha più
+		let cambi = 0;
+		const osserva = new MutationObserver((r) => (cambi += r.length));
+		osserva.observe(document.documentElement, {
+			subtree: true,
+			childList: true,
+			attributes: true,
+			attributeFilter: ['class', 'style', 'hidden', 'open', 'aria-expanded', 'aria-hidden']
+		});
 		const sua = escServiva;
 		escServiva = false;
-		if (e.defaultPrevented || sua) return;
-		post({ type: 'preview:tasto', tasto: 'esc' });
+		escArrivato = null;
+		setTimeout(() => {
+			const cambiato =
+				cambi + osserva.takeRecords().length > 0 || document.activeElement !== fuocoPrima;
+			osserva.disconnect();
+			// arrivato in bolla (nessuno ha fermato la propagazione), non preso, nessuna finestrella, niente cambiato: è della finestra
+			if (escArrivato !== e || e.defaultPrevented || sua || cambiato) return;
+			post({ type: 'preview:tasto', tasto: 'esc' });
+		}, 0);
+	}
+	window.addEventListener('keydown', (e: KeyboardEvent) => {
+		if (e.key !== 'Escape' || mode === 'select' || e.isComposing || e.repeat) return;
+		escArrivato = e;
 	});
 	// La pagina aperta (M8): chi ospita la pagina deve sapere quale pagina del sito si sta guardando, anche quando il sito cambia
 	// indirizzo senza ricaricarsi. Un caricamento nuovo lo dice già `preview:ready`.

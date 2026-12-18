@@ -441,3 +441,14 @@ export function escPrima(gradino: 'lavoro' | 'passato' | 'avvisi'): boolean {
 	if (gradino === 'passato') return !!document.querySelector(`${GRADINI.velo}, ${GRADINI.lavoro}`);
 	return !!document.querySelector(`${GRADINI.velo}, ${GRADINI.lavoro}, ${GRADINI.passato}`);
 }
+
+/**
+ * Il sito spento (#432, come nel disegno: `spegniSito` del percorso): il fuoco va sulla prima scelta della pagina spenta che si vede
+ * («Avvia il progetto», «Mostra il sito della cartella», «Apri un indirizzo»), non resta sul «…» né su «Indica una parte» spento. Vale
+ * nella finestra principale e in quella staccata. Dice se l'ha trovata.
+ */
+export function fuocoAllaPaginaSpenta(radice: ParentNode = document): boolean {
+	const scelta = [...radice.querySelectorAll<HTMLElement>('.spento__scelta')].find(visibile);
+	scelta?.focus({ preventScroll: true });
+	return !!scelta;
+}

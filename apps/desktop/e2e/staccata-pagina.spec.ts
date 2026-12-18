@@ -90,7 +90,7 @@ test('«Spegni il sito» con la pagina in una finestra: il «…» si spegne, il
 	await expect(altro(page)).toHaveAttribute('title', 'Altro sulla pagina, quando il sito è acceso');
 	// riportata, il risultato mostra la pagina spenta, e i tre comandi sono spenti come sempre
 	await stacca(page).click();
-	await expect(page.getByText('Il sito è spento')).toBeVisible();
+	await expect(palco(page).getByText('Il sito è spento')).toBeVisible();
 	await expect(stacca(page)).toHaveAttribute('aria-disabled', 'true');
 	await expect(titolo(page)).toHaveText('spenta');
 });
@@ -132,4 +132,23 @@ test('M8: «Ricarica la pagina» ricarica la pagina che si guarda, non la prima 
 		.click();
 	// la pagina nuova si carica dietro, sul suo indirizzo: l'indirizzo con l'ancora
 	await expect(page.locator('iframe[data-dietro]')).toHaveAttribute('src', /#prezzi$/);
+});
+
+test('«Spegni il sito»: il fuoco va su «Avvia il progetto» della pagina spenta e lo si annuncia, non resta sul «…» spento (#432)', async ({
+	page
+}) => {
+	await apri(page);
+	await altro(page).focus();
+	await page.keyboard.press('Enter');
+	const spegni = page
+		.getByRole('dialog', { name: 'Altro sulla pagina' })
+		.getByRole('button', { name: 'Spegni il sito' });
+	await spegni.focus();
+	await page.keyboard.press('Enter');
+	await expect(titolo(page)).toHaveText('spenta');
+	await expect(palco(page).getByRole('button', { name: /^Avvia il progetto/ })).toBeFocused();
+	await expect(page.locator('[data-annunciatore]')).toContainText('Il sito è spento');
+	// Invio da lì riaccende il progetto, senza un clic
+	await page.keyboard.press('Enter');
+	await expect(titolo(page)).toHaveText("com'è adesso", { timeout: 10_000 });
 });

@@ -192,7 +192,7 @@ test('il sito spento nel risultato: l’app contro il disegno finito', async ({ 
 		.getByRole('dialog', { name: 'Altro sulla pagina' })
 		.getByRole('button', { name: 'Spegni il sito' })
 		.click();
-	await expect(page.getByText('Il sito è spento')).toBeVisible();
+	await expect(page.locator('#palco').getByText('Il sito è spento')).toBeVisible();
 	await page.mouse.move(2, 2);
 	await page.waitForTimeout(900);
 	const appSpento = await page.screenshot();

@@ -1284,7 +1284,7 @@ test('la pagina in una finestra e il «…» solo con la tastiera: il fuoco, gli
 	await page.keyboard.press('Enter');
 	await menu.getByRole('button', { name: 'Spegni il sito' }).focus();
 	await page.keyboard.press('Enter');
-	await expect(page.getByText('Il sito è spento')).toBeVisible();
+	await expect(page.locator('#palco').getByText('Il sito è spento')).toBeVisible();
 	for (const nome of ['Indica una parte', 'In una finestra', 'Altro sulla pagina'])
 		await expect(palco.getByRole('button', { name: nome })).toHaveAttribute(
 			'aria-disabled',

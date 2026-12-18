@@ -18,7 +18,8 @@
 	Appena aperta, la finestra dà il fuoco a «Indica una parte», come nel disegno (M4).
 -->
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import { fuocoAllaPaginaSpenta } from '../../aspetto/tastiera';
 	import Icona from '../../aspetto/Icona.svelte';
 	import Pagina from './Pagina.svelte';
 	import type { ElementContext } from '../../preview/messages';
@@ -69,6 +70,17 @@
 	}
 	// M4: la finestra si apre con il fuoco su «Indica una parte», come nel disegno; chi usa la tastiera non parte dal niente
 	onMount(() => indica?.focus({ preventScroll: true }));
+	// #432: il sito spento dalla finestra principale; qui il fuoco restava su «Indica una parte», ora spento. Va sulla pagina spenta.
+	let accesa = !!store.source;
+	$effect(() => {
+		const ora = !!store.source;
+		if (accesa && !ora) {
+			const a = document.activeElement;
+			if (!a || a === document.body || a === indica)
+				void tick().then(() => fuocoAllaPaginaSpenta());
+		}
+		accesa = ora;
+	});
 
 	const nota = dividi(m.risultato_staccata_nota_di({ nome: SEGNO }));
 

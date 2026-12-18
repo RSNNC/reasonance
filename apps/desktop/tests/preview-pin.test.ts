@@ -209,11 +209,15 @@ test('il ponte dice Esc e Ctrl W alla pagina che lo ospita, e solo il tasto', as
 		tasto({ key: 'w' });
 		tasto({ key: 'Escape', isComposing: true });
 		await new Promise((r) => setTimeout(r, 50));
-		expect(visti).toEqual([
-			{ source: 'reasonance-preview-evt', type: 'preview:tasto', tasto: 'esc' },
-			{ source: 'reasonance-preview-evt', type: 'preview:tasto', tasto: 'chiudi' },
-			{ source: 'reasonance-preview-evt', type: 'preview:tasto', tasto: 'chiudi' }
-		]);
+		// Esc si dice un giro dopo (#432: si guarda prima se il sito l'ha usato), Ctrl W subito: conta che ci siano, non l'ordine
+		expect(visti).toHaveLength(3);
+		expect(visti).toEqual(
+			expect.arrayContaining([
+				{ source: 'reasonance-preview-evt', type: 'preview:tasto', tasto: 'esc' },
+				{ source: 'reasonance-preview-evt', type: 'preview:tasto', tasto: 'chiudi' }
+			])
+		);
+		expect(visti.filter((v) => v.tasto === 'chiudi')).toHaveLength(2);
 	} finally {
 		window.parent.removeEventListener('message', ascolta);
 	}
@@ -294,6 +298,54 @@ test('Esc che serve al sito (preventDefault, una finestrella aperta) non arriva 
 		esc();
 		await attesa();
 		expect(visti, 'una finestrella nascosta non conta').toHaveLength(2);
+
+		// 6) #432: un menu del sito chiuso con Esc senza preventDefault e senza una finestrella riconoscibile (una classe, `hidden`,
+		// `aria-expanded`, il fuoco che torna al suo pulsante): Esc era suo, la finestra staccata non si chiude
+		const bottone = document.createElement('button');
+		bottone.setAttribute('data-test-target', '');
+		bottone.setAttribute('aria-expanded', 'true');
+		const tendina = document.createElement('ul');
+		tendina.setAttribute('data-test-target', '');
+		tendina.className = 'menu aperto';
+		const voce = document.createElement('a');
+		voce.href = '#voce';
+		voce.textContent = 'una voce';
+		tendina.appendChild(voce);
+		document.body.append(bottone, tendina);
+		voce.focus();
+		const chiudeIlMenu = (e: KeyboardEvent) => {
+			if (e.key !== 'Escape') return;
+			tendina.className = 'menu';
+			bottone.setAttribute('aria-expanded', 'false');
+			bottone.focus();
+		};
+		document.addEventListener('keydown', chiudeIlMenu);
+		esc(voce);
+		document.removeEventListener('keydown', chiudeIlMenu);
+		await attesa();
+		expect(visti, 'il sito ha chiuso il suo menu: Esc era suo').toHaveLength(2);
+
+		// … e anche se il sito cambia la pagina subito dopo il tasto (i gestori che rimandano di un giro)
+		const rimanda = (e: KeyboardEvent) =>
+			e.key === 'Escape' && queueMicrotask(() => (tendina.hidden = true));
+		document.addEventListener('keydown', rimanda);
+		esc();
+		document.removeEventListener('keydown', rimanda);
+		await attesa();
+		expect(visti, 'il menu chiuso subito dopo il tasto').toHaveLength(2);
+
+		// un sito il cui testo cambia da sé (un orologio) non tiene Esc per sé
+		const orologio = document.createElement('p');
+		orologio.setAttribute('data-test-target', '');
+		orologio.textContent = '10:41';
+		document.body.appendChild(orologio);
+		const scorre = (e: KeyboardEvent) =>
+			e.key === 'Escape' && (orologio.firstChild!.nodeValue = '10:42');
+		document.addEventListener('keydown', scorre);
+		esc(document.body);
+		document.removeEventListener('keydown', scorre);
+		await attesa();
+		expect(visti, 'il testo che cambia da sé non conta').toHaveLength(3);
 	} finally {
 		window.parent.removeEventListener('message', ascolta);
 		document.querySelectorAll('[data-test-target]').forEach((e) => e.remove());

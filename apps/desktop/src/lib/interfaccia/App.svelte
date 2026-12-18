@@ -42,6 +42,7 @@
 	import { ascoltaIClic } from '../notifiche';
 	import { ascoltaLeCartelleDaFuori } from '../lavoro/daFuori';
 	import { m } from '../paraglide/messages.js';
+	import { fuocoAllaPaginaSpenta } from '../aspetto/tastiera';
 
 	// ---------- Le chat, l'anteprima, le cartelle: la logica della finestra ----------
 	let { archivio, carico }: { archivio?: ArchivioChat; carico?: CaricoArchivio } = $props();
@@ -264,6 +265,14 @@
 			passato.torna({ silenzio: true });
 			fa(...a);
 		};
+
+	/** «Spegni il sito» (#432): spento il sito, il fuoco va sulla pagina spenta e lo si annuncia, come nel disegno. */
+	async function spegniIlSito(): Promise<void> {
+		await finestra.fermaServer();
+		await tick();
+		fuocoAllaPaginaSpenta();
+		annuncia(m.risultato_spenta_sito_spento());
+	}
 
 	// ---------- Progetti e chat ----------
 	let elenco = $state(false);
@@ -488,9 +497,7 @@
 				onModo={finestra.modo}
 				onChiudi={chiudiRisultato}
 				onStacca={previewServer && previewStore.source ? daAdesso(finestra.stacca) : undefined}
-				onFermaServer={previewServer && finestra.devServer
-					? daAdesso(finestra.fermaServer)
-					: undefined}
+				onFermaServer={previewServer && finestra.devServer ? daAdesso(spegniIlSito) : undefined}
 				onRicarica={previewStore.source
 					? daAdesso(() =>
 							finestra.staccata ? void finestra.ricaricaStaccata() : pagina?.ricarica()

@@ -593,7 +593,7 @@ for (const tema of TEMI)
 			// la pagina spenta: «Altro sulla pagina» → «Spegni il sito», e che cosa si può fare senza l'AI
 			await page.locator('#palco').getByRole('button', { name: 'Altro sulla pagina' }).click();
 			await page.getByRole('button', { name: /Spegni il sito/ }).click();
-			await expect(page.getByText('Il sito è spento')).toBeVisible();
+			await expect(page.locator('#palco').getByText('Il sito è spento')).toBeVisible();
 			await expect(page.getByRole('button', { name: /Avvia il progetto/ })).toBeVisible();
 			await guarda(page, 'sito-spento', tema, m);
 

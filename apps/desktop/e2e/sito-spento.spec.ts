@@ -35,7 +35,7 @@ test('il sito spento: il comando è codice in riga a 13 px, la testata tiene i s
 	await menu(page)
 		.getByRole('button', { name: /Spegni il sito/ })
 		.click();
-	await expect(page.getByText('Il sito è spento')).toBeVisible();
+	await expect(page.locator('#palco').getByText('Il sito è spento')).toBeVisible();
 
 	// il comando: il carattere dei file, la misura piccola del disegno, non quella dei campi di conferma
 	await page.getByText('Il comando', { exact: true }).click();
