@@ -84,6 +84,7 @@
 		onPickFolder,
 		onScegliCartella,
 		onLocalServer,
+		onPaginaScritta,
 		onApriProgetto,
 		onNuovaChat,
 		onCasa,
@@ -130,6 +131,8 @@
 		/** Lega la chat a un progetto della persona (vuoto = una cartella nuova). */
 		onScegliCartella?: (cartella: string) => void;
 		onLocalServer?: (url: string) => void;
+		/** Il turno ha scritto una pagina (`index.html`) nella cartella: il risultato la mostra se non ne ha una (#426). */
+		onPaginaScritta?: (cartella: string) => void;
 		/** Una tessera della casa: riapre il progetto. */
 		onApriProgetto?: (cartella: string) => void;
 		onNuovaChat?: () => void;
@@ -190,6 +193,9 @@
 					},
 					get onLocalServer() {
 						return onLocalServer;
+					},
+					get onPaginaScritta() {
+						return onPaginaScritta;
 					},
 					get onNuovaChat() {
 						return onNuovaChat;

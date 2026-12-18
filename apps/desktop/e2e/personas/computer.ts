@@ -100,6 +100,8 @@ export interface Computer {
 	/** Il server che l'agente ha acceso è già morto (finito il turno): il proxy verso di lui (`preview_serve` con
 	 *  `upstream`) è rifiutato e la pagina si serve dai file, come fa il lato Rust. */
 	serverMorto?: boolean;
+	/** Claude scrive la pagina e non dice nessun indirizzo (nessun server acceso): la pagina deve comparire da sola (#426). */
+	paginaSenzaIndirizzo?: boolean;
 	/** Il progetto si avvia con questo comando (`dev_server_suggest`): il suo server è acceso finché non lo si spegne
 	 *  (`dev_server_find` lo trova, `dev_server_stop` lo spegne, `dev_server_start` lo riaccende). */
 	progettoAvviabile?: string;
@@ -830,7 +832,9 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 					m('m3', [
 						{
 							type: 'text',
-							text: 'Fatto: la pagina è pronta. La vedi su http://localhost:5173 mentre il server è acceso.'
+							text: c.paginaSenzaIndirizzo
+								? 'Fatto: la pagina è pronta, è il file index.html.'
+								: 'Fatto: la pagina è pronta. La vedi su http://localhost:5173 mentre il server è acceso.'
 						}
 					]),
 					j({

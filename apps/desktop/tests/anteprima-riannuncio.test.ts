@@ -273,3 +273,41 @@ test('#429 un sito di fuori va al browser del sistema, non in una finestra di Re
 	expect(staccate()).toEqual([]);
 	expect(nelBrowser()).toEqual(['https://reasonance.build/']);
 });
+
+// #426 (la giornata tipo in una cartella vuota, 18/12/2026): «Se Claude fa una pagina, compare qui da sola», lo promette il pannello. Prima
+// compariva solo un sito annunciato col suo indirizzo: la pagina scritta nella cartella non la guardava nessuno.
+const servite = () =>
+	rust.chiamate.filter((c) => c.cmd === 'preview_serve' && c.args.folder).map((c) => c.args.folder);
+
+test('#426 la pagina scritta dal turno compare da sola, se il risultato non ne ha una', async () => {
+	const f = await conLaChat();
+	await f.paginaScritta('/progetti/negozio');
+	expect(servite()).toEqual(['/progetti/negozio']);
+	expect(f.previewStore.source).toMatchObject({ kind: 'folder', path: '/progetti/negozio' });
+});
+
+test('#426 una pagina già in vista non si tocca, né una cartella di un’altra chat', async () => {
+	const f = await conLaChat();
+	await f.serverLocale(ANNUNCIO);
+	await f.paginaScritta('/progetti/negozio');
+	expect(f.previewStore.source?.value).toBe('http://127.0.0.1:7001/');
+	const g = await conLaChat();
+	await g.paginaScritta('/progetti/un-altro');
+	expect(g.previewStore.source).toBeNull();
+	expect(servite()).toEqual([]);
+});
+
+test('#426 il sito spento dalla persona non si riaccende da solo con la pagina del turno dopo', async () => {
+	const f = await conLaChat();
+	await f.serverLocale(ANNUNCIO);
+	await f.fermaServer();
+	await f.paginaScritta('/progetti/negozio');
+	expect(f.previewStore.source).toBeNull();
+});
+
+test('#426 il sito che l’agente annuncia dopo prende il posto della pagina comparsa da sola', async () => {
+	const f = await conLaChat();
+	await f.paginaScritta('/progetti/negozio');
+	await f.serverLocale(ANNUNCIO);
+	expect(f.previewStore.source).toMatchObject({ kind: 'url', label: ANNUNCIO });
+});

@@ -674,3 +674,27 @@ test('sposta la cartella con l’app aperta: la domanda dopo dice che la cartell
 	expect(await turniAllAi()).toBe(prima + 1);
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+// La giornata tipo in una cartella vuota (#426, 18/12/2026): Claude scrive la pagina e non accende nessun server. Il pannello promette
+// «Se Claude fa una pagina, compare qui da sola»: prima non compariva, perché l'app guardava solo gli indirizzi annunciati.
+test('chiede una pagina, Claude la scrive senza accendere un server: la pagina compare da sola', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: false } },
+		paginaSenzaIndirizzo: true
+	});
+	await primoAvvioCollegaClaude(page, 'clic', PERSONA);
+	await primaPagina(page, 'clic', PERSONA);
+	await expect(page.locator('#palco').getByRole('tab', { name: 'La pagina' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect
+		.poll(async () => (await chiamate(page, 'preview_serve')).some((c) => !!c.args?.folder))
+		.toBe(true);
+	await expect(page.locator('#palco iframe')).toHaveCount(1);
+	await foto(page, PERSONA, 'pagina-scritta-compare-da-sola');
+	expect(errori, 'errori della pagina').toEqual([]);
+});

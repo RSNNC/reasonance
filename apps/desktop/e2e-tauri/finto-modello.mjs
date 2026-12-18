@@ -115,6 +115,18 @@ const chiedeCommit = (messaggi) => {
 	return u?.role === 'user' && senzaNota(c).includes(COMMIT) && !c.includes('"tool_result"');
 };
 
+// La frase-spia PROVA-PAGINA (la giornata tipo, #426): il «modello» scrive una pagina, `index.html`, nella cartella del progetto
+// con lo strumento dei comandi, come un agente a cui si chiede «fammi una pagina» in una cartella vuota. Il pannello dell'anteprima
+// promette che la pagina «compare qui da sola»: la prova lo guarda.
+const PAGINA = 'PROVA-PAGINA';
+const COMANDO_PAGINA =
+	"printf '<!doctype html><title>Orto</title><h1>Il mio orto</h1><p>GIORNATA-TIPO-PAGINA</p>\\n' > index.html";
+const chiedePagina = (messaggi) => {
+	const u = ultimoDellaConversazione(messaggi);
+	const c = JSON.stringify(u?.content ?? '');
+	return u?.role === 'user' && senzaNota(c).includes(PAGINA) && !c.includes('"tool_result"');
+};
+
 // La frase-spia PROVA-SITO <porta> (la giornata tipo, #426): il «modello» fa ciò che fa un agente vero quando la persona chiede
 // «fammi vedere il sito» (il caso di #425, 17/12/2026): avvia `python3 -m http.server <porta>` nella cartella del progetto con lo
 // strumento dei comandi, in sottofondo, e poi risponde con il link `http://localhost:<porta>/`. Il server lo tiene acceso la CLI,
@@ -354,28 +366,31 @@ function anthropic(res, j) {
 	const ripristino = j.stream && chiedeRipristino(messaggi);
 	const commit = j.stream && chiedeCommit(messaggi);
 	const sito = j.stream ? portaDelSito(messaggi) : null;
-	if ((j.stream && chiedeAzioni(messaggi) && !giaFatto) || ripristino || commit || sito) {
-		const azioni = sito
-			? [
-					{
-						nome: 'Bash',
-						args: {
-							command: `python3 -m http.server ${sito}`,
-							description: 'Start a local server for the site',
-							run_in_background: true
-						}
-					}
-				]
-			: commit
-				? [{ nome: 'Bash', args: { command: COMANDO_COMMIT, description: 'Commit the work' } }]
-				: ripristino
-					? [
-							{
-								nome: 'Bash',
-								args: { command: COMANDO_RIPRISTINO, description: 'Rewrite the page' }
+	const pagina = j.stream && chiedePagina(messaggi);
+	if ((j.stream && chiedeAzioni(messaggi) && !giaFatto) || ripristino || commit || sito || pagina) {
+		const azioni = pagina
+			? [{ nome: 'Bash', args: { command: COMANDO_PAGINA, description: 'Write the page' } }]
+			: sito
+				? [
+						{
+							nome: 'Bash',
+							args: {
+								command: `python3 -m http.server ${sito}`,
+								description: 'Start a local server for the site',
+								run_in_background: true
 							}
-						]
-					: azioniPer(j);
+						}
+					]
+				: commit
+					? [{ nome: 'Bash', args: { command: COMANDO_COMMIT, description: 'Commit the work' } }]
+					: ripristino
+						? [
+								{
+									nome: 'Bash',
+									args: { command: COMANDO_RIPRISTINO, description: 'Rewrite the page' }
+								}
+							]
+						: azioniPer(j);
 		const eventi = [
 			{
 				type: 'message_start',

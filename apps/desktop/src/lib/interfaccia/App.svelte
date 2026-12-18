@@ -405,6 +405,7 @@
 					onPickFolder={inTauri() ? () => finestra.legaCartella(id) : undefined}
 					onScegliCartella={(c) => store.setProjectDir(id, c)}
 					onLocalServer={finestra.serverLocale}
+					onPaginaScritta={finestra.paginaScritta}
 					onApriProgetto={apriProgetto}
 					onNuovaChat={nuova}
 					onCasa={nuova}

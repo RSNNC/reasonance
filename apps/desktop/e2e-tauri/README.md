@@ -77,6 +77,11 @@ la prima domanda, «Avvia il progetto» col doppio clic (un server solo), la chi
 che uccide il processo) dopo la quale nessun processo nato dall'app resta acceso, e la riapertura che propone di nuovo di avviarlo. Il
 primo giro ha trovato il server del progetto che restava acceso a app chiusa, contro la promessa del pannello.
 
+**Una cartella vuota** (`specs/giornata-tipo-cartella-vuota.e2e.js`, `--solo giornata-tipo-cartella-vuota`, `mkdir orto && cd orto &&
+reasonance .`): la prima domanda lavora lì, «La pagina» e «La cartella» dicono che non c'è ancora niente senza un errore, e la pagina
+che l'agente scrive (frase-spia `PROVA-PAGINA`: un `index.html` scritto con un comando, nessun server) compare da sola, come promette il
+pannello. Il primo giro ha trovato che non compariva: l'app guardava solo gli indirizzi annunciati.
+
 ## Prove a richiesta, senza account (finti server)
 
 **Tutte insieme:** `node apps/desktop/e2e-tauri/senza-account.mjs` (lo fa anche `pnpm collauda`, passo «coi finti server»):

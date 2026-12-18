@@ -102,6 +102,11 @@ export interface PropsTurno {
 	/** Lega la chat a un progetto della persona (vuoto = una cartella nuova). */
 	onScegliCartella?: ((cartella: string) => void) | undefined;
 	onLocalServer?: ((url: string) => void) | undefined;
+	/**
+	 * Il turno ha scritto una pagina (`index.html` nato o cambiato nella cartella, anche con un comando: lo dice il punto di
+	 * ripristino): il pannello dell'anteprima lo promette, «Se Claude fa una pagina, compare qui da sola» (#426, 18/12/2026).
+	 */
+	onPaginaScritta?: ((cartella: string) => void) | undefined;
 	onNuovaChat?: (() => void) | undefined;
 }
 
@@ -1278,7 +1283,10 @@ export class Turno {
 		risposta.ripristino = { punto, cambiati: 0, senzaConto: true };
 		this.#persisti();
 		try {
-			const cambiati = ripristino.quanti(await ripristino.anteprima(cartella, punto));
+			const piano = await ripristino.anteprima(cartella, punto);
+			if ([...piano.tolti, ...piano.tornano].some((f) => /^index\.html?$/i.test(f)))
+				this.#p.onPaginaScritta?.(cartella);
+			const cambiati = ripristino.quanti(piano);
 			if (cambiati === 0) {
 				// contato: davvero nessuno
 				delete risposta.ripristino?.senzaConto;

@@ -440,7 +440,35 @@ export class Finestra {
 			this.devBusy = false;
 		}
 	};
+	/**
+	 * Il turno ha scritto una pagina nella cartella (#426): «Se Claude fa una pagina, compare qui da sola», lo promette il pannello
+	 * del risultato. Prima nessuno la guardava: compariva solo un sito annunciato con il suo indirizzo. Si mostra la cartella se il
+	 * risultato non ha già una pagina e se la persona non ha spento il sito; come la pagina trovata dalla ricerca, il sito che
+	 * l'agente annuncia dopo ne prende il posto.
+	 */
+	paginaScritta = async (cartella: string): Promise<void> => {
+		const server = this.previewServer;
+		if (!server || this.previewStore.source || this.#spentoDallaPersona) return;
+		if (this.store.current?.projectDir !== cartella) return;
+		try {
+			const url = await server.serveFolder(cartella);
+			if (this.previewStore.source || this.store.current?.projectDir !== cartella) return;
+			this.previewStore.setSource({
+				kind: 'folder',
+				value: url,
+				label: nomeCartella(cartella),
+				path: cartella
+			});
+			this.#dalProgetto = { valore: url };
+			this.#anteprimaPronta();
+		} catch {
+			/* nessuna pagina servibile: resta il pannello */
+		}
+	};
+	/** La persona ha spento il sito di questa chat: una pagina scritta dopo non lo riaccende da sola. */
+	#spentoDallaPersona = false;
 	fermaServer = async (): Promise<void> => {
+		this.#spentoDallaPersona = true;
 		const server = this.previewServer;
 		if (!server) return;
 		await server.stopDevServer().catch(() => {});
@@ -645,6 +673,7 @@ export class Finestra {
 		store.select(chat.id);
 		store.setProjectDir(chat.id, dove ?? chat.projectDir);
 		this.previewStore.setSource(null);
+		this.#spentoDallaPersona = false;
 	};
 	/**
 	 * Una cartella arrivata da fuori (#404, `reasonance <cartella>`): una chat nuova in quella cartella, come «una chat nuova
@@ -674,7 +703,10 @@ export class Finestra {
 		}
 	};
 	scegli = (id: string): void => {
-		if (id !== this.store.currentId) this.previewStore.setSource(null);
+		if (id !== this.store.currentId) {
+			this.previewStore.setSource(null);
+			this.#spentoDallaPersona = false;
+		}
 		this.store.select(id);
 	};
 	/** L'ultima chat con messaggi di un progetto (la tessera della home lo riapre lì). */

@@ -33,7 +33,9 @@ function giornataDalTerminale(nome = 'sito-statico') {
 	// una copia fresca del progetto, com'è sul computer di una persona: nessun file di prova dentro
 	const radice = casa('giornata');
 	const progetto = join(radice, nome);
-	cpSync(join(import.meta.dirname, 'progetti', nome), progetto, { recursive: true });
+	// `orto` è una cartella vuota: chi comincia un progetto da zero
+	if (nome === 'orto') mkdirSync(progetto);
+	else cpSync(join(import.meta.dirname, 'progetti', nome), progetto, { recursive: true });
 	// il «browser del sistema»: un `xdg-open` finto, primo nel PATH, che annota che cosa gli si chiede di aprire
 	const d = casa('apri');
 	writeFileSync(join(d, 'xdg-open'), '#!/bin/sh\necho "$*" >> "$(dirname "$0")/aperti.log"\n');
@@ -148,6 +150,12 @@ const GRUPPI = [
 		specs: ['giornata-tipo-progetto-npm'],
 		prima: ['dbus-run-session', '--'],
 		env: () => giornataDalTerminale('bottega-npm')
+	},
+	{
+		nome: 'la giornata tipo in una cartella vuota: la prima domanda, la pagina che l’agente scrive e che compare da sola (#426, D-Bus privato)',
+		specs: ['giornata-tipo-cartella-vuota'],
+		prima: ['dbus-run-session', '--'],
+		env: () => giornataDalTerminale('orto')
 	},
 	{
 		nome: 'la giornata tipo dal menu: l’app aperta senza cartella, il progetto nasce dalla prima domanda (#426, D-Bus privato)',
