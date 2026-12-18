@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, chromium, type Page } from '@playwright/test';
 import { computer, type Computer } from '../personas/computer';
 import { campo } from '../personas/percorsi';
 import { curvaNorma } from '../aiuti';
@@ -771,6 +771,56 @@ test('dal progetto alla casa: le parole degli esempi sfumano col risultato e arr
 		'Fai i conti dal file della banca'
 	]);
 });
+
+// La colonna con le barre di scorrimento vere (Windows, Linux): Playwright le nasconde di serie. Un pezzo che scivola in giù allunga per un attimo ciò che c'è da
+// scorrere, la barra compariva e stringeva la colonna di un fotogramma, e il testo andava a capo altrove (giudizio dell'app M1: «la colonna si stringe e poi torna»).
+for (const [larghezza, altezza] of [
+	[1440, 900],
+	[1100, 640]
+] as const)
+	test(`con le barre di scorrimento vere, ${larghezza}×${altezza}: la colonna non si stringe mai, nei due versi (M1)`, async ({
+		baseURL
+	}) => {
+		const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+		const contesto = await browser.newContext({
+			viewport: { width: larghezza, height: altezza },
+			reducedMotion: 'no-preference',
+			baseURL
+		});
+		const page = await contesto.newPage();
+		try {
+			await apri(page, { progettoAvviabile: 'npm run dev' });
+			await expect(progetti(page)).toBeVisible();
+			await quieto(page);
+			await registraGliEsempi(page);
+			await progetti(page)
+				.getByRole('button', { name: /Apri una cartella/ })
+				.click();
+			await expect(page.locator('#palco iframe')).toBeVisible();
+			await page.waitForTimeout(1500);
+			const andata = await fotogrammiGliEsempi(page);
+			expect(
+				[...new Set(andata.map((x) => JSON.stringify([x.colonna, x.frase, x.riquadri])))],
+				'andata: la colonna, la frase e i riquadri hanno la stessa larghezza a ogni fotogramma'
+			).toHaveLength(1);
+			await registraGliEsempi(page);
+			await page.locator('.testata__progetto').click();
+			await page
+				.getByRole('dialog', { name: 'Il progetto' })
+				.getByRole('button', { name: /^I tuoi progetti/ })
+				.click();
+			await expect(progetti(page)).toBeVisible();
+			await page.waitForTimeout(1500);
+			const ritorno = await fotogrammiGliEsempi(page);
+			expect(
+				[...new Set(ritorno.map((x) => JSON.stringify([x.colonna, x.frase, x.riquadri])))],
+				'ritorno: la colonna, la frase e i riquadri hanno la stessa larghezza a ogni fotogramma'
+			).toHaveLength(1);
+		} finally {
+			await contesto.close();
+			await browser.close();
+		}
+	});
 
 test.describe('al telefono', () => {
 	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

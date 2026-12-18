@@ -129,6 +129,28 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 			},
 			{ timeout: 20_000, interval: 250, timeoutMsg: 'il selettore del sistema non si è aperto' }
 		);
+		// la colonna a sinistra si misura a ogni fotogramma da qui in poi: negli esempi cambiano solo le parole, la colonna non si stringe mai (giudizio dell'app, M1)
+		const campionaLaColonna = () =>
+			browser.execute(() => {
+				const w = window;
+				w.__colonna = [];
+				w.__colonnaFerma = false;
+				const larg = (s) =>
+					Math.round((document.querySelector(s)?.getBoundingClientRect().width ?? 0) * 10) / 10;
+				const f = () => {
+					w.__colonna.push(
+						JSON.stringify([larg('#casa-inizio'), larg('.casa__domanda'), larg('.casa__esempi li')])
+					);
+					if (!w.__colonnaFerma) requestAnimationFrame(f);
+				};
+				f();
+			});
+		const colonnaVista = () =>
+			browser.execute(() => {
+				window.__colonnaFerma = true;
+				return [...new Set(window.__colonna)];
+			});
+		await campionaLaColonna();
 		x('windowfocus', '--sync', selettore);
 		await pausa(1000); // la finestra del sistema ha bisogno di un attimo prima di ascoltare la tastiera
 		// la persona scrive il percorso («/» apre la riga dell'indirizzo) e conferma con Invio, che sceglie la cartella
@@ -150,11 +172,27 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 			{ timeout: 20_000, timeoutMsg: 'scelta la cartella, a destra non arriva il progetto' }
 		);
 		expect(await testo(await $('.conversazione__testa'))).toContain('sito-statico');
+		await pausa(1500);
+		const larghezzeAllaScelta = await colonnaVista();
 		await foto('la-casa-col-progetto');
 		// il menu del progetto → «I tuoi progetti»: la casa senza cartella, con i progetti
 		await (await $('.testata__progetto')).click();
+		await campionaLaColonna();
 		await (await perTesto('#menu-progetto .menu__voce b', 'I tuoi progetti')).click();
 		await (await $('#progetti-titolo')).waitForDisplayed({ timeout: 10_000 });
+		await pausa(1500);
+		const larghezzeAlRitorno = await colonnaVista();
+		// (`expect` di WebdriverIO prende un solo argomento: il motivo va nel valore confrontato)
+		expect({
+			'la colonna non cambia larghezza scegliendo la cartella (M1)': larghezzeAllaScelta.length
+		}).toEqual({
+			'la colonna non cambia larghezza scegliendo la cartella (M1)': 1
+		});
+		expect({
+			'la colonna non cambia larghezza tornando ai progetti (M1)': larghezzeAlRitorno.length
+		}).toEqual({
+			'la colonna non cambia larghezza tornando ai progetti (M1)': 1
+		});
 		await expect($('#palco')).not.toBeDisplayed();
 		await foto('di-nuovo-la-casa');
 	});
