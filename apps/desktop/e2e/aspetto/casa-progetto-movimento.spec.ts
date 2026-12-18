@@ -825,6 +825,63 @@ for (const [larghezza, altezza] of [
 test.describe('al telefono', () => {
 	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+	test('la foto della pagina arriva dopo: la riga sfuma via (--t-breve), poi la figurina arriva sfumando e salendo, e il resto della colonna scivola (M2)', async ({
+		page
+	}) => {
+		await apri(page, { progettoAvviabile: 'npm run dev', fotoDellaPagina: true });
+		await expect(progetti(page)).toBeVisible();
+		await quieto(page);
+		await page.evaluate(() => {
+			const w = window as unknown as { __fig: string[]; __figFerma: boolean };
+			w.__fig = [];
+			w.__figFerma = false;
+			const f = () => {
+				const el = document.querySelector('[data-tessera-progetto]') as HTMLElement | null;
+				if (el)
+					w.__fig.push(
+						JSON.stringify({
+							riga: el.hasAttribute('data-senza-foto'),
+							opacita: Math.round(+getComputedStyle(el).opacity * 100) / 100,
+							altezza: Math.round(el.getBoundingClientRect().height)
+						})
+					);
+				if (!w.__figFerma) requestAnimationFrame(f);
+			};
+			f();
+		});
+		await progetti(page)
+			.getByRole('button', { name: /Apri una cartella/ })
+			.tap();
+		await expect(page.locator('[data-tessera-progetto]')).not.toHaveAttribute(
+			'data-senza-foto',
+			'',
+			{ timeout: 15_000 }
+		);
+		await page.waitForTimeout(1500);
+		const f = (
+			await page.evaluate(() => {
+				const w = window as unknown as { __fig: string[]; __figFerma: boolean };
+				w.__figFerma = true;
+				return w.__fig;
+			})
+		).map((x) => JSON.parse(x) as { riga: boolean; opacita: number; altezza: number });
+		const ultimaRiga = f.map((x) => x.riga).lastIndexOf(true);
+		expect(ultimaRiga, 'la figurina è stata una riga prima').toBeGreaterThan(0);
+		const rigaAlta = f[ultimaRiga]!.altezza;
+		// la riga sfuma via: opacità di mezzo mentre è ancora la riga, e a fine uscita è trasparente
+		expect(
+			f.slice(0, ultimaRiga + 1).some((x) => x.opacita > 0.05 && x.opacita < 0.95),
+			'la riga sfuma via'
+		).toBe(true);
+		// poi la figurina (più alta della riga) arriva sfumando, non di colpo
+		const dopo = f.slice(ultimaRiga + 1);
+		expect(dopo.some((x) => x.opacita > 0.05 && x.opacita < 0.95)).toBe(true);
+		expect(dopo.at(-1)!.opacita).toBe(1);
+		expect(dopo.at(-1)!.altezza, 'la figurina è più alta della riga').toBeGreaterThan(
+			rigaAlta + 20
+		);
+	});
+
 	test('dalla casa al progetto: la colonna non si muove, e la figurina arriva dopo che il saluto le è passato sotto (M1)', async ({
 		page
 	}) => {
