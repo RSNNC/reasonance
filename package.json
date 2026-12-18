@@ -1,6 +1,6 @@
 {
 	"name": "reasonance",
-	"version": "2.2.1",
+	"version": "2.2.2",
 	"private": true,
 	"license": "SEE LICENSE IN LICENSE",
 	"description": "Reasonance — GUI desktop accessibile attorno alla Claude CLI, harness e deploy. Monorepo (rebuild requirements-first).",
