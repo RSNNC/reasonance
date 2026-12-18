@@ -161,8 +161,10 @@ export function risultatoCheArriva(
 		});
 	if (telefono) {
 		appare(q('.conversazione__testa [data-apri-anteprima]'), D, ritardo);
+		// la figurina arriva `--t-breve` dopo: il saluto, che scivola giù di oltre 200 px, prima le passava attraverso (giudizio dell'app M1, percorso v1.8.31)
 		const figurina = q('[data-tessera-progetto]');
-		appare(figurina, E, ritardo);
+		const dopoIlSaluto = ritardo + durata('--t-breve');
+		appare(figurina, E, dopoIlSaluto);
 		if (!ridotto() && figurina?.animate)
 			figurina.animate(
 				[
@@ -171,7 +173,7 @@ export function risultatoCheArriva(
 				],
 				{
 					duration: E,
-					delay: ritardo,
+					delay: dopoIlSaluto,
 					easing: token('--curva-entrata') || 'ease',
 					fill: 'backwards'
 				}

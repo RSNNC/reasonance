@@ -181,10 +181,12 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 		await foto('apertura');
 		await pausa(1500);
 		const visti = await browser.execute(() => window.__casaSenzaCartella);
-		expect(
-			visti,
-			'la casa senza cartella si è vista aprendo l’app dentro il progetto (#426, B3)'
-		).toEqual([]);
+		// (`expect` di WebdriverIO prende un solo argomento: il motivo va nel valore confrontato)
+		expect({
+			'la casa senza cartella si è vista aprendo l’app dentro il progetto (#426, B3)': visti
+		}).toEqual({
+			'la casa senza cartella si è vista aprendo l’app dentro il progetto (#426, B3)': []
+		});
 	});
 
 	let larghezzaCasa;

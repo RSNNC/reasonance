@@ -150,10 +150,12 @@ a.tessera:not([aria-disabled="true"]):hover .tessera__figura, button.tessera:hov
 /* Secondo giudizio #426 N1: sugli schermi bassi (forma.js, ≤ 42 rem: 360×640, il telefono girato) e col testo grande la figurina spingeva fuori il saluto
    e gli esempi (al 200% il campo la tagliava). Lì diventa una riga: il segno di «La pagina», il nome e lo stato, nel riquadro delle scelte del
    risultato spento (filetto, --r-comando); apre lo stesso foglio. Così a 360×640 restano in vista i tre esempi, come senza figurina.
-   .tessera--riga: la stessa forma, da sola (il catalogo). */
+   .tessera--riga: la stessa forma, da sola (il catalogo).
+   [data-senza-foto] (giudizio dell'app #426 M2): la stessa riga a ogni misura, col sito acceso finché l'app non ha la foto della pagina (la prende
+   quando il sito si vede in grande): niente riquadro vuoto sotto «La pagina, com'è adesso». Quando la foto c'è arriva la figurina (app.js, fotoArriva). */
 .tessera__segno { display: none; }
 .tessera--progetto.tessera--riga { display: flex; }
-:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .casa__inizio > .tessera--progetto, .tessera--progetto.tessera--riga {
+:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .casa__inizio > .tessera--progetto, .tessera--progetto.tessera--riga, .casa__inizio > .tessera--progetto[data-senza-foto] {
   --tessera-progetto-forma: flex; /* solo dove la figurina si vede (sopra): qui cambia la forma, non se c'è */ flex-wrap: wrap; align-items: baseline; column-gap: var(--s-2); width: 100%; position: relative;
   padding: var(--s-2) var(--s-3) var(--s-2) calc(var(--s-3) + var(--icona) + var(--s-2)); border-radius: var(--r-comando); box-shadow: inset 0 0 0 var(--filetto) var(--c-linea-forte);
 } /* una riga sola quando ci sta (nome e stato uno accanto all'altro): al telefono girato ogni riga conta; col testo grande va a capo, intera. Terzo giudizio N6: sempre larga quanto la colonna, in ogni stato (con lo stato breve si stringeva sul contenuto, con quello lungo prendeva tutta la colonna: il riquadro cambiava forma da uno stato all'altro) */
@@ -163,10 +165,10 @@ a.tessera:not([aria-disabled="true"]):hover .tessera__figura, button.tessera:hov
    telefono girato la colonna è già quella della casa. */
 :root[data-prima-domanda]:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .casa__inizio { gap: var(--s-2); }
 :root[data-prima-domanda]:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto + .casa__saluto { margin-top: 0; }
-:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto .tessera__figura, .tessera--riga .tessera__figura { display: none; }
-:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto .tessera__segno, .tessera--riga .tessera__segno { display: block; position: absolute; left: var(--s-3); top: 50%; translate: 0 -50%; color: var(--c-testo-3); } /* il segno fuori dal flusso: se lo stato va a capo, comincia sotto il nome */
-:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto > b, .tessera--riga > b { margin-top: 0; }
-:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto:hover, .tessera--riga:hover { background: var(--c-superficie-alta); }
+:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto .tessera__figura, .tessera--riga .tessera__figura, .tessera--progetto[data-senza-foto] .tessera__figura { display: none; }
+:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto .tessera__segno, .tessera--riga .tessera__segno, .tessera--progetto[data-senza-foto] .tessera__segno { display: block; position: absolute; left: var(--s-3); top: 50%; translate: 0 -50%; color: var(--c-testo-3); } /* il segno fuori dal flusso: se lo stato va a capo, comincia sotto il nome */
+:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto > b, .tessera--riga > b, .tessera--progetto[data-senza-foto] > b { margin-top: 0; }
+:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto:hover, .tessera--riga:hover, .tessera--progetto[data-senza-foto]:hover { background: var(--c-superficie-alta); }
 @media (forced-colors: active) { .tessera--progetto { border: var(--filetto) solid var(--fc-bordo); } }
 .tessera--progetto .tessera__figura > .sito { width: calc(100% / (var(--tessera-scala) * 2)); height: calc(100% / (var(--tessera-scala) * 2)); transform: scale(calc(var(--tessera-scala) * 2)); } /* la pagina in piccolo come nella prima tessera della casa, che è doppia */
 /* Giudizio #426 N2: a 800×600 della casa col progetto la lista non ci sta (mancano 42 px; nella casa senza progetto 25) e dell'ultimo esempio si

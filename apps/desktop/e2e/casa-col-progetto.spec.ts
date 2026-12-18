@@ -614,3 +614,113 @@ test('dopo «Avvia il progetto» (anche da tastiera) il fuoco va alla pagina, no
 		)
 		.toMatch(/^La pagina, com/);
 });
+
+/** Al telefono il risultato è un foglio chiuso: si aspetta la figurina, e che la ricerca del progetto sia finita. */
+async function apriAlTelefono(
+	page: Page,
+	stato: Stato,
+	extra: Partial<Computer> = {}
+): Promise<void> {
+	await apri(page, stato, extra, { aspetta: false });
+	await expect(page.locator('[data-tessera-progetto]')).toBeVisible();
+	await expect(page.locator('[data-esempi]')).not.toHaveAttribute('data-esempi', 'attesa');
+}
+// Percorso v1.8.31 (giudizio dell'app M2): al telefono, col sito acceso, finché l'app non ha la foto della pagina la figurina è la riga; con la foto è la figurina.
+const PNG_UN_PIXEL =
+	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+test.describe('al telefono, la figurina del sito acceso', () => {
+	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+	const figurina = (page: Page) => page.locator('[data-tessera-progetto]');
+	const laFiguraSiVede = (page: Page) =>
+		page.evaluate(
+			() =>
+				getComputedStyle(document.querySelector('[data-tessera-progetto] .tessera__figura')!)
+					.display !== 'none'
+		);
+
+	test('senza la foto della pagina è la riga: il segno, il nome, lo stato; non un riquadro vuoto con l’occhio (M2)', async ({
+		page
+	}) => {
+		await apriAlTelefono(page, 'sito');
+		await expect(figurina(page)).toBeVisible();
+		await expect(figurina(page)).toHaveAttribute('data-senza-foto', '');
+		expect(await laFiguraSiVede(page), 'niente riquadro grande').toBe(false);
+		await expect(figurina(page)).toContainText('La pagina, com’è adesso');
+		const r = (await figurina(page).boundingBox())!;
+		expect(r.height, 'una riga, non una figurina alta').toBeLessThan(80);
+		expect(r.height).toBeGreaterThanOrEqual(44); // si prende col dito
+		// larga quanto la figurina che la sostituirà (una tessera e mezza, o la colonna se è più stretta): il saluto non salta quando la foto arriva
+		const attesa = await page.evaluate(() => {
+			const el = document.createElement('i');
+			el.style.cssText = 'position:absolute;visibility:hidden;width:calc(var(--tessera-min) * 1.5)';
+			document.body.append(el);
+			const w = el.getBoundingClientRect().width;
+			el.remove();
+			return w;
+		});
+		const colonna = (await page.locator('#casa-saluto').boundingBox())!.width;
+		expect(Math.round(r.width)).toBe(Math.round(Math.min(colonna, attesa)));
+		await figurina(page).tap();
+		await expect(palco(page)).toBeVisible();
+	});
+
+	test('con la foto della pagina è la figurina, con la pagina in piccolo', async ({ page }) => {
+		await page.addInitScript(
+			({ cartella, png }) =>
+				localStorage.setItem(
+					'reasonance.miniature',
+					JSON.stringify({ [cartella]: { png, quando: Date.now() } })
+				),
+			{ cartella: CARTELLA, png: PNG_UN_PIXEL }
+		);
+		await apriAlTelefono(page, 'sito');
+		await expect(figurina(page)).toBeVisible();
+		await expect(figurina(page)).not.toHaveAttribute('data-senza-foto', '');
+		expect(await laFiguraSiVede(page)).toBe(true);
+		await expect(figurina(page).locator('.tessera__figura img')).toBeVisible();
+	});
+
+	test('la foto arriva dopo (il sito si vede in grande): la riga lascia il posto alla figurina, e il saluto non salta', async ({
+		page
+	}) => {
+		await apriAlTelefono(page, 'sito', { fotoDellaPagina: true });
+		await expect(figurina(page)).toBeVisible();
+		await expect(figurina(page)).not.toHaveAttribute('data-senza-foto', '', { timeout: 15_000 });
+		await expect(figurina(page).locator('.tessera__figura img')).toBeVisible();
+		expect(await laFiguraSiVede(page)).toBe(true);
+	});
+
+	for (const stato of ['avvia', 'pagina', 'vuota'] as const)
+		test(`${stato}: la figurina ha il suo segno (spegni o cartella), non la riga, e non cambia quando arriva una foto`, async ({
+			page
+		}) => {
+			await apriAlTelefono(page, stato);
+			await expect(figurina(page)).toBeVisible();
+			await expect(figurina(page)).not.toHaveAttribute('data-senza-foto', '');
+			expect(await laFiguraSiVede(page)).toBe(true);
+			await expect(figurina(page).locator('.tessera__figura--apri')).toBeVisible();
+		});
+});
+
+test.describe('su uno schermo basso la figurina resta la riga, anche con la foto', () => {
+	test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+	test('360×640 con la foto: la riga, senza lampeggi', async ({ page }) => {
+		await page.addInitScript(
+			({ cartella, png }) =>
+				localStorage.setItem(
+					'reasonance.miniature',
+					JSON.stringify({ [cartella]: { png, quando: Date.now() } })
+				),
+			{ cartella: CARTELLA, png: PNG_UN_PIXEL }
+		);
+		await apriAlTelefono(page, 'sito');
+		const fig = page.locator('[data-tessera-progetto]');
+		await expect(fig).toBeVisible();
+		expect(
+			await fig.evaluate(
+				(e) => getComputedStyle(e.querySelector('.tessera__figura')!).display === 'none'
+			)
+		).toBe(true);
+		expect((await fig.boundingBox())!.height).toBeLessThan(80);
+	});
+});

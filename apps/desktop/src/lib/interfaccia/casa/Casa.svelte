@@ -8,10 +8,11 @@
 	famiglia delle tessere di «I tuoi progetti», col suo nome e il suo stato, e un tocco apre «La pagina».
 -->
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import Icona from '../../aspetto/Icona.svelte';
 	import type { NomeIcona } from '../../aspetto/icone';
-	import { durata, token } from '../../aspetto/movimento';
+	import { durata, ridotto, spostamento, token } from '../../aspetto/movimento';
+	import { postiCheRestano, scivolaDa, senzaBarraPerUnPo } from '../../aspetto/passaggi';
 	import { composerDraft } from '../../chat/composerDraft.svelte';
 	import { annuncia } from '../../annunci.svelte';
 	import { miniature } from '../../lavoro/miniature.svelte';
@@ -111,6 +112,64 @@
 		progetto && progetto.stato === 'sito' ? miniature.di(progetto.cartella) : undefined
 	);
 	const detto = $derived(progetto ? STATO[progetto.stato]() : '');
+
+	// Col sito acceso, finché l'app non ha la foto della pagina (la prende quando il sito si vede in grande), la figurina è la riga: niente riquadro vuoto che
+	// contraddica «La pagina, com'è adesso» (giudizio dell'app M2, percorso v1.8.31, `[data-senza-foto]`). Quando la foto c'è, se la figurina si vede, la riga
+	// sfuma via (`--t-breve`) e arriva la figurina con la pagina come al suo arrivo (`--t-entrata`); la colonna scivola. Dove la figurina non si vede (il
+	// computer, sotto il foglio) o resta la riga lo stesso (schermo basso, testo grande) il cambio è subito.
+	const senzaFoto = $derived(!!progetto && progetto.stato === 'sito' && !foto);
+	let rigaVista = $state(untrack(() => senzaFoto));
+	let figurinaEl = $state<HTMLElement>();
+	$effect(() => {
+		const ora = senzaFoto;
+		untrack(() => {
+			if (ora === rigaVista) return;
+			if (ora) rigaVista = true;
+			else void fotoArriva();
+		});
+	});
+	async function fotoArriva(): Promise<void> {
+		const el = figurinaEl;
+		const figura = el?.querySelector<HTMLElement>('.tessera__figura');
+		if (!el || !figura || el.offsetParent === null || typeof el.animate !== 'function') {
+			rigaVista = false;
+			return;
+		}
+		// col sito senza foto la figura è nascosta dalla riga: si guarda se lo sarebbe lo stesso (schermo basso, testo grande: lì la riga resta con la foto)
+		el.removeAttribute('data-senza-foto');
+		const resta = getComputedStyle(figura).display === 'none';
+		el.setAttribute('data-senza-foto', '');
+		if (resta) {
+			rigaVista = false;
+			return;
+		}
+		senzaBarraPerUnPo(durata('--t-breve', el) + durata('--t-entrata', el) * 2);
+		const via = el.animate([{ opacity: 1 }, { opacity: 0 }], {
+			duration: durata('--t-breve', el),
+			easing: token('--curva-sfuma-via', el) || 'ease',
+			fill: 'forwards'
+		});
+		await via.finished.then(() => undefined).catch(() => undefined);
+		const prima = postiCheRestano();
+		rigaVista = false;
+		await tick();
+		via.cancel();
+		scivolaDa(prima);
+		const E = durata('--t-entrata', el);
+		el.animate([{ opacity: 0 }, { opacity: 1 }], {
+			duration: E,
+			easing: token('--curva-dissolvenza', el) || 'ease',
+			fill: 'backwards'
+		});
+		if (!ridotto())
+			el.animate(
+				[
+					{ transform: `translateY(${spostamento('--spostamento-entrata', el)}px)` },
+					{ transform: 'none' }
+				],
+				{ duration: E, easing: token('--curva-entrata', el) || 'ease' }
+			);
+	}
 </script>
 
 <section class="casa__inizio" id="casa-inizio" aria-labelledby="casa-saluto">
@@ -121,6 +180,8 @@
 			class="tessera tessera--progetto"
 			data-tessera-progetto
 			data-stato={progetto.stato}
+			data-senza-foto={rigaVista ? '' : undefined}
+			bind:this={figurinaEl}
 			style:visibility={progetto.stato === 'cerca' ? 'hidden' : undefined}
 			inert={progetto.stato === 'cerca' || undefined}
 			aria-label={m.casa_progetto_apri({ cartella: progetto.nome, stato: detto })}
@@ -151,10 +212,11 @@
 			style:visibility={esempi === 'attesa' ? 'hidden' : undefined}
 			inert={esempi === 'attesa' || undefined}
 		>
-			{#each ESEMPI as e (e.nome())}
+			<!-- i tre riquadri restano dove sono: nei passaggi cambiano solo le parole dentro (percorso v1.8.31, `.esempio__nome`), perciò per posizione e non per nome -->
+			{#each ESEMPI as e, i (i)}
 				<li>
 					<button type="button" class="esempio" onclick={() => esempio(e.testo())}
-						>{e.nome()}</button
+						><span class="esempio__nome">{e.nome()}</span></button
 					>
 				</li>
 			{/each}

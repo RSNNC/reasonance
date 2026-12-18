@@ -660,4 +660,140 @@ for (const stato of ['sito', 'avvia', 'pagina', 'vuota'] as const)
 			).toBe(1);
 	});
 
+// ---------- Percorso v1.8.31 (giudizio dell'app M1): gli esempi cambiano parole nei riquadri, la colonna non si muove ----------
+
+/** A ogni fotogramma: la larghezza della colonna e dei riquadri, e le parole degli esempi con la loro opacità. */
+const registraGliEsempi = (page: Page) =>
+	page.evaluate(() => {
+		const w = window as unknown as { __esempi2: string[]; __fermoEsempi: boolean };
+		w.__esempi2 = [];
+		w.__fermoEsempi = false;
+		const f = () => {
+			const larg = (s: string) =>
+				Math.round((document.querySelector(s)?.getBoundingClientRect().width ?? 0) * 10) / 10;
+			w.__esempi2.push(
+				JSON.stringify({
+					colonna: larg('#casa-inizio'),
+					frase: larg('.casa__domanda'),
+					riquadri: [...document.querySelectorAll('.casa__esempi li')].map(
+						(e) => Math.round(e.getBoundingClientRect().width * 10) / 10
+					),
+					parole: [...document.querySelectorAll('.casa__esempi .esempio__nome')].map((e) => [
+						e.textContent,
+						Math.round(+getComputedStyle(e).opacity * 100) / 100
+					])
+				})
+			);
+			if (!w.__fermoEsempi) requestAnimationFrame(f);
+		};
+		f();
+	});
+const fotogrammiGliEsempi = async (page: Page) =>
+	(
+		await page.evaluate(() => {
+			const w = window as unknown as { __esempi2: string[]; __fermoEsempi: boolean };
+			w.__fermoEsempi = true;
+			return w.__esempi2;
+		})
+	).map(
+		(x) =>
+			JSON.parse(x) as {
+				colonna: number;
+				frase: number;
+				riquadri: number[];
+				parole: [string, number][];
+			}
+	);
+
+/** La colonna e i riquadri non cambiano misura; le parole cambiano quando sono sfumate (mai da piene a piene in un fotogramma). */
+function esempiFermiEParoleSfumate(f: Awaited<ReturnType<typeof fotogrammiGliEsempi>>): void {
+	expect(f.length).toBeGreaterThan(30);
+	expect(
+		[...new Set(f.map((x) => JSON.stringify([x.colonna, x.frase, x.riquadri])))],
+		'la colonna, la frase e i tre riquadri hanno la stessa larghezza a ogni fotogramma'
+	).toHaveLength(1);
+	const iniziali = f[0]!.parole.map(([t]) => t);
+	const primo = f.findIndex((x) => x.parole.some(([t], i) => t !== iniziali[i]));
+	expect(primo, 'le parole sono cambiate').toBeGreaterThan(0);
+	for (const [t, o] of f[primo]!.parole)
+		expect(o, `«${t}»: arriva da trasparente, non da piena`).toBeLessThan(0.1);
+	for (const [t, o] of f[primo - 1]!.parole)
+		expect(o, `«${t}»: le parole di prima sono già sfumate`).toBeLessThan(0.1);
+	// e prima sfumano davvero (opacità di mezzo), poi arrivano
+	expect(
+		f.slice(0, primo).some((x) => x.parole.some(([, o]) => o > 0.05 && o < 0.95)),
+		'le parole di prima sfumano via'
+	).toBe(true);
+	expect(
+		f.slice(primo).some((x) => x.parole.some(([, o]) => o > 0.05 && o < 0.95)),
+		'le nuove arrivano sfumando'
+	).toBe(true);
+}
+
+test('dalla casa al progetto: le parole degli esempi sfumano e arrivano nei riquadri fermi, la colonna non si muove (M1)', async ({
+	page
+}) => {
+	await apri(page, { progettoAvviabile: 'npm run dev' });
+	await expect(progetti(page)).toBeVisible();
+	await quieto(page);
+	await registraGliEsempi(page);
+	await progetti(page)
+		.getByRole('button', { name: /Apri una cartella/ })
+		.click();
+	await expect(page.locator('#palco iframe')).toBeVisible();
+	await page.waitForTimeout(1500);
+	const f = await fotogrammiGliEsempi(page);
+	esempiFermiEParoleSfumate(f);
+	expect(f.at(-1)!.parole.map(([t]) => t)).toEqual([
+		'Spiegami il progetto',
+		'Cambia i colori della pagina',
+		'Aggiungi una pagina dei contatti'
+	]);
+});
+
+test('dal progetto alla casa: le parole degli esempi sfumano col risultato e arrivano nei riquadri fermi (M1)', async ({
+	page
+}) => {
+	await apriNelProgetto(page);
+	await registraGliEsempi(page);
+	await page.locator('.testata__progetto').click();
+	await page
+		.getByRole('dialog', { name: 'Il progetto' })
+		.getByRole('button', { name: /^I tuoi progetti/ })
+		.click();
+	await expect(progetti(page)).toBeVisible();
+	await page.waitForTimeout(1500);
+	const f = await fotogrammiGliEsempi(page);
+	esempiFermiEParoleSfumate(f);
+	expect(f.at(-1)!.parole.map(([t]) => t)).toEqual([
+		'Una pagina per il negozio',
+		'Riordina le foto di una cartella',
+		'Fai i conti dal file della banca'
+	]);
+});
+
+test.describe('al telefono', () => {
+	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+	test('dalla casa al progetto: la colonna non si muove, e la figurina arriva dopo che il saluto le è passato sotto (M1)', async ({
+		page
+	}) => {
+		await apri(page, { progettoAvviabile: 'npm run dev' });
+		await expect(progetti(page)).toBeVisible();
+		await quieto(page);
+		const breve = await tempo(page, '--t-breve');
+		await registra(page, ['[data-tessera-progetto]']);
+		await registraGliEsempi(page);
+		await progetti(page)
+			.getByRole('button', { name: /Apri una cartella/ })
+			.tap();
+		const figurina = await registrati(page, '[data-tessera-progetto]');
+		// la figurina (e il suo movimento) aspettano `--t-breve`: prima di lei il saluto, che scivola giù, le passerebbe attraverso
+		for (const m of figurina) expect(m.ritardo, m.props.join()).toBeGreaterThanOrEqual(breve);
+		await expect(page.locator('[data-tessera-progetto]')).toBeVisible();
+		await page.waitForTimeout(1500);
+		esempiFermiEParoleSfumate(await fotogrammiGliEsempi(page));
+	});
+});
+
 const norma = curvaNorma;

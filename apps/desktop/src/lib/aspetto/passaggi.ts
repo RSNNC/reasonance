@@ -22,49 +22,107 @@ const qa = <T extends Element = HTMLElement>(s: string): T[] => [
 const fine = (a: Animation | undefined): Promise<void> =>
 	a ? a.finished.then(() => undefined).catch(() => undefined) : Promise.resolve();
 
-/** Dove stanno il saluto, il campo e la frase della linea: ciò che resta a sinistra quando la scena cambia. */
-export function postiCheRestano(): (number | null)[] {
-	return ['#casa-saluto', '.conversazione__campo', '.linea__vuota'].map((s) => {
-		const el = q(s);
-		return el && el.offsetParent !== null ? el.getBoundingClientRect().top : null;
-	});
+/**
+ * Ciò che resta a sinistra quando la scena cambia, pezzo per pezzo: le parti della casa (il saluto, la frase, l'etichetta degli esempi e ognuno dei tre
+ * riquadri), il campo e la frase della linea. Percorso `v1.8.31` (giudizio dell'app M1): ognuno con il suo posto, perché con gli esempi che cambiano parole
+ * la lista può andare a capo altrove e cambiare altezza, e uno scostamento solo per tutti li faceva saltare.
+ */
+export function postiCheRestano(): Map<Element, number> {
+	const posti = new Map<Element, number>();
+	const casa = q('#casa-inizio');
+	const pezzi: Element[] = [];
+	for (const figlio of casa?.children ?? []) {
+		if (figlio.matches('[data-tessera-progetto]') || (figlio as HTMLElement).offsetParent === null)
+			continue;
+		if (figlio.classList.contains('casa__esempi'))
+			pezzi.push(
+				...[figlio.querySelector('.casa__etichetta'), ...figlio.querySelectorAll('li')].filter(
+					(x): x is Element => !!x
+				)
+			);
+		else pezzi.push(figlio);
+	}
+	for (const el of [...pezzi, q('.conversazione__campo'), q('.linea__vuota')])
+		if (el && (el as HTMLElement).offsetParent !== null)
+			posti.set(el, el.getBoundingClientRect().top);
+	return posti;
 }
 
 /**
- * La colonna che resta scivola dal posto di prima al nuovo, tutta insieme (`--t-colonne`, `--curva-entrata`): il contenuto della casa
- * (il saluto, la frase, gli esempi) si muove con lo stesso scostamento del saluto, e il campo e la frase della linea con il loro.
- * Con meno movimento si dissolvono.
+ * Ogni pezzo scivola dal posto di prima al nuovo (`--t-colonne`, `--curva-entrata`), ognuno del suo scostamento; chi non si è mosso sta fermo. Con
+ * meno movimento si dissolvono.
  */
-export function scivolaDa(prima: (number | null)[]): void {
-	const saluto = q('#casa-saluto');
-	const gruppi: [Element[], number | null][] = [
-		[
-			[...(q('#casa-inizio')?.children ?? [])].filter(
-				(x) => (x as HTMLElement).offsetParent !== null && !x.matches('[data-tessera-progetto]')
-			),
-			prima[0] ?? null
-		],
-		[[q('.conversazione__campo')].filter((x): x is HTMLElement => !!x), prima[1] ?? null],
-		[[q('.linea__vuota')].filter((x): x is HTMLElement => !!x), prima[2] ?? null]
-	];
-	const riferimenti = [saluto, q('.conversazione__campo'), q('.linea__vuota')];
-	gruppi.forEach(([figli, partenza], i) => {
-		const riferimento = riferimenti[i];
-		if (partenza === null || !riferimento || riferimento.offsetParent === null) return;
-		const dy = partenza - riferimento.getBoundingClientRect().top;
-		if (!dy) return;
-		for (const el of figli) {
-			if (ridotto())
-				el.animate([{ opacity: 0 }, { opacity: 1 }], {
-					duration: durata('--t-medio'),
-					easing: token('--curva-dissolvenza') || 'ease'
-				});
-			else
-				el.animate([{ translate: `0 ${dy}px` }, { translate: '0 0' }], {
-					duration: durata('--t-colonne'),
-					easing: token('--curva-entrata') || 'ease'
-				});
-		}
+export function scivolaDa(prima: Map<Element, number>): void {
+	for (const [el, y] of prima) {
+		if ((el as HTMLElement).offsetParent === null) continue;
+		const dy = y - el.getBoundingClientRect().top;
+		if (Math.abs(dy) < 0.5) continue;
+		if (ridotto())
+			el.animate([{ opacity: 0 }, { opacity: 1 }], {
+				duration: durata('--t-medio'),
+				easing: token('--curva-dissolvenza') || 'ease'
+			});
+		else
+			el.animate([{ translate: `0 ${dy}px` }, { translate: '0 0' }], {
+				duration: durata('--t-colonne'),
+				easing: token('--curva-entrata') || 'ease'
+			});
+	}
+}
+
+/**
+ * Mentre i pezzi della casa scivolano o arrivano, la colonna non mostra la sua barra di scorrimento: un pezzo spostato in giù, per un attimo, allunga ciò che
+ * c'è da scorrere, e dove le barre prendono posto (Windows, Linux) la barra compariva, stringeva la colonna di un fotogramma e il testo andava a capo
+ * altrove (giudizio dell'app M1: «la colonna si stringe e poi torna»). Se la colonna scorre già (800×600) non si tocca: toglierle la barra la
+ * allargherebbe. Si rimette com'era dopo `ms`.
+ */
+export function senzaBarraPerUnPo(ms: number): void {
+	const casa = q('#casa-inizio');
+	if (!casa || casa.scrollHeight > casa.clientHeight + 1) return;
+	casa.style.overflowY = 'hidden';
+	setTimeout(() => {
+		casa.style.overflowY = '';
+	}, ms);
+}
+
+/**
+ * Le parole degli esempi di prima sfumano via (nei riquadri, che restano dove sono): chi cambia scena le fa uscire insieme a ciò che esce
+ * (`durataMs`: `--t-uscita` con i progetti, `--t-breve` col risultato). Percorso `esempiVia`.
+ */
+export function esempiVia(durataMs: number): Animation[] {
+	return qa('.casa__esempi .esempio__nome').map((n) =>
+		n.animate([{ opacity: 1 }, { opacity: 0 }], {
+			duration: durataMs,
+			easing: token('--curva-sfuma-via') || 'ease',
+			fill: 'forwards'
+		})
+	);
+}
+
+/**
+ * Le parole nuove arrivano una dopo l'altra (`--t-entrata`, `--curva-entrata`, `--spostamento-entrata`; sfalsate di `--t-scatto`, la prima dopo
+ * `ritardo`). Con meno movimento solo la dissolvenza. Percorso `esempiArrivano`.
+ */
+export function esempiArrivano(vecchi: Animation[], ritardo: number): void {
+	for (const a of vecchi) a.cancel();
+	const E = durata('--t-entrata');
+	const S = durata('--t-scatto');
+	const su = spostamento('--spostamento-entrata');
+	qa('.casa__esempi .esempio__nome').forEach((n, i) => {
+		n.animate(
+			ridotto()
+				? [{ opacity: 0 }, { opacity: 1 }]
+				: [
+						{ opacity: 0, translate: `0 ${su}px` },
+						{ opacity: 1, translate: '0 0' }
+					],
+			{
+				duration: ridotto() ? durata('--t-medio') : E,
+				delay: ritardo + i * S,
+				easing: token('--curva-entrata') || 'ease',
+				fill: 'backwards'
+			}
+		);
 	});
 }
 
@@ -80,11 +138,14 @@ export async function passaggioVersoIlProgetto(cambia: () => Promise<void>): Pro
 		easing: token('--curva-sfuma-via') || 'ease',
 		fill: 'forwards'
 	});
+	senzaBarraPerUnPo(durata('--t-uscita') + durata('--t-lungo') + durata('--t-entrata') * 2);
+	const vecchi = esempiVia(durata('--t-uscita')); // gli esempi di sempre sfumano via coi progetti
 	await fine(via);
 	const prima = postiCheRestano();
 	await cambia();
 	via?.cancel();
 	scivolaDa(prima);
+	esempiArrivano(vecchi, durata('--t-scatto')); // e le parole nuove arrivano nei riquadri, uno dopo l'altro
 	risultatoCheArriva(document, { telefono: formaStretta() });
 }
 
@@ -115,11 +176,14 @@ export async function passaggioVersoLaCasa(cambia: () => Promise<void>): Promise
 				)
 			: el.animate([{ opacity: 1 }, { opacity: 0 }], t1)
 	);
+	senzaBarraPerUnPo(durata('--t-breve') + durata('--t-entrata') * 3);
+	const vecchi = esempiVia(durata('--t-breve')); // gli esempi sul progetto sfumano via col risultato
 	await fine(vie[0]);
 	const prima = postiCheRestano();
 	await cambia();
 	for (const v of vie) v.cancel();
 	scivolaDa(prima);
+	esempiArrivano(vecchi, durata('--t-scatto'));
 	const progetti = q('.casa__progetti');
 	if (ridotto())
 		progetti?.animate([{ opacity: 0 }, { opacity: 1 }], {
@@ -148,12 +212,12 @@ export async function passaggioVersoLaCasa(cambia: () => Promise<void>): Promise
  * fotogramma: la richiesta di un fotogramma parte prima del disegno, quindi il pezzo non si vede mai fuori posto. Si ferma da sola dopo un po',
  * se l'invio non porta a nessun passaggio.
  */
-export function tieniFermaLaCasa(posti: (number | null)[]): { smetti: () => void } {
+export function tieniFermaLaCasa(posti: Map<Element, number>): { smetti: () => void } {
 	const pezzi = [q('#casa-inizio'), q('.linea__vuota')];
 	const fermi = pezzi.map((el, i) => {
 		const riferimento = i === 0 ? q('#casa-saluto') : el;
-		const partenza = posti[i === 0 ? 0 : 2];
-		if (!el || !riferimento || partenza === null || partenza === undefined) return () => {};
+		const partenza = riferimento ? posti.get(riferimento) : undefined;
+		if (!el || !riferimento || partenza === undefined) return () => {};
 		let dato = 0;
 		return () => {
 			const naturale = riferimento.getBoundingClientRect().top - dato;

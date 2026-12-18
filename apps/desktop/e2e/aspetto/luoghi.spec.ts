@@ -98,7 +98,8 @@ const STATI = {
 	'casa-colonne-larga': '#casa-colonna-larga',
 	'casa-colonne-minima': '#casa-colonna-minima',
 	// la casa col progetto (#426, percorso-v1.8.30): prima della prima domanda a destra c'è il progetto, nei quattro stati del risultato
-	'casa-progetto': '#casa-progetto',
+	// il computer finto non ha la foto della pagina: al telefono la figurina è la riga (percorso-v1.8.31, M2), come nella scena «senza foto» del disegno
+	'casa-progetto': '#casa-progetto-senza-foto',
 	'casa-progetto-avvia': '#casa-progetto-avvia',
 	'casa-progetto-index': '#casa-progetto-index',
 	'casa-progetto-vuota': '#casa-progetto-vuota'

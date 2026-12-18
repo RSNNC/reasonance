@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import { expectNoA11yViolations } from '@reasonance/a11y';
 import Casa from '../src/lib/interfaccia/casa/Casa.svelte';
 import { composerDraft } from '../src/lib/chat/composerDraft.svelte';
+import { miniature } from '../src/lib/lavoro/miniature.svelte';
 import type { StatoProgetto } from '../src/lib/lavoro/progetto';
 import { animazioniFinite } from './aiuti/chat';
 
@@ -131,4 +132,37 @@ test('la casa col progetto è a norma: la figurina e gli esempi non rompono l’
 	await render(Casa, { ai: 'Claude', esempi: 'progetto', progetto: PROGETTO('avviabile') });
 	await animazioniFinite();
 	await expectNoA11yViolations(document.body);
+});
+
+test('col sito acceso e senza la foto della pagina la figurina è la riga (data-senza-foto); con la foto è la figurina; negli altri stati non cambia (M2)', async () => {
+	const cartella = '/home/persona/progetti/senza-foto-nel-test';
+	const mia = { ...PROGETTO('sito'), cartella };
+	await render(Casa, { ai: 'Claude', esempi: 'progetto', progetto: mia });
+	const fig = () => document.querySelector('[data-tessera-progetto]') as HTMLElement;
+	expect(fig().hasAttribute('data-senza-foto')).toBe(true);
+	expect(getComputedStyle(fig().querySelector('.tessera__figura')!).display).toBe('none');
+	// negli altri stati la figurina ha il suo segno: non è mai «senza foto»
+	for (const stato of ['avviabile', 'pagina', 'vuota'] as const) {
+		document.body.innerHTML = '';
+		await render(Casa, { ai: 'Claude', progetto: { ...mia, stato } });
+		expect(fig().hasAttribute('data-senza-foto'), stato).toBe(false);
+	}
+	// con la foto (la prende l'app quando il sito si vede in grande) è la figurina
+	miniature.salva(
+		cartella,
+		'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+	);
+	document.body.innerHTML = '';
+	await render(Casa, { ai: 'Claude', esempi: 'progetto', progetto: mia });
+	expect(fig().hasAttribute('data-senza-foto')).toBe(false);
+	expect(getComputedStyle(fig().querySelector('.tessera__figura')!).display).not.toBe('none');
+});
+
+test('i riquadri degli esempi portano le parole in uno span (percorso v1.8.31): il nome del pulsante è lo stesso, e le parole sono un pezzo solo da sfumare', async () => {
+	const screen = await render(Casa, { ai: 'Claude', esempi: 'progetto' });
+	const bottone = screen.getByRole('button', { name: 'Spiegami il progetto' });
+	await expect.element(bottone).toBeInTheDocument();
+	expect(bottone.element().querySelector('.esempio__nome')?.textContent).toBe(
+		'Spiegami il progetto'
+	);
 });
