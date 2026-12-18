@@ -662,6 +662,11 @@ for (const stato of ['sito', 'avvia', 'pagina', 'vuota'] as const)
 
 // ---------- Percorso v1.8.31 (giudizio dell'app M1): gli esempi cambiano parole nei riquadri, la colonna non si muove ----------
 
+const FRASE_SENZA_MINIATURE =
+	'La linea comincia con la prima richiesta: ogni richiesta lascia qui un punto a cui puoi tornare.';
+const FRASE_CON_MINIATURE =
+	"La linea comincia con la prima richiesta: ogni richiesta lascia qui un punto a cui puoi tornare, con una miniatura di com'era il lavoro.";
+
 /** A ogni fotogramma: la larghezza della colonna e dei riquadri, e le parole degli esempi con la loro opacità. */
 const registraGliEsempi = (page: Page) =>
 	page.evaluate(() => {
@@ -678,10 +683,9 @@ const registraGliEsempi = (page: Page) =>
 					riquadri: [...document.querySelectorAll('.casa__esempi li')].map(
 						(e) => Math.round(e.getBoundingClientRect().width * 10) / 10
 					),
-					parole: [...document.querySelectorAll('.casa__esempi .esempio__nome')].map((e) => [
-						e.textContent,
-						Math.round(+getComputedStyle(e).opacity * 100) / 100
-					])
+					parole: [
+						...document.querySelectorAll('.casa__esempi .esempio__nome, .linea__vuota-testo')
+					].map((e) => [e.textContent, Math.round(+getComputedStyle(e).opacity * 100) / 100])
 				})
 			);
 			if (!w.__fermoEsempi) requestAnimationFrame(f);
@@ -747,7 +751,9 @@ test('dalla casa al progetto: le parole degli esempi sfumano e arrivano nei riqu
 	expect(f.at(-1)!.parole.map(([t]) => t)).toEqual([
 		'Spiegami il progetto',
 		'Cambia i colori della pagina',
-		'Aggiungi una pagina dei contatti'
+		'Aggiungi una pagina dei contatti',
+		// la frase della linea cambia con loro (N1 del secondo giudizio dell'app)
+		FRASE_CON_MINIATURE
 	]);
 });
 
@@ -768,7 +774,8 @@ test('dal progetto alla casa: le parole degli esempi sfumano col risultato e arr
 	expect(f.at(-1)!.parole.map(([t]) => t)).toEqual([
 		'Una pagina per il negozio',
 		'Riordina le foto di una cartella',
-		'Fai i conti dal file della banca'
+		'Fai i conti dal file della banca',
+		FRASE_SENZA_MINIATURE
 	]);
 });
 

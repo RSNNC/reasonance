@@ -731,8 +731,12 @@
 	data-si-muove={siMuove || undefined}
 	aria-label={m.linea_titolo()}
 >
+	<!-- la frase è un pezzo solo (`linea__vuota-testo`): nei passaggi della casa col progetto cambia insieme alle parole degli esempi, che sfumano via e arrivano (#426, N1);
+	     `data-varia`: dove le miniature si possono prendere (nell'app) la frase cambia con la cartella, altrove no e non si tocca -->
 	<p class="linea__vuota">
-		{conComEra ? m.linea_vuota_figurine() : m.linea_vuota()}
+		<span class="linea__vuota-testo" data-varia={siPuo('/') || undefined}
+			>{conComEra ? m.linea_vuota_figurine() : m.linea_vuota()}</span
+		>
 	</p>
 	{#if primaDomanda && !punti.length}
 		<!-- il posto della testa e della pista, che il foglio nasconde (casa.css, `data-prima-domanda`): nessuno li vede né li legge -->
@@ -929,6 +933,10 @@
 </section>
 
 <style>
+	/* un pezzo che si muove da solo (sfuma e sale quando cambia le parole): ha bisogno di una scatola */
+	.linea__vuota-testo {
+		display: block;
+	}
 	/*
 	 * Il tempo passa e i punti si spostano piano, non a scatti (giudizio di «Guarda com'era», minore 13). Il foglio del disegno
 	 * (`componenti/linea.css`) non muove `left`: qui lo si aggiunge, con i tempi e le curve dei token, solo mentre il tempo

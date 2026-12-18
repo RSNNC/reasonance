@@ -85,12 +85,16 @@ export function senzaBarraPerUnPo(ms: number): void {
 	}, ms);
 }
 
+/** Le parole che cambiano nei passaggi: i tre esempi e, dove cambia con la cartella, la frase della linea vuota (giudizio dell'app #426, N1). */
+const paroleCheCambiano = (): HTMLElement[] =>
+	qa('.casa__esempi .esempio__nome, .linea__vuota-testo[data-varia]');
+
 /**
- * Le parole degli esempi di prima sfumano via (nei riquadri, che restano dove sono): chi cambia scena le fa uscire insieme a ciò che esce
- * (`durataMs`: `--t-uscita` con i progetti, `--t-breve` col risultato). Percorso `esempiVia`.
+ * Le parole di prima sfumano via (nei riquadri e nella frase della linea, che restano dove sono): chi cambia scena le fa uscire insieme a ciò che
+ * esce (`durataMs`: `--t-uscita` con i progetti, `--t-breve` col risultato). Percorso `esempiVia`.
  */
 export function esempiVia(durataMs: number): Animation[] {
-	return qa('.casa__esempi .esempio__nome').map((n) =>
+	return paroleCheCambiano().map((n) =>
 		n.animate([{ opacity: 1 }, { opacity: 0 }], {
 			duration: durataMs,
 			easing: token('--curva-sfuma-via') || 'ease',
@@ -100,15 +104,15 @@ export function esempiVia(durataMs: number): Animation[] {
 }
 
 /**
- * Le parole nuove arrivano una dopo l'altra (`--t-entrata`, `--curva-entrata`, `--spostamento-entrata`; sfalsate di `--t-scatto`, la prima dopo
- * `ritardo`). Con meno movimento solo la dissolvenza. Percorso `esempiArrivano`.
+ * Le parole nuove arrivano una dopo l'altra, gli esempi e poi la frase della linea (`--t-entrata`, `--curva-entrata`, `--spostamento-entrata`;
+ * sfalsate di `--t-scatto`, la prima dopo `ritardo`). Con meno movimento solo la dissolvenza. Percorso `esempiArrivano`.
  */
 export function esempiArrivano(vecchi: Animation[], ritardo: number): void {
 	for (const a of vecchi) a.cancel();
 	const E = durata('--t-entrata');
 	const S = durata('--t-scatto');
 	const su = spostamento('--spostamento-entrata');
-	qa('.casa__esempi .esempio__nome').forEach((n, i) => {
+	paroleCheCambiano().forEach((n, i) => {
 		n.animate(
 			ridotto()
 				? [{ opacity: 0 }, { opacity: 1 }]

@@ -134,6 +134,7 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 			browser.execute(() => {
 				const w = window;
 				w.__colonna = [];
+				w.__frase = [];
 				w.__colonnaFerma = false;
 				const larg = (s) =>
 					Math.round((document.querySelector(s)?.getBoundingClientRect().width ?? 0) * 10) / 10;
@@ -141,6 +142,11 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 					w.__colonna.push(
 						JSON.stringify([larg('#casa-inizio'), larg('.casa__domanda'), larg('.casa__esempi li')])
 					);
+					// la frase della linea vuota: le parole e quanto si vedono (opacità di sé e di chi la contiene)
+					const frase = document.querySelector('.linea__vuota-testo');
+					let o = 1;
+					for (let e = frase; e; e = e.parentElement) o *= Number(getComputedStyle(e).opacity);
+					w.__frase.push([frase?.textContent ?? '', Math.round(o * 100) / 100]);
 					if (!w.__colonnaFerma) requestAnimationFrame(f);
 				};
 				f();
@@ -148,8 +154,18 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 		const colonnaVista = () =>
 			browser.execute(() => {
 				window.__colonnaFerma = true;
-				return [...new Set(window.__colonna)];
+				return { larghezze: [...new Set(window.__colonna)], frase: window.__frase };
 			});
+		// la frase cambia solo mentre non si vede (le vecchie parole sono già sfumate, le nuove arrivano da trasparenti), e cambia davvero (N1, secondo giudizio dell'app)
+		const frasiCambiate = (frase) => {
+			const cambi = [];
+			for (let i = 1; i < frase.length; i++)
+				if (frase[i][0] !== frase[i - 1][0]) cambi.push([frase[i - 1][1], frase[i][1]]);
+			return {
+				cambi: cambi.length,
+				aVista: cambi.filter(([prima, dopo]) => prima > 0.15 || dopo > 0.15).length
+			};
+		};
 		await campionaLaColonna();
 		x('windowfocus', '--sync', selettore);
 		await pausa(1000); // la finestra del sistema ha bisogno di un attimo prima di ascoltare la tastiera
@@ -173,7 +189,7 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 		);
 		expect(await testo(await $('.conversazione__testa'))).toContain('sito-statico');
 		await pausa(1500);
-		const larghezzeAllaScelta = await colonnaVista();
+		const { larghezze: larghezzeAllaScelta, frase: fraseAllaScelta } = await colonnaVista();
 		await foto('la-casa-col-progetto');
 		// il menu del progetto → «I tuoi progetti»: la casa senza cartella, con i progetti
 		await (await $('.testata__progetto')).click();
@@ -181,7 +197,7 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 		await (await perTesto('#menu-progetto .menu__voce b', 'I tuoi progetti')).click();
 		await (await $('#progetti-titolo')).waitForDisplayed({ timeout: 10_000 });
 		await pausa(1500);
-		const larghezzeAlRitorno = await colonnaVista();
+		const { larghezze: larghezzeAlRitorno, frase: fraseAlRitorno } = await colonnaVista();
 		// (`expect` di WebdriverIO prende un solo argomento: il motivo va nel valore confrontato)
 		expect({
 			'la colonna non cambia larghezza scegliendo la cartella (M1)': larghezzeAllaScelta.length
@@ -192,6 +208,15 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 			'la colonna non cambia larghezza tornando ai progetti (M1)': larghezzeAlRitorno.length
 		}).toEqual({
 			'la colonna non cambia larghezza tornando ai progetti (M1)': 1
+		});
+		const unaVolta = { cambi: 1, aVista: 0 };
+		expect({
+			'la frase della linea scegliendo la cartella': frasiCambiate(fraseAllaScelta)
+		}).toEqual({
+			'la frase della linea scegliendo la cartella': unaVolta
+		});
+		expect({ 'la frase della linea tornando ai progetti': frasiCambiate(fraseAlRitorno) }).toEqual({
+			'la frase della linea tornando ai progetti': unaVolta
 		});
 		await expect($('#palco')).not.toBeDisplayed();
 		await foto('di-nuovo-la-casa');

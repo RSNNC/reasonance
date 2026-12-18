@@ -7,6 +7,7 @@ import { composerDraft } from '../src/lib/chat/composerDraft.svelte';
 import { miniature } from '../src/lib/lavoro/miniature.svelte';
 import type { StatoProgetto } from '../src/lib/lavoro/progetto';
 import { animazioniFinite } from './aiuti/chat';
+import { esempiArrivano, esempiVia } from '../src/lib/aspetto/passaggi';
 
 // La casa col progetto (#426), il pezzo: gli esempi sul progetto o quelli di sempre (o nessuno finché non si sa), e il progetto in figurina (la riga, al
 // telefono) con il suo stato detto una volta sola. La logica che sceglie sta in `casa-col-progetto.test.ts`; qui si guarda che cosa si vede e che cosa
@@ -165,4 +166,34 @@ test('i riquadri degli esempi portano le parole in uno span (percorso v1.8.31): 
 	expect(bottone.element().querySelector('.esempio__nome')?.textContent).toBe(
 		'Spiegami il progetto'
 	);
+});
+
+test('nei passaggi cambiano insieme le parole degli esempi e, dove la frase della linea cambia con la cartella, anche quella (N1 del secondo giudizio dell’app)', () => {
+	const pezzo = (varia: boolean) => {
+		document.body.innerHTML = `<div class="casa__esempi"><ul>${[1, 2, 3]
+			.map((n) => `<li><button><span class="esempio__nome">esempio ${n}</span></button></li>`)
+			.join('')}</ul></div><p class="linea__vuota"><span class="linea__vuota-testo" ${
+			varia ? 'data-varia' : ''
+		}>La linea comincia.</span></p>`;
+	};
+	// dove le miniature si possono prendere la frase cambia con la cartella: sfuma via con gli esempi, e arriva dopo di loro, ultima
+	pezzo(true);
+	const vie = esempiVia(300);
+	expect(vie).toHaveLength(4);
+	expect(vie.map((a) => (a.effect as KeyframeEffect).target?.className)).toEqual([
+		'esempio__nome',
+		'esempio__nome',
+		'esempio__nome',
+		'linea__vuota-testo'
+	]);
+	esempiArrivano(vie, 0);
+	const frase = document.querySelector('.linea__vuota-testo')!;
+	// le nuove arrivano: una animazione per parola, la frase per ultima (il ritardo dipende dai token, che il banco non carica)
+	expect(frase.getAnimations()).toHaveLength(1);
+	expect(document.querySelectorAll('.esempio__nome')).toHaveLength(3);
+	for (const n of document.querySelectorAll('.esempio__nome'))
+		expect(n.getAnimations()).toHaveLength(1);
+	// altrove (la frase è sempre la stessa) non si tocca: nessun lampo di un testo che non cambia
+	pezzo(false);
+	expect(esempiVia(300)).toHaveLength(3);
 });
