@@ -46,6 +46,17 @@ describe('il limite d’uso (b3)', () => {
 		expect(oraDelLimite('Claude AI usage limit reached', adesso)).toBeNull();
 		expect(oraDelLimite('429 Too Many Requests', adesso)).toBeNull();
 	});
+	test('un codice HTTP dentro l’ora del limite non cambia la specie dell’errore (CI della 2.2.0)', () => {
+		// 1797552900 contiene «529» (sovraccarico), 1797429000 «429», 1797401000 «401» (accesso): resta il limite
+		for (const t of [1797552900, 1797429000, 1797401000])
+			expect(classificaErrore(`Claude AI usage limit reached|${t}`)).toBe('limite');
+		// i codici a sé si riconoscono come prima
+		expect(classificaErrore('API Error: 529 Overloaded')).toBe('sovraccarico');
+		expect(classificaErrore('Error 529')).toBe('sovraccarico');
+		expect(classificaErrore('429 Too Many Requests')).toBe('limite');
+		expect(classificaErrore('HTTP 401')).toBe('accesso');
+		expect(classificaErrore('request id 815290: something')).toBe('altro');
+	});
 	test('la frase dice l’abbonamento e, con l’ora, quando torna; senza l’ora non la inventa', () => {
 		expect(classificaErrore(riga)).toBe('limite');
 		const con = spiegaErrore(riga, 'Claude', undefined, adesso);

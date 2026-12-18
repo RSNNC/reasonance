@@ -543,9 +543,12 @@ export type SpecieDiErrore =
 
 export function classificaErrore(grezzo: string): SpecieDiErrore {
 	const e = grezzo.toLowerCase();
-	if (/overloaded|529|capacity/.test(e)) return 'sovraccarico';
-	if (/rate.?limit|429|usage limit|too many requests/.test(e)) return 'limite';
-	if (/401|unauthori[sz]ed|invalid.*(key|token)|authentication|not logged|login/.test(e))
+	// i codici HTTP solo come numeri a sé: dentro l'ora del limite («usage limit reached|1797552900») un «529» o un «401»
+	// non sono un codice (il limite si leggeva «sovraccarico» a seconda dell'ora, CI della 2.2.0, 17/12/2026)
+	if (/usage limit/.test(e)) return 'limite';
+	if (/overloaded|\b529\b|capacity/.test(e)) return 'sovraccarico';
+	if (/rate.?limit|\b429\b|too many requests/.test(e)) return 'limite';
+	if (/\b401\b|unauthori[sz]ed|invalid.*(key|token)|authentication|not logged|login/.test(e))
 		return 'accesso';
 	if (/not found|enoent|no such file|command not found/.test(e)) return 'programma-mancante';
 	if (/network|econn|timed? ?out|fetch failed|connection/.test(e)) return 'connessione';
