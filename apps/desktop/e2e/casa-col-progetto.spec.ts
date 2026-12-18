@@ -463,3 +463,55 @@ test.describe('«Mostra solo la chat» e il confine nella casa col progetto', ()
 		expect(Math.abs((await larga()) - dopo)).toBeLessThan(2);
 	});
 });
+
+test.describe('gli stati che una persona provoca senza volerlo', () => {
+	test('ricaricata la pagina (il riavvio), la chat vuota ha ancora la sua cartella: la casa col progetto torna', async ({
+		page
+	}) => {
+		await apri(page, 'sito');
+		await page.reload();
+		await expect(campo(page)).toBeVisible({ timeout: 20_000 });
+		await expect(palco(page)).toBeVisible();
+		await expect(radice(page)).toHaveAttribute('data-prima-domanda', '');
+		await expect(page.locator('.conversazione__dove')).toContainText('ciclofficina');
+		await expect(progetti(page)).toHaveCount(0);
+	});
+
+	test('in una scheda in secondo piano il passaggio non aspetta niente: la scena è subito quella giusta', async ({
+		page
+	}) => {
+		await apri(page, 'sito');
+		await page.evaluate(() => {
+			// la scheda è dietro: i fotogrammi non arrivano, e un passaggio che li aspettasse resterebbe a metà
+			Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+		});
+		await page.locator('.testata__progetto').click();
+		await page
+			.getByRole('dialog', { name: 'Il progetto' })
+			.getByRole('button', { name: /^I tuoi progetti/ })
+			.click();
+		await expect(progetti(page)).toBeVisible();
+		await expect(palco(page)).toHaveCount(0);
+		await expect(radice(page)).toHaveAttribute('data-scena', 'casa');
+	});
+
+	test('due gesti uno dopo l’altro, «I tuoi progetti» e «Apri una cartella», non lasciano la finestra a metà', async ({
+		page
+	}) => {
+		await apri(page, 'sito');
+		await page.locator('.testata__progetto').click();
+		await page
+			.getByRole('dialog', { name: 'Il progetto' })
+			.getByRole('button', { name: /^I tuoi progetti/ })
+			.click();
+		// subito, senza aspettare che il passaggio finisca
+		await progetti(page)
+			.getByRole('button', { name: /Apri una cartella/ })
+			.click();
+		await expect(palco(page)).toBeVisible();
+		await expect(progetti(page)).toHaveCount(0);
+		await expect(radice(page)).toHaveAttribute('data-prima-domanda', '');
+		await expect(page.locator('.conversazione__dove')).toContainText('ciclofficina');
+		await expect(nomiEsempi(page)).resolves.toEqual(DEL_PROGETTO);
+	});
+});

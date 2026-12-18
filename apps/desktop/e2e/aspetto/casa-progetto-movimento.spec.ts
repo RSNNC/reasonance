@@ -218,6 +218,30 @@ test('dalla casa al progetto: «I tuoi progetti» sfumano via, poi il risultato 
 	const curvaEntrata = await curva(page, '--curva-entrata');
 
 	await registra(page, ['.casa__progetti']);
+	// il saluto e il campo, fotogramma per fotogramma, da dopo il cambio di scena: scivolano insieme (giudizio #426 M1: non devono spezzarsi)
+	await page.evaluate(() => {
+		const w = window as unknown as {
+			__colonna: [number, number][];
+			__fermoColonna: boolean;
+			__esempi: string[];
+		};
+		w.__colonna = [];
+		w.__esempi = [];
+		w.__fermoColonna = false;
+		const f = () => {
+			// finché la scena è la casa (i progetti sfumano) gli esempi sono quelli di sempre: non spariscono e non cambiano sotto gli occhi
+			if (document.documentElement.dataset.scena === 'casa')
+				w.__esempi.push(
+					document.querySelector('[data-esempi]')?.getAttribute('data-esempi') ?? 'nessuno'
+				);
+			const saluto = document.querySelector('#casa-saluto');
+			const campo = document.querySelector('.conversazione__campo');
+			if (document.documentElement.hasAttribute('data-prima-domanda') && saluto && campo)
+				w.__colonna.push([saluto.getBoundingClientRect().top, campo.getBoundingClientRect().top]);
+			if (!w.__fermoColonna) requestAnimationFrame(f);
+		};
+		f();
+	});
 	await progetti(page)
 		.getByRole('button', { name: /Apri una cartella/ })
 		.click();
@@ -258,6 +282,27 @@ test('dalla casa al progetto: «I tuoi progetti» sfumano via, poi il risultato 
 	expect(norma(campoAnim!.curva)).toBe(curvaEntrata);
 	const salutoAnim = (await moti(page, '#casa-saluto')).find((m) => m.props.includes('translate'));
 	expect(salutoAnim, 'il contenuto della casa scivola insieme').toBeTruthy();
+	// la colonna scivola tutta insieme: a ogni fotogramma il saluto e il campo sono lontani dal loro posto di arrivo della stessa misura
+	await page.waitForTimeout(colonne + 300);
+	const { colonna, esempi } = await page.evaluate(() => {
+		const w = window as unknown as {
+			__colonna: [number, number][];
+			__fermoColonna: boolean;
+			__esempi: string[];
+		};
+		w.__fermoColonna = true;
+		return { colonna: w.__colonna, esempi: [...new Set(w.__esempi)] };
+	});
+	expect(esempi, 'prima del cambio di scena gli esempi sono quelli di sempre').toEqual([
+		'generici'
+	]);
+	expect(colonna.length, 'si è guardata la colonna a ogni fotogramma').toBeGreaterThan(5);
+	const posto = colonna.at(-1)!;
+	for (const [saluto, campo] of colonna)
+		expect(
+			Math.abs(saluto - posto[0] - (campo - posto[1])),
+			'saluto e campo si muovono insieme'
+		).toBeLessThanOrEqual(2);
 	// il risultato è davvero arrivato: la pagina, e niente più «I tuoi progetti»
 	await expect(page.locator('#palco iframe')).toBeVisible();
 	await expect(progetti(page)).toHaveCount(0);
@@ -304,11 +349,27 @@ test('la prima domanda: la casa sfuma da ferma, il turno sale dopo, e a destra n
 	const sfumaVia = await curva(page, '--curva-sfuma-via');
 	// il risultato, fotogramma per fotogramma, dal clic su Invia fino a dopo l'arrivo del turno: stessa scatola, nessuna animazione, opacità piena
 	await page.evaluate(() => {
-		const w = window as unknown as { __destra: string[]; __fermo: boolean };
+		const w = window as unknown as {
+			__destra: string[];
+			__sinistra: string[];
+			__fermo: boolean;
+			__invio: boolean;
+		};
+		w.__invio = false;
 		w.__destra = [];
+		w.__sinistra = [];
 		w.__fermo = false;
 		const palco = document.querySelector<HTMLElement>('#palco')!;
 		const f = () => {
+			// a sinistra, finché la casa c'è: il saluto non si sposta (il campo che si svuota non la fa salire né scendere) e gli esempi non cambiano
+			const saluto = document.querySelector('#casa-saluto');
+			if (saluto && w.__invio)
+				w.__sinistra.push(
+					JSON.stringify([
+						Math.round(saluto.getBoundingClientRect().top),
+						[...document.querySelectorAll('#casa-inizio .esempio')].map((e) => e.textContent)
+					])
+				);
 			const r = palco.getBoundingClientRect();
 			const finestra = palco.querySelector('.anteprima__finestra')!.getBoundingClientRect();
 			// ciò che si muove o sfuma sotto il risultato: non i colori che cambiano (la scheda «La storia» che si accende)
@@ -349,11 +410,13 @@ test('la prima domanda: la casa sfuma da ferma, il turno sale dopo, e a destra n
 	});
 	await campo(page).fill('Metti gli orari della domenica in evidenza');
 	await registra(page, ['#casa-inizio', '.linea__vuota', '#turni > li.turno']);
+	// da qui si guarda la casa: scrivere nel campo l'ha già fatta salire (il campo cresce), l'invio e ciò che segue no
+	await page.evaluate(() => ((window as unknown as { __invio: boolean }).__invio = true));
 	await campo(page).press('Enter');
 	// la casa sfuma via con la sua frase della linea, e resta dov'è (parte appena la domanda è nella chat)
 	const casa = await registrati(page, '#casa-inizio');
 	expect(casa).toHaveLength(1);
-	expect(casa[0]!.props.sort()).toEqual(['opacity', 'translate']);
+	expect(casa[0]!.props).toEqual(['opacity']); // la posizione si tiene a ogni fotogramma (sotto), non con un'animazione
 	expect(casa[0]!.durata).toBe(uscita);
 	expect(norma(casa[0]!.curva)).toBe(sfumaVia);
 	expect(Number(casa[0]!.da.opacity)).toBe(1);
@@ -366,11 +429,22 @@ test('la prima domanda: la casa sfuma da ferma, il turno sale dopo, e a destra n
 	// finito il passaggio la scena è quella del lavoro
 	await expect(page.locator('html')).not.toHaveAttribute('data-prima-domanda', '');
 	await page.waitForTimeout(1200);
-	const destra = await page.evaluate(() => {
-		const w = window as unknown as { __destra: string[]; __fermo: boolean };
+	const { destra, sinistra } = await page.evaluate(() => {
+		const w = window as unknown as { __destra: string[]; __sinistra: string[]; __fermo: boolean };
 		w.__fermo = true;
-		return w.__destra;
+		return { destra: w.__destra, sinistra: w.__sinistra };
 	});
+	// a sinistra la casa esce da ferma: stessa altezza del saluto (a meno di un pixel), stessi esempi, dal primo all'ultimo fotogramma in cui c'è
+	expect(sinistra.length, 'la casa si è vista sfumare').toBeGreaterThan(3);
+	const quote = sinistra.map((x) => (JSON.parse(x) as [number, string[]])[0]);
+	expect(
+		Math.max(...quote) - Math.min(...quote),
+		'la casa non sale né scende mentre sfuma'
+	).toBeLessThanOrEqual(1);
+	expect(
+		new Set(sinistra.map((x) => JSON.stringify((JSON.parse(x) as [number, string[]])[1]))).size,
+		'gli esempi non cambiano mentre la casa sfuma'
+	).toBe(1);
 	expect(destra.length, 'si è guardato a ogni fotogramma').toBeGreaterThan(10);
 	// tutti i fotogrammi hanno la stessa scatola, nessuna animazione sotto il risultato, opacità piena
 	expect([...new Set(destra)], 'a destra non si muove niente').toHaveLength(1);

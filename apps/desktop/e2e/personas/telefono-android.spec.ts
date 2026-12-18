@@ -1,4 +1,5 @@
 import { test, devices, expect } from '@playwright/test';
+import { expectNoPageA11yViolations } from '@reasonance/a11y/playwright';
 import { chiamate, computer, MODELLI_CON_LIVELLI } from './computer';
 import { curriculum } from '../fixtures/documenti';
 import {
@@ -389,6 +390,8 @@ for (const [stato, parole, finto] of [
 		await expect(figurina).toBeVisible();
 		await expect(figurina).toContainText('ciclofficina');
 		await expect(figurina).toContainText(parole);
+		// a norma, anche al telefono: il nome della figurina contiene ciò che si legge sopra di lei (WCAG 2.5.3, `label-content-name-mismatch`)
+		await expectNoPageA11yViolations(page);
 		// il lettore sente il nome e lo stato, una volta sola
 		await expect(figurina).toHaveAttribute(
 			'aria-label',

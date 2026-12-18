@@ -193,8 +193,15 @@ export class Finestra {
 			return () => window.removeEventListener('pagehide', salva);
 		});
 		// Il server del progetto: cercato all'apertura della chat e ogni 4 secondi finché non c'è.
+		let dirPrima: string | undefined;
 		$effect(() => {
 			const dir = this.store.current?.projectDir;
+			// la cartella della chat vuota cambia (la persona ne sceglie un'altra in «Dove lavoriamo», #426): il sito che si guardava era dell'altra
+			if (dirPrima !== undefined && dir !== dirPrima) {
+				if (untrack(() => this.previewStore.source)) this.previewStore.setSource(null);
+				this.#spentoDallaPersona = false;
+			}
+			dirPrima = dir;
 			this.devServer = null;
 			this.devSuggestion = null;
 			this.devError = '';

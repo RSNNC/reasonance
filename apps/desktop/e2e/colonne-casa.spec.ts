@@ -310,8 +310,7 @@ test('la chat non salta: la stessa larghezza dalla casa al lavoro, nel limite de
 	expect(await scena(page)).toBe('lavoro');
 	await expect(page.getByRole('region', { name: 'Il risultato' })).toBeVisible();
 	expect(await larghezzaChat(page), 'la prima richiesta non sposta il confine').toBe(scelta);
-	await page.keyboard.press('Control+n');
-	await expect(page.locator('html')).toHaveAttribute('data-scena', 'casa');
+	await allaCasaConIProgetti(page); // Ctrl N resterebbe nel progetto (#426): per la casa con i progetti c'è il menu
 	expect(await larghezzaChat(page), 'tornando alla casa neanche').toBe(scelta);
 	// al limite destro: la casa e il lavoro hanno lo stesso (la parte destra non scende sotto 26 rem né qui né lì)
 	await confine(page).focus();
@@ -327,8 +326,7 @@ test('la chat non salta: la stessa larghezza dalla casa al lavoro, nel limite de
 	);
 	// nel lavoro «Mostra solo la chat» c'è, e la casa non l'ha: il confine è un pezzo solo per l'occhio
 	await expect(nascondi(page)).toBeVisible();
-	await page.keyboard.press('Control+n');
-	await expect(page.locator('html')).toHaveAttribute('data-scena', 'casa');
+	await allaCasaConIProgetti(page);
 	await expect(nascondi(page)).toHaveCount(0);
 	await expect(confine(page)).toHaveAttribute('aria-controls', 'casa-inizio');
 	expect(errori).toEqual([]);

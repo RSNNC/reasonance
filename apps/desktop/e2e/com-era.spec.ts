@@ -420,12 +420,13 @@ test.describe('con il movimento pieno', () => {
 		await expect(punti(page)).toHaveCount(2);
 		const spento = palco(page).locator('.spento:not(.pagina__passato-nota)');
 		await expect(spento).toBeVisible();
-		await expect(palco(page).getByText('Questa cartella non ha una pagina')).toBeVisible();
+		// la cartella ha la sua pagina (l'agente l'ha scritta) e nessun sito è acceso: «Il sito è spento», con «Mostra il sito della cartella» (#426)
+		await expect(palco(page).getByText('Il sito è spento', { exact: true })).toBeVisible();
 		await punti(page).nth(1).click();
 		await expect(palco(page)).toHaveAttribute('data-passato', '');
 		await expect(pagina(page)).toBeVisible();
 		await expect(spento).toBeHidden();
-		await expect(palco(page).getByText('Questa cartella non ha una pagina')).toBeHidden();
+		await expect(palco(page).getByText('Il sito è spento', { exact: true })).toBeHidden();
 		await expect(
 			page
 				.frameLocator('iframe.pagina__passato')

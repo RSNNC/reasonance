@@ -257,6 +257,25 @@ test('#426 la stessa cartella chiesta di nuovo dal terminale non spegne il sito;
 	ferma();
 });
 
+test('#426 un’altra cartella scelta alla chat vuota («Dove lavoriamo»): il sito che si guardava era dell’altra, e la ricerca ricomincia', async () => {
+	const { f, ferma } = await aperta();
+	f.previewStore.setSource(sito);
+	f.store.setProjectDir(f.store.currentId ?? '', '/progetti/altro');
+	await finito();
+	expect(f.previewStore.source, 'il sito di prima non resta sotto la cartella nuova').toBeNull();
+	expect(f.statoProgetto).toBe('vuota');
+	ferma();
+});
+
+test('#426 la stessa cartella riscritta (nessun cambio) non tocca il sito', async () => {
+	const { f, ferma } = await aperta();
+	f.previewStore.setSource(sito);
+	f.store.setProjectDir(f.store.currentId ?? '', '/progetti/ciclofficina');
+	await finito();
+	expect(f.previewStore.source).toEqual(sito);
+	ferma();
+});
+
 // ---------- «I tuoi progetti» ----------
 
 test('#426 «I tuoi progetti» del menu porta alla casa senza cartella, con il risultato vuoto', async () => {

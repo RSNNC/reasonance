@@ -73,6 +73,15 @@ tablet, pieghevoli: il telefono non è un computer piccolo).
   nuova e «I tuoi progetti», con la stessa misura ricordata e la stessa tastiera (lì non c'è un risultato da nascondere:
   niente «Mostra solo la chat»); da fermo si vede, con una riga sottile e una pastiglia, e col contrasto alto la riga
   prende il colore del testo.
+- **La casa col progetto** (#426): una chat nuova che ha già la sua cartella (l'app aperta con `reasonance .` dal terminale,
+  «Apri una cartella» nella casa, una chat nuova dentro un progetto) mostra a destra il progetto, non «I tuoi progetti»: il
+  sito se è acceso; «Avvia il progetto» (senza chiedere all'AI) se si può avviare; «Mostra il sito della cartella» se c'è
+  un `index.html`; «Questa cartella non ha una pagina» se la cartella è vuota. Con un sito o una pagina gli esempi «Per
+  cominciare» parlano del progetto (spiegarlo, cambiare i colori, aggiungere una pagina); in una cartella vuota restano
+  quelli di sempre. «La storia» comincia con la prima richiesta, che non muove niente a destra. «Nuova chat» e Ctrl N
+  restano nel progetto (e il sito resta); i progetti si vedono da «I tuoi progetti» nel menu del progetto. Al telefono e
+  nella finestra stretta il progetto è una figurina sopra il saluto (una riga, sugli schermi bassi o col testo grande) che
+  apre «La pagina».
 - **Il codice**: l'albero dei file del progetto, un file aperto con i colori del codice, un markdown anche «letto»;
   un'immagine si guarda (adattata o a grandezza vera, con le misure).
 - I **file nominati in una risposta** si aprono: il testo nel codice alla riga giusta, le immagini in anteprima

@@ -142,38 +142,61 @@ export async function passaggioVersoLaCasa(cambia: () => Promise<void>): Promise
 }
 
 /**
- * La prima domanda: la casa e la frase della linea escono da ferme (`--t-uscita`; `posti` sono dove stavano prima che il campo si
- * svuotasse, così non scendono mentre sfumano), poi `cambia`, il turno sale (lo fa il turno, con `dopo: 'uscita'`) e la linea si disegna
- * come all'arrivo. A destra niente si muove.
+ * La casa e la frase della linea restano dove sono (`posti`: dove stavano prima dell'invio) finché non si smette: il campo che si svuota e la
+ * fascia in basso che cambia altezza spostano la colonna a un istante che non è quello in cui parte il passaggio, e uno scostamento misurato
+ * una volta sola lasciava la casa salire di 19 px per un paio di fotogrammi. Si comincia nel momento dell'invio e si tiene fotogramma per
+ * fotogramma: la richiesta di un fotogramma parte prima del disegno, quindi il pezzo non si vede mai fuori posto. Si ferma da sola dopo un po',
+ * se l'invio non porta a nessun passaggio.
+ */
+export function tieniFermaLaCasa(posti: (number | null)[]): { smetti: () => void } {
+	const pezzi = [q('#casa-inizio'), q('.linea__vuota')];
+	const fermi = pezzi.map((el, i) => {
+		const riferimento = i === 0 ? q('#casa-saluto') : el;
+		const partenza = posti[i === 0 ? 0 : 2];
+		if (!el || !riferimento || partenza === null || partenza === undefined) return () => {};
+		let dato = 0;
+		return () => {
+			const naturale = riferimento.getBoundingClientRect().top - dato;
+			dato = partenza - naturale;
+			el.style.translate = dato ? `0 ${dato}px` : '';
+		};
+	});
+	let finito = false;
+	const tieni = () => {
+		if (finito) return;
+		for (const f of fermi) f();
+		requestAnimationFrame(tieni);
+	};
+	tieni();
+	const smetti = () => {
+		if (finito) return;
+		finito = true;
+		for (const el of pezzi) if (el) el.style.translate = '';
+	};
+	setTimeout(smetti, durata('--t-uscita') * 3 + 500);
+	return { smetti };
+}
+
+/**
+ * La prima domanda: la casa e la frase della linea escono da ferme (`--t-uscita`; `tenuta` le tiene dove stavano all'invio), poi `cambia`, il
+ * turno sale (lo fa il turno, con `dopo: 'uscita'`) e la linea si disegna come all'arrivo. A destra niente si muove.
  */
 export async function passaggioPrimaDomanda(
 	cambia: () => Promise<void>,
-	posti: (number | null)[]
+	tenuta: { smetti: () => void } | null
 ): Promise<void> {
 	const escono = [q('#casa-inizio'), q('.linea__vuota')];
-	const vie = escono.map((el, i) => {
-		if (!el) return undefined;
-		const riferimento = i === 0 ? q('#casa-saluto') : el;
-		const partenza = posti[i === 0 ? 0 : 2];
-		const dy =
-			partenza !== null && partenza !== undefined && riferimento
-				? partenza - riferimento.getBoundingClientRect().top
-				: 0;
-		return el.animate(
-			[
-				{ opacity: 1, translate: `0 ${dy}px` },
-				{ opacity: 0, translate: `0 ${dy}px` }
-			],
-			{
-				duration: durata('--t-uscita'),
-				easing: token('--curva-sfuma-via') || 'ease',
-				fill: 'forwards'
-			}
-		);
-	});
+	const vie = escono.map((el) =>
+		el?.animate([{ opacity: 1 }, { opacity: 0 }], {
+			duration: durata('--t-uscita'),
+			easing: token('--curva-sfuma-via') || 'ease',
+			fill: 'forwards'
+		})
+	);
 	await fine(vie[0]);
 	await cambia();
 	for (const v of vie) v?.cancel();
+	tenuta?.smetti();
 	lineaCheSiDisegna();
 }
 

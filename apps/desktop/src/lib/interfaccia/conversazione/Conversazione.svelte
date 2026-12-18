@@ -45,7 +45,8 @@
 		passaggioPrimaDomanda,
 		passaggioVersoIlProgetto,
 		passaggioVersoLaCasa,
-		postiCheRestano
+		postiCheRestano,
+		tieniFermaLaCasa
 	} from '../../aspetto/passaggi';
 	import type { EsempiDellaCasa, StatoProgetto } from '../../lavoro/progetto';
 	import { sale } from '../../aspetto/transizioni';
@@ -267,6 +268,16 @@
 	 */
 	let primaVista = $state(untrack(() => primaDomanda));
 	/**
+	 * Gli esempi che la casa mostra. Quelli che la logica dice finché si vede la casa col progetto; nei passaggi non cambiano sotto gli occhi mentre
+	 * qualcosa sfuma: quando arriva il progetto (i progetti sfumano via) restano quelli di sempre fino al cambio di scena, e quando il progetto se ne va, o alla
+	 * prima domanda (la logica li riporta a quelli di sempre appena c'è un messaggio), restano quelli di prima (#426).
+	 */
+	let esempiVisti = $state(untrack(() => (primaVista ? esempi : 'generici')));
+	$effect(() => {
+		if (!inCasa || (primaVista && !primaDomanda)) return;
+		esempiVisti = primaVista ? esempi : 'generici';
+	});
+	/**
 	 * Si disegna la casa (sinistra): la chat vuota, o ancora per il tempo dell'uscita. Alla prima domanda della casa col progetto la chat ha già
 	 * il suo turno ma `primaVista` resta vera finché il passaggio non ha finito: la casa sfuma al suo posto, e il turno sale dopo (#426).
 	 */
@@ -281,13 +292,15 @@
 	});
 	/** La conversazione si mostra e la finestra non è dietro il cancello: da qui in avanti ogni cambio è un passaggio che si vede. */
 	const siVede = () => dentro && !ui.cancello && casaArrivata;
-	/** Dov'erano il saluto, il campo e la frase della linea prima che il campo si svuotasse (la prima domanda). */
-	let postiAllInvio: (number | null)[] = [];
+	/** La casa e la frase della linea tenute ferme dal momento dell'invio, finché il passaggio della prima domanda non ha finito (#426). */
+	let tenuta: { smetti: () => void } | null = null;
 	$effect(() => {
 		const voluta = primaDomanda;
 		const incasa = inCasa;
+		// anche ciò che si vede: finito un passaggio si rimette a confronto con la logica (due gesti di fila non lasciano la scena a metà)
+		const vista = primaVista;
 		untrack(() => {
-			if (voluta === primaVista) return;
+			if (voluta === vista) return;
 			const questo = ++passaggio;
 			const ancora = () => questo === passaggio;
 			if (!siVede() || document.hidden) {
@@ -311,7 +324,7 @@
 				void passaggioPrimaDomanda(async () => {
 					if (ancora()) primaVista = false;
 					await tick();
-				}, postiAllInvio);
+				}, tenuta);
 			}
 		});
 	});
@@ -770,7 +783,10 @@
 		opts?: { dettato?: boolean }
 	): void {
 		// la prima domanda della casa col progetto: la casa esce da dove si trova, non da dove la porta il campo che si svuota (#426)
-		if (primaVista) postiAllInvio = postiCheRestano();
+		if (primaVista) {
+			tenuta?.smetti();
+			tenuta = tieniFermaLaCasa(postiCheRestano());
+		}
 		const p = prendiParti?.() ?? null;
 		// la foto di una parte va all'AI e basta: nel turno la parte è il suo nome in parole, non un riquadro con una foto
 		// quasi trasparente (revisione estetica, c P2)
@@ -817,7 +833,7 @@
 {#if casaVista}
 	<Casa
 		ai={turno.ai.nome}
-		{esempi}
+		esempi={esempiVisti}
 		progetto={primaVista
 			? { nome: cartellaNome, cartella: turno.cartellaChat ?? '', stato: statoProgetto }
 			: undefined}

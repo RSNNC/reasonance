@@ -134,7 +134,8 @@
 				>
 			{/if}
 			<Icona nome="occhio" classe="tessera__segno" />
-			<b>{progetto.nome}</b><span>{detto}</span>
+			<b>{progetto.nome}</b>
+			<span>{detto}</span>
 		</button>
 	{/if}
 	<p class="casa__saluto" id="casa-saluto">{saluto}</p>

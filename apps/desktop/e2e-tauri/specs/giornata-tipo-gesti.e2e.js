@@ -87,6 +87,24 @@ async function laPagina() {
 const GERGO =
 	/os error|No such file|ENOENT|Could not connect|Connection refused|undefined|\[object/;
 
+/**
+ * Riaperta nel progetto (`reasonance .`) la casa è quella del progetto, con a destra il suo sito (#426): la chat di prima sta nella tessera di
+ * «I tuoi progetti», che si raggiunge dal menu del progetto («Aprirne uno riapre la sua ultima chat»).
+ */
+async function allaChatDiPrima() {
+	await (
+		await $('#palco')
+	).waitForDisplayed({
+		timeout: 20_000,
+		timeoutMsg: 'riaperta nel progetto, la destra non mostra il progetto'
+	});
+	await (await $('.testata__progetto')).click();
+	await (await perTesto('#menu-progetto .menu__voce b', 'I tuoi progetti')).click();
+	const tessera = await $('button.tessera[title="sito-statico"]');
+	await tessera.waitForDisplayed({ timeout: 20_000 });
+	await tessera.click();
+}
+
 describe('La giornata tipo, i gesti sbagliati (#426)', () => {
 	let finto;
 
@@ -165,9 +183,7 @@ describe('La giornata tipo, i gesti sbagliati (#426)', () => {
 		await browser.reloadSession();
 		await campo();
 		await foto('riaperta-dopo-chiusa-a-meta');
-		const tessera = await $('button.tessera[title="sito-statico"]');
-		await tessera.waitForDisplayed({ timeout: 20_000 });
-		await tessera.click();
+		await allaChatDiPrima();
 		await browser.waitUntil(async () => (await domande()).length >= 2, {
 			timeout: 15_000,
 			timeoutMsg: 'la chat di prima non è tornata'

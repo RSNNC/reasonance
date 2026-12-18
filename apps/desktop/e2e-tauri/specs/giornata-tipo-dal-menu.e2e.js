@@ -2,7 +2,7 @@ import { $, $$, browser, expect } from '@wdio/globals';
 import { execFileSync } from 'node:child_process';
 import { readlinkSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { campo, conClaude, log, nuovaChat, perTesto } from '../aiuti.js';
+import { campo, conClaude, log, perTesto } from '../aiuti.js';
 import { avviaFinto } from '../finti.mjs';
 
 // La giornata tipo (#426), la seconda strada: l'app aperta **dal menu** del computer, come la apre chi non usa il terminale. Nessuna
@@ -129,14 +129,18 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 			},
 			{ timeout: 20_000, interval: 250, timeoutMsg: 'il selettore del sistema non si è aperto' }
 		);
-		// la persona scrive il percorso (Ctrl L) e conferma; in «scegli una cartella» il secondo Invio apre la cartella corrente
 		x('windowfocus', '--sync', selettore);
-		x('key', '--clearmodifiers', 'ctrl+l');
-		x('type', '--delay', '30', DA_APRIRE);
-		await pausa(300);
+		await pausa(1000); // la finestra del sistema ha bisogno di un attimo prima di ascoltare la tastiera
+		// la persona scrive il percorso («/» apre la riga dell'indirizzo) e conferma con Invio, che sceglie la cartella
+		x('type', '--delay', '40', `${DA_APRIRE}/`);
+		await pausa(600);
 		x('key', '--clearmodifiers', 'Return');
-		await pausa(700);
-		if ([...finestre()].some((w) => w === selettore)) x('key', '--clearmodifiers', 'Return');
+		await pausa(1200);
+		// se la finestra c'è ancora (entrata nella cartella senza sceglierla) un secondo Invio la sceglie
+		if ([...finestre()].includes(selettore)) {
+			x('key', '--clearmodifiers', 'Return');
+			await pausa(1200);
+		}
 		await foto('apri-una-cartella-scelta');
 		// a destra il progetto, non «I tuoi progetti»; la testata dice la cartella
 		await browser.waitUntil(
@@ -222,8 +226,10 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 			timeoutMsg: 'riaperta dal menu, l’app non riporta la chat di prima con le sue due domande'
 		});
 		await foto('riaperta-la-chat');
-		// una chat nuova: la casa, con la tessera del progetto nato dalla prima domanda, che riporta alla sua chat
-		await nuovaChat();
+		// la casa con i progetti: dal menu del progetto («I tuoi progetti»; «Nuova chat» resta nel progetto, #426), con la tessera del progetto nato
+		// dalla prima domanda, che riporta alla sua chat
+		await (await $('.testata__progetto')).click();
+		await (await perTesto('#menu-progetto .menu__voce b', 'I tuoi progetti')).click();
 		// la tessera del progetto (l'altra tessera della casa è «Apri una cartella»): il nome è quello confermato alla prima domanda
 		const tessera = await $('button.tessera[title^="PROVA-SITO"]');
 		await tessera.waitForDisplayed({
