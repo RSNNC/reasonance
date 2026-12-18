@@ -171,3 +171,50 @@ test('il puntatore vero che passa sulla pagina non mette nessuna cornice al pass
 	await tick();
 	expect(cornici(), 'il puntatore vero è arrivato alla pagina').toHaveLength(0);
 });
+
+/**
+ * #428: il fuoco dentro il sito non arriva alla finestra che lo ospita, quindi il ponte dice Esc e Ctrl W / ⌘W. Dentro «Indica
+ * una parte» Esc resta `preview:esc` (smettere di indicare); fuori, è `preview:tasto`. Il messaggio dice solo il tasto: mai niente
+ * della pagina. I messaggi si leggono sulla finestra che ospita (qui la pagina che esegue i test).
+ */
+test('il ponte dice Esc e Ctrl W alla pagina che lo ospita, e solo il tasto', async () => {
+	const visti: Record<string, unknown>[] = [];
+	const ascolta = (e: MessageEvent) => {
+		if ((e.data as { source?: string } | null)?.source === 'reasonance-preview-evt')
+			visti.push(e.data as Record<string, unknown>);
+	};
+	window.parent.addEventListener('message', ascolta);
+	const tasto = (init: KeyboardEventInit) =>
+		document.dispatchEvent(
+			new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+		);
+	try {
+		// dentro «Indica una parte» (beforeEach) Esc smette di indicare: è `preview:esc`, e basta
+		tasto({ key: 'Escape' });
+		await tick();
+		await new Promise((r) => setTimeout(r, 50));
+		expect(visti.map((v) => v.type)).toEqual(['preview:esc']);
+		visti.length = 0;
+
+		window.postMessage({ source: CMD, type: 'preview:setMode', mode: 'browse' }, '*');
+		await tick();
+		tasto({ key: 'Escape' });
+		tasto({ key: 'w', ctrlKey: true });
+		tasto({ key: 'W', metaKey: true });
+		// non contano: tasto tenuto, Maiusc, Alt, una «w» sola, scrivere con un metodo di input
+		tasto({ key: 'Escape', repeat: true });
+		tasto({ key: 'w', ctrlKey: true, repeat: true });
+		tasto({ key: 'w', ctrlKey: true, shiftKey: true });
+		tasto({ key: 'w', ctrlKey: true, altKey: true });
+		tasto({ key: 'w' });
+		tasto({ key: 'Escape', isComposing: true });
+		await new Promise((r) => setTimeout(r, 50));
+		expect(visti).toEqual([
+			{ source: 'reasonance-preview-evt', type: 'preview:tasto', tasto: 'esc' },
+			{ source: 'reasonance-preview-evt', type: 'preview:tasto', tasto: 'chiudi' },
+			{ source: 'reasonance-preview-evt', type: 'preview:tasto', tasto: 'chiudi' }
+		]);
+	} finally {
+		window.parent.removeEventListener('message', ascolta);
+	}
+});

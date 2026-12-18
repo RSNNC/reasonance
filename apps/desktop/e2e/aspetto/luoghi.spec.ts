@@ -558,12 +558,18 @@ for (const tema of TEMI)
 			await page.keyboard.press('Escape');
 			await expect(indica).toHaveAttribute('aria-pressed', 'false');
 
-			// «In una finestra»: al posto della pagina, «Riportala qui» (al telefono non c'è)
+			// «In una finestra»: premuto, e al posto della pagina «Riportala nel risultato» (al telefono non c'è)
 			if (m.width >= 768) {
-				await page.locator('#palco').getByRole('button', { name: 'In una finestra' }).click();
+				const inFinestra = page.locator('#palco').getByRole('button', { name: 'In una finestra' });
+				await inFinestra.click();
 				await expect(page.getByText('La pagina è in una finestra sua')).toBeVisible();
+				await expect(inFinestra).toHaveAttribute('aria-pressed', 'true');
 				await guarda(page, 'finestra', tema, m);
-				await page.getByRole('button', { name: 'Riportala qui' }).click();
+				await page.getByRole('button', { name: 'Riportala nel risultato' }).click();
+				// la pagina è tornata; nel campo aspettano le due parti indicate, e il fuoco va al campo, dove si scrive (eccezione
+				// del disegno, giudizio #428/#430 M2: senza parti andrebbe su «In una finestra», e lo prova la persona non aziendale)
+				await expect(inFinestra).toHaveAttribute('aria-pressed', 'false');
+				await expect(campo(page)).toBeFocused();
 				await expect(pagina.getByRole('heading', { name: 'Benvenuto nel sito' })).toBeVisible();
 			}
 

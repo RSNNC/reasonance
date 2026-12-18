@@ -50,7 +50,8 @@
 		onStartDev,
 		onCartella,
 		senzaStrumenti,
-		pilota = true
+		pilota = true,
+		onTasto
 	}: {
 		store: PreviewStore;
 		/** La cartella del progetto della chat: la miniatura della casa si salva per lei. */
@@ -70,6 +71,11 @@
 		senzaStrumenti?: string | undefined;
 		/** La pagina presta la sua finestra ai comandi del browser dell'AI (#249): sì nel risultato, no nella finestra staccata. */
 		pilota?: boolean;
+		/**
+		 * Esc (fuori da «Indica una parte») o Ctrl W / ⌘W premuti con il fuoco dentro il sito: il ponte lo dice (`preview:tasto`) e la
+		 * pagina lo passa a chi la contiene. La finestra staccata riporta la pagina (#428); nel risultato nessuno lo ascolta.
+		 */
+		onTasto?: ((tasto: 'esc' | 'chiudi') => void) | undefined;
 	} = $props();
 
 	// ---------- Due cornici per il taglio: la pagina nuova si carica dietro, poi prende il posto ----------
@@ -243,6 +249,8 @@
 				);
 			}
 		} else if (d.type === 'preview:esc') smettiDiIndicare();
+		else if (d.type === 'preview:tasto' && (d.tasto === 'esc' || d.tasto === 'chiudi'))
+			onTasto?.(d.tasto);
 	}
 
 	// La foto per la casa: quando il sito è pronto e si è assestato, una volta per sorgente.

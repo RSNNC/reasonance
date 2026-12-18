@@ -301,6 +301,25 @@
 		await tick();
 		document.querySelector<HTMLElement>('#palco .anteprima__chiudi')?.focus();
 	}
+	/**
+	 * La pagina è tornata dalla finestra sua (#428: il comando nella sua testata, Esc, Ctrl W, la × del sistema, «Riportala nel
+	 * risultato» qui): se nel campo aspettano parti indicate il fuoco va al campo (lì sono, e lì si scrive); se no su «In una
+	 * finestra», il comando che l'aveva staccata. Lo dice anche al lettore di schermo. Si guarda il contatore `ritorni` e non
+	 * `staccata`: una finestra che non è mai riuscita ad aprirsi non è «tornata».
+	 */
+	let ritorniVisti = untrack(() => finestra.ritorni);
+	$effect(() => {
+		const r = finestra.ritorni;
+		if (r === ritorniVisti) return;
+		ritorniVisti = r;
+		void tick().then(() => {
+			const conParti = untrack(() => previewStore.selected.length) > 0;
+			document
+				.querySelector<HTMLElement>(conParti ? '#domanda' : '#palco [data-stacca]')
+				?.focus({ preventScroll: true });
+			annuncia(m.app_palco_pagina_tornata());
+		});
+	});
 	/** Un link a un sito di questo computer, in una risposta (#425): il sito nell'anteprima, e l'anteprima davanti. */
 	async function apriSito(indirizzo: string): Promise<void> {
 		await finestra.apriSito(indirizzo);

@@ -286,7 +286,7 @@
    Regola: «In una finestra» stacca la pagina dal risultato e la mette in una finestra sua (nell'app una finestra del
    sistema; qui disegnata sopra il lavoro, con la sua barra, e si sposta trascinando la barra). Nella finestra si indicano
    le parti come nel risultato: arrivano nel campo della chat da cui la pagina viene («La richiesta va nella chat di …»).
-   Al posto del risultato resta una frase con «Riportala qui». Movimento: la finestra si stacca dal posto del risultato
+   Al posto del risultato resta una frase con «Riportala nel risultato». Movimento: la finestra si stacca dal posto del risultato
    e va al suo (500 ms, curva d'entrata); riportandola fa la strada al contrario. Al telefono non c'è: il risultato è già
    a tutto schermo. Fonte: la funzione del prodotto (D5, `PalcoAnteprima` in una finestra sua); la finestra disegnata
    ha la barra della finestra di Reasonance (G3). */
@@ -313,6 +313,30 @@
 .staccata__testa { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); padding: var(--s-2) var(--s-3) var(--s-2) var(--s-2); }
 .staccata__nota { color: var(--c-testo-3); font-size: var(--testo-piccolo); }
 .staccata__nota b { color: var(--c-testo-2); font-weight: var(--peso-medio); }
+/* #428 (17/12/2026): la finestra si chiude da sé, sempre. Nell'app è una finestra del sistema, e un gestore delle finestre può non
+   disegnarle nessuna barra (KDE su Wayland senza decorazioni, un gestore a tasselli): la via del ritorno sta nella sua testata, non
+   in quella del sistema. In fondo a destra, dopo la nota che dice dove va la richiesta, «Riportala nel risultato»: il comando con il
+   filetto (il solo della testata), l'icona del ritorno; è la stessa forma e lo stesso posto di «Torna alla chat» del risultato a tutto
+   schermo (anteprima.css, al telefono): due superfici dello stesso tipo, la pagina che ha preso tutta la finestra. Esc (se «Indica una
+   parte» è spento; se no Esc lo spegne prima, come nella regola di Esc) e Ctrl W (⌘W sul Mac) fanno lo stesso. La pagina torna nel
+   risultato, la finestra si chiude, la finestra di Reasonance torna davanti con il fuoco su «In una finestra», il comando che l'aveva
+   staccata (se nel campo aspettano parti indicate, il fuoco va al campo: giudizio #428/#430 M2). La riga va a capo prima di stringere
+   il comando: il comando non va mai a capo e resta in fondo a destra. */
+.staccata__fine { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-2) var(--s-4); min-width: 0; margin-inline-start: auto; }
+.staccata__fine .staccata__nota { text-align: end; }
+/* Giudizio #428/#430 M4: quando la testata non sta su una riga (finestra stretta, testo grande: a 800 px col testo al 200% erano tre
+   righe, 231 px su 600), i due comandi restano sulla prima riga, «Indica una parte» a sinistra e il ritorno a destra, e la nota va
+   sotto, a sinistra, sotto il comando che manda le parti: due righe. La soglia (--testata-staccata-stretta, token.css) è la larghezza della riga
+   intera (Indica, la nota, il ritorno, gli spazi: circa 42 rem) e cresce col testo (rem). */
+.staccata__testa { container: staccata-testa / inline-size; }
+@container staccata-testa (max-width: 44rem) { /* --testata-staccata-stretta (token.css) */
+  .staccata__fine { display: contents; }
+  .staccata__fine [data-riporta] { margin-inline-start: auto; }
+  .staccata__fine .staccata__nota { order: 1; flex-basis: 100%; text-align: start; }
+}
+/* la finestra com'è nell'app, a tutta finestra, dove il sistema non disegna una barra (#finestra-sola): la barra disegnata non c'è */
+:root[data-finestra-sola] .staccata { inset: 0; width: auto; height: auto; border-radius: 0; box-shadow: none; grid-template-rows: auto minmax(0, 1fr); z-index: 60; }
+:root[data-finestra-sola] .staccata__barra { display: none; }
 .staccata__posto { display: grid; min-height: 0; padding: 0 var(--s-3) var(--s-3); }
 .staccata__posto > .anteprima__finestra { box-shadow: 0 0 0 var(--filetto) var(--c-linea); }
 @media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) { [data-stacca] { display: none !important; } }

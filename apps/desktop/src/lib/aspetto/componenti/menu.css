@@ -154,10 +154,38 @@ button.menu__voce:hover, a.menu__voce:hover { background: var(--c-fondo); }
   .interruttore::before { content: ""; position: absolute; inset: min(0px, calc((var(--s-6) - var(--bersaglio-tocco)) / 2)) min(0px, calc((var(--s-10) - var(--bersaglio-tocco)) / 2)); }
 }
 
+/* ── Il menu dei comandi (#430, 17/12/2026): «Altro sulla pagina» ─────────────────────────────────────────────────────────────
+   Regola: un menu che continua una barra di comandi parla come la barra. Le voci sono comandi, non scelte: una riga sola, l'icona
+   davanti nel grigio dei comandi discreti (come «Indica una parte» e «In una finestra» accanto), il nome nel testo; righe alte quanto
+   un comando (--comando-altezza; al tocco --comando-tocco). L'azione che cambia qualcosa (Spegni il sito) sta dopo un filetto, come
+   l'ultima voce del menu «…» di R03 (Duplicate dopo il filetto; le voci con l'icona davanti su una riga sono lo stesso tratto). La
+   larghezza è quella delle voci (mai oltre --scheda-larghezza: lì il nome va a capo). Il dettaglio da programmatore (l'indirizzo,
+   D10) non sta più sotto una voce: in fondo, dopo un filetto, nella nota piccola del menu, nel carattere del testo, e si seleziona
+   per copiarlo. Il menu si allinea al bordo destro del suo comando quando a sinistra uscirebbe dalla finestra (app.js, `apriMenu`):
+   sta dentro la pagina. Movimento: quello dei menu (sopra). */
+.menu--comandi { width: max-content; max-width: min(var(--scheda-larghezza), calc(var(--larghezza-finestra) - var(--s-4))); gap: 0; padding: var(--s-2) var(--s-1); } /* in alto e in basso il respiro dei menu (--s-2), di lato stretto: le voci arrivano quasi al bordo come in R03 (provati --s-1 e --s-2: abbozzi/z-respiro.png) */
+.menu--comandi .menu__voce { justify-content: flex-start; gap: var(--s-2); min-height: var(--comando-altezza); padding: var(--s-1) var(--s-3) var(--s-1) var(--s-2); }
+.menu--comandi .menu__voce > .icona { color: var(--c-testo-3); opacity: 1; transition: color var(--t-rapido) var(--curva-standard); }
+.menu--comandi button.menu__voce:not([aria-disabled="true"]):is(:hover, [data-mostra="sopra"]) > .icona { color: var(--c-testo-2); }
+.menu--comandi .menu__voce[data-mostra="sopra"] { background: var(--c-fondo); } /* [data-mostra]: lo stato fermo, per il catalogo */
+.menu--comandi .menu__voce[data-mostra="fuoco"] { outline: var(--anello) solid var(--c-accento); outline-offset: calc(-1 * var(--anello)); }
+.menu--comandi .menu__voce[aria-disabled="true"] > .icona { opacity: 0.6; }
+/* Giudizio #428/#430 M1: la voce spenta si legge spenta tutta, nome compreso, nel grigio dei comandi spenti della barra (.comando[aria-disabled]:
+   --c-testo-3); nei colori forzati nel colore di sistema di ciò che non si usa (--fc-spento, GrayText) */
+.menu--comandi .menu__voce[aria-disabled="true"] b { color: var(--c-testo-3); }
+@media (forced-colors: active) { .menu--comandi .menu__voce[aria-disabled="true"], .menu--comandi .menu__voce[aria-disabled="true"] :is(b, .icona) { color: var(--fc-spento); } }
+.menu__filo { margin: var(--s-2) calc(-1 * var(--s-1)); border: 0; border-top: var(--filetto) solid var(--c-linea); }
+.menu__indirizzo { padding: var(--s-1) var(--s-2) var(--s-1); color: var(--c-testo-3); font-size: var(--testo-minimo); user-select: text; overflow-wrap: anywhere; }
+.menu__indirizzo span { color: var(--c-testo-2); }
+@media (pointer: coarse) { .menu--comandi .menu__voce { min-height: var(--comando-tocco); } }
+.menu--comandi .menu__voce:focus-visible { outline-offset: calc(-1 * var(--anello)); } /* il menu stretto (padding --s-1) taglierebbe l'anello di fuori: dentro, come nella barra della finestra staccata */
+
 @media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
   .menu { left: var(--s-2) !important; right: var(--s-2); width: auto; top: auto !important; bottom: var(--s-2); max-height: var(--menu-telefono-altezza); }
 }
 :where(:root[data-stretta]) .menu { left: var(--s-2) !important; right: var(--s-2); width: auto; top: auto !important; bottom: var(--s-2); max-height: var(--menu-telefono-altezza); } /* P12: lo stesso con la misura vera ([data-stretta]) */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) { .menu--comandi { max-width: none; } }
+:where(:root[data-stretta]) .menu--comandi { max-width: none; } /* #430: al telefono anche il menu dei comandi è il foglio intero dal basso */
 
 /* L'errore del campo della conferma (primo invio: nome vuoto, già usato, con segni che il computer non accetta, cartella
    che non si crea): una frase sotto il campo, nel colore dell'errore, con il recupero accanto; il campo prende il bordo

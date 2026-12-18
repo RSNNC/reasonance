@@ -62,6 +62,13 @@ export interface PreviewPartsSyncPayload {
 	segnati: string[];
 }
 
+/**
+ * Evento Tauri: **finestra staccata → finestra principale**, «Riportala nel risultato» (il comando nella testata, Esc, Ctrl W o
+ * ⌘W: #428). La finestra staccata non ha altro potere che parlare sul bus (la sua capability concede solo gli eventi): è la finestra
+ * principale che chiude quella staccata, riporta la pagina nel risultato, si porta davanti e dà il fuoco. Non porta niente.
+ */
+export const PREVIEW_RIPORTA_EVENT = 'reasonance://preview-riporta';
+
 export interface SetModeCmd {
 	source: typeof PREVIEW_CMD;
 	type: 'preview:setMode';
@@ -149,13 +156,24 @@ export interface EscEvt {
 	source: typeof PREVIEW_EVT;
 	type: 'preview:esc';
 }
+/**
+ * Un tasto che la finestra staccata prende anche con il fuoco dentro la pagina del sito (#428): `esc` (fuori da «Indica una parte»,
+ * dove Esc è `preview:esc`) e `chiudi` (Ctrl W, ⌘W). Il fuoco dentro una pagina di un'altra origine non arriva alla finestra che
+ * la ospita: il ponte lo dice, e dice solo questo, mai altro della pagina. Chi non lo ascolta (il risultato della finestra principale)
+ * non fa niente.
+ */
+export interface TastoEvt {
+	source: typeof PREVIEW_EVT;
+	type: 'preview:tasto';
+	tasto: 'esc' | 'chiudi';
+}
 /** Un link verso un sito su internet, cliccato nella pagina: si apre nel browser della persona (RSNNC/reasonance#3). */
 export interface ExternalEvt {
 	source: typeof PREVIEW_EVT;
 	type: 'preview:external';
 	url: string;
 }
-export type PreviewEvent = ReadyEvt | SelectedEvt | EscEvt | ExternalEvt;
+export type PreviewEvent = ReadyEvt | SelectedEvt | EscEvt | TastoEvt | ExternalEvt;
 
 /** Type-guard: messaggio proveniente dall'anteprima (filtra il rumore di altri postMessage). */
 export function isPreviewEvent(d: unknown): d is PreviewEvent {

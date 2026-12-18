@@ -17,6 +17,7 @@
 		etichetta,
 		ruolo = 'menu',
 		id,
+		variante,
 		children
 	}: {
 		aperto?: boolean;
@@ -26,6 +27,11 @@
 		/** `dialog` per i menu del disegno che hanno dentro scelte e titoli («Chi lavora con te», «Dove lavoriamo»). */
 		ruolo?: 'menu' | 'dialog';
 		id?: string | undefined;
+		/**
+		 * `comandi`: il menu della famiglia della barra (`menu--comandi`: voci su una riga con l'icona davanti, il filetto prima
+		 * dell'azione che cambia qualcosa, una nota in fondo), largo quanto le sue voci (#430, il «…» della pagina).
+		 */
+		variante?: 'comandi' | undefined;
 		children: Snippet;
 	} = $props();
 
@@ -34,6 +40,8 @@
 	let y = $state(0);
 	/** L'altezza massima in pixel, solo quando il menu è più alto della finestra e sta accanto al comando o scorre dentro (`menu.css` ha la sua di serie). */
 	let altezzaMax = $state<number | undefined>();
+
+	const siVede = (el: HTMLElement): boolean => el.checkVisibility?.() ?? !el.closest('[hidden]');
 
 	function chiudi(): void {
 		aperto = false;
@@ -60,7 +68,10 @@
 			const c = carta?.getBoundingClientRect();
 			const margine = parseFloat(getComputedStyle(document.documentElement).fontSize) / 2;
 			if (c && r) {
-				if (c.right > innerWidth - margine) x = Math.max(margine, innerWidth - margine - c.width);
+				// nasce dal bordo sinistro del suo comando; se così uscirebbe dalla finestra si allinea al bordo destro del comando e si
+				// apre verso l'interno (#430: il «…» in fondo alla testata; prima il menu andava oltre il comando e oltre la pagina)
+				if (c.right > innerWidth - margine)
+					x = Math.min(Math.max(margine, r.right - c.width), innerWidth - margine - c.width);
 				if (!stretta() && c.bottom > innerHeight - margine) {
 					const su = r.top - c.height - stacco;
 					if (su >= margine) y = su;
@@ -83,9 +94,17 @@
 					}
 				}
 			}
+			// Il fuoco entra sempre nel menu (giudizio #428/#430 I1 e N1): sulla voce scelta, se no sulla prima che si usa, se no sulla
+			// prima (anche spenta: si legge perché). Contano solo le voci che si vedono: `focus()` su un elemento nascosto non fa niente
+			// e il fuoco resterebbe sul comando (in «Dove lavoriamo» di una chat il radio scelto stava nel gruppo della casa, nascosto).
+			const voce = (selettore: string) =>
+				[...(carta?.querySelectorAll<HTMLElement>(selettore) ?? [])].find(siVede);
 			(
-				carta?.querySelector<HTMLElement>('[aria-checked="true"]') ??
-				carta?.querySelector<HTMLElement>('button:not([disabled]), a[href]')
+				voce('[aria-checked="true"]:not([aria-disabled="true"])') ??
+				voce(
+					'button:not([disabled]):not([aria-disabled="true"]), a[href]:not([aria-disabled="true"])'
+				) ??
+				voce('button:not([disabled]), a[href]')
 			)?.focus();
 		});
 		const fuori = (e: PointerEvent) => {
@@ -102,6 +121,7 @@
 		bind:this={carta}
 		{id}
 		class="menu"
+		class:menu--comandi={variante === 'comandi'}
 		role={ruolo}
 		aria-label={etichetta}
 		style:--x="{x}px"

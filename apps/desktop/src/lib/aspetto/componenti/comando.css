@@ -47,6 +47,9 @@ a.comando { text-decoration: none; }
 .comando--pericolo:hover { --comando-fondo: var(--c-errore); --comando-bordo: var(--c-testo); } /* P19 (giudizio #373): puntato, il fondo chiaro di .comando:hover vinceva su quello rosso e il testo restava bianco: un riquadro vuoto proprio nel clic più grave; come il primario, il fondo resta e il filetto passa al colore del testo */
 .comando--discreto { --comando-fondo: transparent; --comando-bordo: transparent; --comando-testo: var(--c-testo-3); padding: 0 var(--s-2); }
 .comando--discreto:hover { --comando-fondo: var(--c-superficie-alta); --comando-bordo: transparent; --comando-testo: var(--c-testo); }
+/* #430: un comando discreto che apre un menu («…», «Altro sulla pagina») resta acceso finché il suo menu è aperto, come il nome del progetto
+   (composizione.css, .testata__progetto[aria-expanded]): si vede da dove il menu è nato */
+.comando--discreto[aria-haspopup][aria-expanded="true"] { --comando-fondo: var(--c-superficie-alta); --comando-testo: var(--c-testo); }
 .comando--icona { width: var(--comando-altezza); padding: 0; }
 .comando--ritorno { --comando-fondo: var(--c-ritorno-velo); --comando-bordo: transparent; --comando-testo: var(--c-ritorno); }
 .comando--ritorno:hover { --comando-fondo: var(--c-ritorno-velo); --comando-bordo: var(--c-ritorno-forte); }
@@ -67,4 +70,5 @@ a.comando { text-decoration: none; }
    dell'accento; col sistema che rende i bordi tutti uguali non si vedeva più se era acceso. Acceso si riempie del colore d'evidenza. */
 @media (forced-colors: active) {
   .comando[aria-pressed="true"] { forced-color-adjust: none; background: var(--fc-evidenza); border-color: var(--fc-evidenza); color: var(--fc-testo-evidenza); }
+  .comando[aria-disabled="true"] { color: var(--fc-spento); border-color: var(--fc-spento); } /* giudizio #428/#430: lo spento via aria (il «…» col sito spento) come lo spento vero, che il sistema già dipinge in GrayText */
 }

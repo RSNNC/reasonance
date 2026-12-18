@@ -419,6 +419,7 @@
 @custom-media --bassa-tocco (max-height: 28rem) and (pointer: coarse); /* scelta (P7): lo schermo basso al tocco (il telefono girato, 844×390; 412×915 girato: 412) prende la forma del telefono, come fa già il prodotto (progetto.md, «La finestra stretta»: «sotto i 700 px o con lo schermo basso e il tocco»). 28 rem = 448 px: sotto c'è ogni telefono girato, sopra ogni tablet girato (820×1180 → 820) */
 @custom-media --bassa-telefono (max-width: 48rem) and (max-height: 30rem); /* scelta (P7): nella forma del telefono sotto i 480 px d'altezza (326×326, lo zoom al 200% di 360×760 = 180×380) la finestra scorre tutta insieme come con il testo grande: app.js mette data-bassa */
 @custom-media --turni-stretti (max-width: 20rem); /* scelta (P7, usata come @container turni): la lista della conversazione sotto i 320 px (800×600: 272 px) dà alla scheda d'errore anche la colonna dell'ora */
+@custom-media --testata-staccata-stretta (max-width: 44rem); /* scelta (giudizio #428/#430 M4, usata come @container staccata-testa): la testata della finestra staccata su una riga vuole circa 42 rem (Indica, la nota, «Riportala nel risultato», gli spazi); sotto i 44 rem i due comandi stanno in prima riga e la nota sotto: a 800×600 col testo al 200% la testata passa da tre righe (231 px) a due (151 px) */
 
 /* P12: la forma della finestra con la misura vera del testo (forma.js mette data-stretta e gli altri attributi della radice) */
 :root {
