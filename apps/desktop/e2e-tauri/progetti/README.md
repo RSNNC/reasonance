@@ -6,3 +6,7 @@ preparazione. `senza-account.mjs` ne fa una copia fresca a ogni giro e lancia l'
 
 - `sito-statico/`: un sito di tre file (HTML e CSS), il caso più comune di chi chiede «fammi vedere la pagina».
   La parola `GIORNATA-TIPO-SITO` nella pagina dice alla prova che l'anteprima mostra il sito del progetto e non altro.
+- `bottega-npm/`: un progetto con `package.json` e lo script `dev` che accende il suo server, come uno fatto con Vite (qui
+  il server è `python3 -u -m http.server`, così non servono pacchetti da scaricare; `-u` perché scriva subito l'indirizzo,
+  come Vite: l'app lo aspetta nell'output). Col sito spento l'anteprima propone
+  «Avvia il progetto» con `npm run dev`. La parola `GIORNATA-TIPO-NPM` dice che si vede il sito del progetto.

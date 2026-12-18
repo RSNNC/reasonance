@@ -1,0 +1,7 @@
+{
+	"name": "bottega",
+	"private": true,
+	"scripts": {
+		"dev": "python3 -u -m http.server 18794 --bind 127.0.0.1"
+	}
+}

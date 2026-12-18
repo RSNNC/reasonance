@@ -66,6 +66,17 @@ persona senza argomenti, il progetto nasce dalla prima domanda («Come chiamo la
 acceso dall'agente nella cartella nuova, la finestra stretta a 800×600 a metà lavoro, la riapertura che riporta la chat e la tessera del
 progetto nella casa. Il finto modello salta i messaggi `system` che Claude Code mette in coda alla prima richiesta di una sessione.
 
+**I gesti sbagliati** (`specs/giornata-tipo-gesti.e2e.js`, `--solo giornata-tipo-gesti`, stesso avvio dal terminale): scrivere la domanda
+dopo e premere Invio mentre l'AI lavora (frase-spia `PROVA-LENTO <secondi>` del finto modello), chiudere l'app a metà di un lavoro e
+riaprirla, il sito dell'agente spento e un suo link cliccato, `reasonance .` lanciata due volte, la cartella del progetto spostata con
+l'app aperta. Il primo giro (18/12/2026) ha trovato la domanda lasciata senza una parola dopo la chiusura e la cartella spostata detta
+con «os error 2».
+
+**Un progetto npm** (`specs/giornata-tipo-progetto-npm.e2e.js`, `--solo giornata-tipo-progetto-npm`, progetto `progetti/bottega-npm`):
+la prima domanda, «Avvia il progetto» col doppio clic (un server solo), la chiusura con la × della barra (non la sessione delle prove,
+che uccide il processo) dopo la quale nessun processo nato dall'app resta acceso, e la riapertura che propone di nuovo di avviarlo. Il
+primo giro ha trovato il server del progetto che restava acceso a app chiusa, contro la promessa del pannello.
+
 ## Prove a richiesta, senza account (finti server)
 
 **Tutte insieme:** `node apps/desktop/e2e-tauri/senza-account.mjs` (lo fa anche `pnpm collauda`, passo «coi finti server»):

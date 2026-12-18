@@ -28,12 +28,12 @@ import { nelMioTurno } from './turno.mjs';
 const DESKTOP = resolve(import.meta.dirname, '..');
 const casa = (nome) => mkdtempSync(join(tmpdir(), `reasonance-e2e-${nome}-`));
 
-/** `cd sito-statico && reasonance .` in una copia fresca del progetto (la giornata tipo dal terminale e i suoi gesti sbagliati). */
-function giornataDalTerminale() {
+/** `cd <progetto> && reasonance .` in una copia fresca di un progetto di `progetti/` (la giornata tipo dal terminale). */
+function giornataDalTerminale(nome = 'sito-statico') {
 	// una copia fresca del progetto, com'è sul computer di una persona: nessun file di prova dentro
 	const radice = casa('giornata');
-	const progetto = join(radice, 'sito-statico');
-	cpSync(join(import.meta.dirname, 'progetti', 'sito-statico'), progetto, { recursive: true });
+	const progetto = join(radice, nome);
+	cpSync(join(import.meta.dirname, 'progetti', nome), progetto, { recursive: true });
 	// il «browser del sistema»: un `xdg-open` finto, primo nel PATH, che annota che cosa gli si chiede di aprire
 	const d = casa('apri');
 	writeFileSync(join(d, 'xdg-open'), '#!/bin/sh\necho "$*" >> "$(dirname "$0")/aperti.log"\n');
@@ -135,13 +135,19 @@ const GRUPPI = [
 		nome: 'la giornata tipo: l’app aperta dal terminale dentro un progetto vero, con Claude vera (#426, D-Bus privato)',
 		specs: ['giornata-tipo'],
 		prima: ['dbus-run-session', '--'],
-		env: giornataDalTerminale
+		env: () => giornataDalTerminale()
 	},
 	{
 		nome: 'la giornata tipo, i gesti sbagliati: mentre l’AI lavora, l’app chiusa a metà, il sito spento, due avvii, la cartella spostata (#426, D-Bus privato)',
 		specs: ['giornata-tipo-gesti'],
 		prima: ['dbus-run-session', '--'],
-		env: giornataDalTerminale
+		env: () => giornataDalTerminale()
+	},
+	{
+		nome: 'la giornata tipo con un progetto npm: «Avvia il progetto», il doppio clic, il server spento quando si chiude (#426, D-Bus privato)',
+		specs: ['giornata-tipo-progetto-npm'],
+		prima: ['dbus-run-session', '--'],
+		env: () => giornataDalTerminale('bottega-npm')
 	},
 	{
 		nome: 'la giornata tipo dal menu: l’app aperta senza cartella, il progetto nasce dalla prima domanda (#426, D-Bus privato)',

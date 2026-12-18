@@ -367,7 +367,8 @@ pub async fn start(
                 .lock()
                 .map(|g| g.join("\n"))
                 .unwrap_or_default();
-            let _ = child.kill().await;
+            // tutto il gruppo, come `stop`: uccidere solo `npm` lasciava vivo il server vero, che magari stava solo zitto
+            stop(&mut child, pid).await;
             Err(if tail.trim().is_empty() {
                 parola!("rust_devserver_senza_indirizzo", comando = command_line)
             } else {
@@ -393,6 +394,16 @@ pub async fn stop(child: &mut tokio::process::Child, pid: u32) {
             .await;
     }
     let _ = child.kill().await;
+}
+
+/// All'uscita dell'app (`RunEvent::Exit`): il dev-server avviato da noi si spegne con il suo albero. Il pannello lo promette
+/// («lo spengo quando chiudi»), ma l'uscita di Tauri non fa scattare il `kill_on_drop` e il server, capo del suo gruppo, restava
+/// acceso (trovato dalla giornata tipo con un progetto npm, #426, 18/12/2026).
+pub fn spegni_all_uscita(state: &DevServerState) {
+    let preso = state.0.try_lock().ok().and_then(|mut g| g.take());
+    if let Some((mut child, pid)) = preso {
+        tauri::async_runtime::block_on(stop(&mut child, pid));
+    }
 }
 
 // ── comandi Tauri ──────────────────────────────────────────────────────────────────────────────

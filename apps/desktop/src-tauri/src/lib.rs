@@ -313,8 +313,22 @@ pub fn run() {
 			tts::tts_speak,
 			tts::tts_stop
 		])
-		.run(tauri::generate_context!())
-		.expect("errore nell'avvio dell'applicazione Tauri");
+		.build(tauri::generate_context!())
+		.expect("errore nell'avvio dell'applicazione Tauri")
+		.run(|app, evento| {
+			if let tauri::RunEvent::Exit = evento {
+				spegni_all_uscita(app);
+			}
+		});
+}
+
+/// Chiusa l'app (la × della barra, Alt F4, l'ultima finestra), niente resta acceso a nome suo: le CLI degli agenti con i loro alberi
+/// (un'AI al lavoro continuerebbe a spendere a finestra chiusa) e il server del progetto avviato da «Avvia il progetto» («lo spengo
+/// quando chiudi»). L'uscita di Tauri non fa scattare il `kill_on_drop` di tokio (giornata tipo, #426, 18/12/2026).
+fn spegni_all_uscita(app: &tauri::AppHandle) {
+	use tauri::Manager;
+	app.state::<agent::AgentState>().abbatti_tutte();
+	dev_server::spegni_all_uscita(&app.state::<dev_server::DevServerState>());
 }
 
 #[cfg(test)]
