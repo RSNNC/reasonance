@@ -12,6 +12,7 @@
 	import Icona from '../../aspetto/Icona.svelte';
 	import type { NomeIcona } from '../../aspetto/icone';
 	import { durata, ridotto, spostamento, token } from '../../aspetto/movimento';
+	import { tieniGliEsempi } from '../../aspetto/esempi';
 	import { postiCheRestano, scivolaDa, senzaBarraPerUnPo } from '../../aspetto/passaggi';
 	import { composerDraft } from '../../chat/composerDraft.svelte';
 	import { annuncia } from '../../annunci.svelte';
@@ -172,7 +173,13 @@
 	}
 </script>
 
-<section class="casa__inizio" id="casa-inizio" aria-labelledby="casa-saluto">
+<!-- gli esempi sono quanti ne stanno interi sopra il campo (`aspetto/esempi.ts`, #434): si rifà quando cambiano gli esempi o la figurina -->
+<section
+	class="casa__inizio"
+	id="casa-inizio"
+	aria-labelledby="casa-saluto"
+	use:tieniGliEsempi={{ esempi, rigaVista, stato: progetto?.stato }}
+>
 	{#if progetto}
 		<!-- visibile solo dove il risultato non è in vista (casa.css, `.tessera--progetto`); apre il foglio «La pagina» -->
 		<button

@@ -4,6 +4,7 @@ import { chiamate, computer, MODELLI_CON_LIVELLI } from './computer';
 import { curriculum } from '../fixtures/documenti';
 import {
 	aggiungiAccount,
+	avvisiNonCopronoLeTestate,
 	campo,
 	codexAnnullatoDaUnAltroAccesso,
 	conversazione,
@@ -419,3 +420,84 @@ for (const [stato, parole, finto] of [
 		await expect(page.locator('[data-tessera-progetto]')).toHaveCount(0);
 		expect(errori, 'errori della pagina').toEqual([]);
 	});
+
+// #432 (`percorso-v1.8.33`): dal telefono, «Apri nel browser» dal «…» della pagina a foglio aperto. L'avviso sta dentro la pagina, non copre «Torna alla
+// chat» né le tre viste; chiudendo il foglio scivola sotto la testata della chat (dove prima copriva «Nuova chat» e «La pagina») e non copre niente. Il
+// tocco non lo ferma: il suo tempo si ferma solo col fuoco (un tocco su un comando) o col puntatore che si muove, e il telefono non ha il puntatore.
+test('«Apri nel browser» dal foglio della pagina: l’avviso non copre i comandi, e chiuso il foglio sta sotto la testata della chat (Pixel 7, #432)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		apertaDa: { cartella: CARTELLA_AL_TELEFONO },
+		progettoAvviabile: 'npm run dev'
+	});
+	await page.goto('/');
+	await page.locator('[data-tessera-progetto]').tap();
+	const palco = page.locator('#palco');
+	await expect(palco).toBeVisible();
+	await palco.getByRole('button', { name: 'Altro sulla pagina' }).tap();
+	await page
+		.getByRole('dialog', { name: 'Altro sulla pagina' })
+		.getByRole('button', { name: /Apri nel browser/ })
+		.tap();
+	const avviso = page.locator('.avviso', { hasText: 'Ho chiesto al browser di aprirlo' });
+	await expect(avviso).toBeVisible();
+	expect(await avvisiNonCopronoLeTestate(page), 'foglio aperto').toEqual([]);
+	await foto(page, 'telefono-android', 'avviso-foglio-aperto');
+	// chiuso il foglio, l'avviso sta sotto la testata della chat e non la copre
+	await page.getByRole('button', { name: 'Torna alla chat' }).tap();
+	await expect(palco).toBeHidden();
+	await expect(avviso).toBeVisible();
+	expect(await avvisiNonCopronoLeTestate(page), 'foglio chiuso').toEqual([]);
+	const sotto = await page.evaluate(() => ({
+		avviso: document.querySelector('.avviso')!.getBoundingClientRect().top,
+		testata: document.querySelector('.conversazione__testa')!.getBoundingClientRect().bottom
+	}));
+	expect(sotto.avviso, 'sotto la testata della chat').toBeGreaterThanOrEqual(sotto.testata);
+	await foto(page, 'telefono-android', 'avviso-foglio-chiuso');
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #434 (`percorso-v1.8.33`): dal telefono col testo grande (175%) gli esempi della casa non restano tagliati dal campo: si mostrano solo quelli che
+// stanno interi (la frase sotto il saluto non c'è, il campo dice già la stessa cosa) e, se nessuno ci sta, il taglio cade fra un blocco e l'altro.
+test('la casa col progetto col testo al 175%: nessun esempio e nemmeno il saluto restano tagliati dal campo (Pixel 7, #434)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => {
+		localStorage.setItem('reasonance.benvenuto', 'si');
+		localStorage.setItem('reasonance-font-size', 'xxlarge');
+	});
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		apertaDa: { cartella: CARTELLA_AL_TELEFONO },
+		progettoAvviabile: 'npm run dev'
+	});
+	await page.goto('/');
+	await expect(page.locator('[data-tessera-progetto]')).toBeVisible();
+	await expect(page.locator('[data-esempi]')).not.toHaveAttribute('data-esempi', 'attesa');
+	await page.waitForTimeout(500);
+	const posti = await page.evaluate(() => {
+		document.querySelector('.app__corpo')?.scrollTo(0, 0);
+		const cima = document.querySelector('.conversazione__campo')!.getBoundingClientRect().top;
+		const posto = (el: Element | null) => {
+			if (!el || (el as HTMLElement).hidden || !(el as HTMLElement).offsetParent) return 'nascosto';
+			const r = el.getBoundingClientRect();
+			return r.bottom <= cima + 0.5 ? 'intero' : r.top >= cima - 0.5 ? 'sotto' : 'tagliato';
+		};
+		return {
+			esempi: [...document.querySelectorAll('.casa__esempi li')].map(posto),
+			saluto: posto(document.querySelector('.casa__saluto')),
+			frase: posto(document.querySelector('.casa__domanda'))
+		};
+	});
+	expect(posti.esempi, 'esempi').not.toContain('tagliato');
+	expect(posti.saluto, 'saluto').not.toBe('tagliato');
+	// la frase sotto il saluto non c'è dal 150% al telefono (il campo dice già la stessa cosa)
+	expect(posti.frase).toBe('nascosto');
+	await foto(page, 'telefono-android', 'casa-col-progetto-175');
+	expect(errori, 'errori della pagina').toEqual([]);
+});

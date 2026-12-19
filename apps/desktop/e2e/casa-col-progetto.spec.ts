@@ -681,17 +681,17 @@ test.describe('al telefono, la figurina del sito acceso', () => {
 		const r = (await figurina(page).boundingBox())!;
 		expect(r.height, 'una riga, non una figurina alta').toBeLessThan(80);
 		expect(r.height).toBeGreaterThanOrEqual(44); // si prende col dito
-		// larga quanto la figurina che la sostituirà (una tessera e mezza, o la colonna se è più stretta): il saluto non salta quando la foto arriva
-		const attesa = await page.evaluate(() => {
-			const el = document.createElement('i');
-			el.style.cssText = 'position:absolute;visibility:hidden;width:calc(var(--tessera-min) * 1.5)';
-			document.body.append(el);
-			const w = el.getBoundingClientRect().width;
-			el.remove();
-			return w;
-		});
+		// larga quanto la colonna (#434, `percorso-v1.8.33`): la riga sta in cima, subito sotto la frase della cartella di cui mostra la pagina, e prende
+		// tutta la colonna. Prima era larga come la figurina che la sostituirà (una tessera e mezza, 264 px) e, senza foto, restava in basso attaccata al
+		// saluto con un vuoto sopra (390×844: 210 px)
 		const colonna = (await page.locator('#casa-saluto').boundingBox())!.width;
-		expect(Math.round(r.width)).toBe(Math.round(Math.min(colonna, attesa)));
+		expect(Math.round(r.width)).toBe(Math.round(colonna));
+		// e sta sotto la frase della cartella, non in basso: il vuoto sta fra la riga e il saluto, che resta vicino al campo
+		const frase = (await page.locator('.testata__progetto').boundingBox())!;
+		expect(
+			r.y - (frase.y + frase.height),
+			'la riga sta subito sotto la testata, non lontano'
+		).toBeLessThan(120);
 		await figurina(page).tap();
 		await expect(palco(page)).toBeVisible();
 	});

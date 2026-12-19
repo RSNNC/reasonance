@@ -933,10 +933,6 @@
 </section>
 
 <style>
-	/* un pezzo che si muove da solo (sfuma e sale quando cambia le parole): ha bisogno di una scatola */
-	.linea__vuota-testo {
-		display: block;
-	}
 	/*
 	 * Il tempo passa e i punti si spostano piano, non a scatti (giudizio di «Guarda com'era», minore 13). Il foglio del disegno
 	 * (`componenti/linea.css`) non muove `left`: qui lo si aggiunge, con i tempi e le curve dei token, solo mentre il tempo
