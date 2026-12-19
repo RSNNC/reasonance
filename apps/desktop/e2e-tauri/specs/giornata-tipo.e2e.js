@@ -767,6 +767,44 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 				timeout: 10_000,
 				timeoutMsg: '«Apri nel browser» non ha chiesto al browser del sistema il sito'
 			});
+			// #432 (`percorso-v1.8.33`): con la pagina in vista l'avviso «Ho chiesto al browser di aprirlo» sta DENTRO la finestra della pagina e non copre
+			// nessun comando della testata del risultato («Indica una parte», «In una finestra», il «…»); prima compariva in alto a destra sopra di loro,
+			// dove la persona aveva il puntatore
+			await (await $('.avviso')).waitForDisplayed({ timeout: 5000 });
+			await pausa(800); // entra spostandosi, e il posto si assesta
+			const posto = await browser.execute(() => {
+				const a = document.querySelector('.avviso').getBoundingClientRect();
+				const f = document.querySelector('#palco .anteprima__finestra').getBoundingClientRect();
+				const visibile = (el) => el.checkVisibility({ visibilityProperty: true });
+				return {
+					titolo: document.querySelector('.avviso .avviso__titolo')?.textContent.trim(),
+					dentro: a.top >= f.top && a.left >= f.left - 1 && a.right <= f.right + 1,
+					coperti: [...document.querySelectorAll('#palco .anteprima__testa button')]
+						.filter((b) => visibile(b) && b.getBoundingClientRect().height > 0)
+						.filter((b) => {
+							const r = b.getBoundingClientRect();
+							return r.right > a.left && r.left < a.right && r.bottom > a.top && r.top < a.bottom;
+						})
+						.map((b) => b.getAttribute('aria-label') || b.textContent.trim())
+				};
+			});
+			expect(posto.titolo).toBe('Ho chiesto al browser di aprirlo');
+			assicura(
+				posto.dentro,
+				`l'avviso non sta dentro la finestra della pagina: ${JSON.stringify(posto)}`
+			);
+			assicura(
+				posto.coperti.length === 0,
+				`l'avviso copre i comandi della testata del risultato: ${posto.coperti.join(', ')}`
+			);
+			await foto('avviso-apri-nel-browser');
+			// il puntatore resta dove ha cliccato (la voce del menu, che ora è sotto l'avviso o accanto): l'avviso non resta lì finché non lo si muove, va
+			// via da solo dopo 5,2 s
+			await browser.waitUntil(async () => !(await $('.avviso').isExisting()), {
+				timeout: 12_000,
+				timeoutMsg:
+					'l’avviso «Ho chiesto al browser di aprirlo» non va via da solo, col puntatore fermo'
+			});
 		}
 	});
 
@@ -776,8 +814,8 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 	it('con la pagina in una finestra il «…» resta, «Ricarica la pagina» arriva alla finestra, e riportandola torna la pagina che vi era aperta (B1, M4, M8)', async () => {
 		await ripulisci();
 		await browser.switchToWindow(principale);
-		// l'avviso del passo prima («Ho chiesto al browser di aprirlo», con «Copia») resta sopra la testata del risultato finché la persona
-		// non lo chiude: lo si chiude come lo chiuderebbe lei
+		// l'avviso di un passo prima («Ho chiesto al browser di aprirlo», con «Copia») va via da solo dopo 5,2 s (#432); se c'è ancora, lo si chiude
+		// come lo chiuderebbe lei
 		for (const x of await $$('[data-avviso] button[aria-label="Chiudi l\'avviso"]'))
 			await x.click().catch(() => {});
 		await browser.waitUntil(async () => !(await $('[data-avviso]').isExisting()), {
