@@ -64,6 +64,7 @@
 a.tessera:not([aria-disabled="true"]):hover .tessera__figura, button.tessera:hover .tessera__figura { transform: translateY(calc(-1 * var(--s-1))); box-shadow: var(--ombra-fotogramma-su); }
 .tessera[aria-disabled="true"] { cursor: default; }
 
+.linea__vuota-testo { display: block; } /* #434: un pezzo solo, che nei passaggi sfuma e sale quando cambia le parole (come Linea.svelte) */
 .linea__vuota { align-self: center; padding-top: var(--s-3); border-top: var(--filetto) solid var(--c-linea-forte); color: var(--c-testo-3); font-size: var(--testo-piccolo); text-wrap: pretty; }
 :root[data-scena="casa"] .linea { align-content: center; }
 
@@ -169,6 +170,21 @@ a.tessera:not([aria-disabled="true"]):hover .tessera__figura, button.tessera:hov
 :root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto .tessera__segno, .tessera--riga .tessera__segno, .tessera--progetto[data-senza-foto] .tessera__segno { display: block; position: absolute; left: var(--s-3); top: 50%; translate: 0 -50%; color: var(--c-testo-3); } /* il segno fuori dal flusso: se lo stato va a capo, comincia sotto il nome */
 :root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto > b, .tessera--riga > b, .tessera--progetto[data-senza-foto] > b { margin-top: 0; }
 :root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto:hover, .tessera--riga:hover, .tessera--progetto[data-senza-foto]:hover { background: var(--c-superficie-alta); }
+/* #434 (giudizio dell'app #426): al telefono alto (390×844) la riga senza foto stava in basso, attaccata al saluto, e sopra restava un vuoto di 210 px
+   dove la figurina con la foto ha il suo posto. La riga sale in cima alla colonna, sotto «Lavoriamo nella cartella …» di cui mostra la pagina; il saluto, la
+   frase e gli esempi restano in basso, vicino al campo, dove stanno in ogni casa. Provato accanto a «tutto in alto» e «com'era» (foto/abbozzi-riga-390.png).
+   Vale per ogni forma della riga (senza foto, schermi bassi, testo grande): dove la colonna è piena i due margini automatici valgono zero e non cambia
+   niente. Ed è larga quanto la colonna anche qui (terzo giudizio N6: la regola della figurina, più pesante, la stringeva a 264 px). */
+:root[data-prima-domanda] .casa__inizio > .tessera--progetto[data-senza-foto],
+:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .casa__inizio > .tessera--progetto { margin-top: 0; width: 100%; align-content: center; } /* le righe di testo al centro del riquadro alto un tocco, come il segno (prima stavano 4 px sopra) */
+:root[data-prima-domanda] .casa__inizio > .tessera--progetto[data-senza-foto] + .casa__saluto,
+:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .casa__inizio > .tessera--progetto + .casa__saluto { margin-top: auto; }
+/* #434: al telefono col testo grande (dal 150%) gli esempi stavano tutti sotto il campo, nella casa col progetto e in quella senza cartella. Lì la frase sotto
+   il saluto non c'è: il campo, subito sotto, chiede già «Che cosa facciamo? Scrivilo con parole tue», e il saluto resta. Così al 175% (e al 200% nella casa
+   senza cartella) il primo esempio si vede intero sopra il campo; quelli che non ci stanno interi non si mostrano (app.js, esempiCheStanno). Al 200%
+   nella casa col progetto la testata e la riga occupano lo schermo: gli esempi si raggiungono scorrendo, come prima (dichiarato). Provato accanto a
+   «la colonna che parte dal fondo» (la testata e la riga uscivano di vista) e a «un esempio solo» (foto/esempi-200-abbozzi.png, foto/esempi-Z.png). */
+:root[data-stretta]:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .casa__inizio .casa__domanda { display: none; }
 @media (forced-colors: active) { .tessera--progetto { border: var(--filetto) solid var(--fc-bordo); } }
 .tessera--progetto .tessera__figura > .sito { width: calc(100% / (var(--tessera-scala) * 2)); height: calc(100% / (var(--tessera-scala) * 2)); transform: scale(calc(var(--tessera-scala) * 2)); } /* la pagina in piccolo come nella prima tessera della casa, che è doppia */
 /* Giudizio #426 N2: a 800×600 della casa col progetto la lista non ci sta (mancano 42 px; nella casa senza progetto 25) e dell'ultimo esempio si

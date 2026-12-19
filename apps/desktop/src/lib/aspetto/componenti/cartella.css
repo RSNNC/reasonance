@@ -124,16 +124,29 @@
    telefono, nelle finestre strette, con il testo grande: 28 casi in M1), proprio mentre la persona sceglie una chat. Lì l'avviso
    sta in basso, dove arriva il pollice e dove al telefono salgono già i fogli (menu, Collega), ed entra salendo (cartella.js). */
 :root:has(.elenco:not([hidden])) .avviso { top: auto; bottom: var(--s-3); }
+/* #432: con il risultato in vista la pila parte dentro la finestra della pagina, a --s-4 dai suoi bordi (--avvisi-da, -destra e
+   -sinistra sono i suoi bordi, misurati in cartella.js, sottoLaTesta): la testata del risultato resta scoperta. Al computer sempre,
+   al telefono col foglio aperto (e lì anche il bordo a sinistra); senza risultato in vista vale il posto di prima. La regola di P7
+   (elenco aperto, in basso) pesa di più e resta. */
+:root[data-avvisi-sotto] .avviso { top: calc(var(--avvisi-da) + var(--s-4)); right: calc(var(--avvisi-destra) + var(--s-4)); }
+:root[data-avvisi-sotto][data-stretta] .avviso { left: calc(var(--avvisi-sinistra) + var(--s-4)); }
 /* P9 (m2 del giudizio sul porting): la × dell'avviso ha un posto suo, nell'angolo in alto accanto al titolo (una colonna a destra), non
    attaccata al comando; la riga dei comandi c'è solo se ci sono comandi. Grigia come i comandi discreti, piena al passaggio. */
 .avviso { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-2); }
 .avviso > :not(.avviso__chiudi) { grid-column: 1; }
+/* #432: la riga dei comandi prende tutta la larghezza (la × sta solo nella prima riga) e i comandi vanno a capo: dentro la finestra
+   della pagina, al telefono col testo al 200%, «Copia l'indirizzo» usciva a sinistra dall'avviso (foto/avvisi-telefono-dopo-3.png) */
+.avviso > .avviso__comandi { grid-column: 1 / -1; }
+.avviso .avviso__comandi .comando { white-space: normal; text-align: start; }
 .avviso .avviso__chiudi { grid-column: 2; grid-row: 1; align-self: start; justify-self: end; margin: calc(-1 * var(--s-2)) calc(-1 * var(--s-2)) 0 0; --comando-testo: var(--c-testo-3); }
 .avviso .avviso__chiudi:hover { --comando-testo: var(--c-testo); }
 /* P8 (aggiunta per il porting): più avvisi insieme. Si impilano dal bordo (il più nuovo sul bordo, gli altri a un passo --s-2) e
    scorrono di un posto quando ne arriva o ne esce uno: lo spostamento è una traduzione (cartella.js, impila), con --t-medio e la
    curva standard, separata dalla trasformazione dell'ingresso */
 .avviso { transition: translate var(--t-medio) var(--curva-standard); }
+/* Giudizio #432/#434 M1: quando il posto cambia (il foglio del risultato si chiude, la forma cambia) l'avviso scivola al posto nuovo con lo
+   stesso tempo e la stessa curva della pila, invece di saltare */
+:root[data-avvisi-sotto] .avviso { transition: translate var(--t-medio) var(--curva-standard), top var(--t-medio) var(--curva-standard), left var(--t-medio) var(--curva-standard), right var(--t-medio) var(--curva-standard); }
 
 /* i nomi di file nella risposta: dicono prima dove si apriranno (D11) */
 .turno__file { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); font-size: var(--testo-piccolo); }
