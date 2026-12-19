@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { campo, invia, benvenutoVisto } from '../aiuti';
+import { campo, invia, benvenutoVisto, inMs } from '../aiuti';
 import { computer } from '../personas/computer';
 
 /**
@@ -124,10 +124,22 @@ test('turno nuovo: sale e sfuma, e «Ferma» sfuma il passo e riporta il fuoco n
 	await page.getByRole('button', { name: 'Crea e comincia' }).click();
 	await expect(page.getByRole('button', { name: 'Ferma', exact: true })).toBeVisible();
 	const nuove = (await partite(page)).slice(prima);
-	const turno = nuove.find((x) => x.classe.includes('turno') && x.conSpostamento);
-	expect(turno, 'il turno nuovo sale e sfuma').toBeTruthy();
-	expect(turno!.durata).toBe(500); // --t-entrata
-	expect(turno!.daOpacita).toBe(0);
+	// sale e sfuma con DUE animazioni, ognuna con la sua durata e la sua curva (#434: prima una sola, nella curva d'entrata, e ogni punto
+	// passava in 120 ms invece di 166): lo spostamento in --t-entrata, l'opacità in max(0,8 × la durata, --t-dissolvenza)
+	const dissolvenza = inMs(
+		await page.evaluate(() =>
+			getComputedStyle(document.documentElement).getPropertyValue('--t-dissolvenza')
+		)
+	);
+	const delTurno = nuove.filter((x) => x.classe.includes('turno'));
+	const sale = delTurno.find((x) => x.conSpostamento);
+	const sfuma = delTurno.find((x) => !x.conSpostamento && x.daOpacita === 0);
+	expect(sale, 'il turno nuovo sale').toBeTruthy();
+	expect(sale!.durata).toBe(500); // --t-entrata
+	expect(sale!.daOpacita, 'lo spostamento non porta l’opacità').toBeNull();
+	expect(sfuma, 'e sfuma, a parte').toBeTruthy();
+	expect(sfuma!.durata).toBe(Math.max(500 * 0.8, dissolvenza));
+	expect(sfuma!.ritardo).toBe(sale!.ritardo);
 	// «Ferma»: il passo non salta, sfuma; il fuoco non cade sul corpo della pagina
 	await page.getByRole('button', { name: 'Ferma', exact: true }).click();
 	await expect(campo(page)).toBeFocused();

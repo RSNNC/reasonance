@@ -1,8 +1,10 @@
 /**
  * L'arrivo di ciò che nasce mentre si guarda (revisione estetica del 07/12/2026, giudizi a P1 e b1; porting dal percorso
- * `sale()` di `app.js`): un turno nuovo, la scheda d'errore, l'esito dopo il passo in corso. Sale di `--spostamento-entrata`
- * e sfuma insieme, in `--t-entrata` con `--curva-entrata`; con meno movimento e con la modalità tranquilla lo spostamento
- * è zero (`sale()` del percorso: `ridotto() ? '0rem'`) e i token danno 200 ms.
+ * `sale()` di `app.js`): un turno nuovo, la scheda d'errore, l'esito dopo il passo in corso. Sale di `--spostamento-entrata` in
+ * `--t-entrata` con `--curva-entrata`, e **a parte** sfuma: l'opacità ha la sua durata, `max(0,8 × la durata, --t-dissolvenza)`, e la
+ * sua curva, `--curva-dissolvenza`, più piane dello spostamento, perché ogni punto sfumi e non salti (#434: con l'opacità e lo spostamento
+ * insieme nella stessa curva ogni punto passava in 120 ms, nel disegno in 166). È la regola di `anima()` e di `entra()`, qui di ogni
+ * arrivo. Con meno movimento e con la modalità tranquilla lo spostamento è zero e restano le dissolvenze.
  *
  * È un'azione e non una transizione di Svelte (`in:`) perché una transizione `in:` non gira quando il componente nasce con
  * la pagina (`mount` senza `intro`) né per il pezzo che sta alla radice di un componente figlio: il benvenuto e la Casa
@@ -28,29 +30,60 @@ export function ritardoDi(nodo: Element, dopo: OpzioniArrivo['dopo']): number {
 	return dopo === 'uscita' ? durata('--t-uscita', nodo) : dopo * durata('--t-scatto', nodo);
 }
 
+/**
+ * Un pezzo dell'arrivo come lo fa il percorso (`anima()` di `app.js`): se si muove, lo spostamento ha la curva d'entrata e
+ * l'opacità una curva più piana (`--curva-dissolvenza`, almeno `--t-dissolvenza`), perché ogni punto sfumi e non salti;
+ * se solo appare, la dissolvenza.
+ */
+function anima(
+	el: Element | null | undefined,
+	spostato: boolean,
+	durataMs: number,
+	ritardoMs: number
+): Animation[] {
+	if (!el || typeof el.animate !== 'function') return [];
+	const dissolvenza = durata('--t-dissolvenza', el);
+	const cd = token('--curva-dissolvenza', el) || 'ease';
+	const ce = token('--curva-entrata', el) || 'ease';
+	const su = spostamento('--spostamento-entrata', el);
+	const base = { fill: 'backwards', delay: ritardoMs } as const;
+	if (!spostato)
+		return [
+			el.animate([{ opacity: 0 }, { opacity: 1 }], {
+				...base,
+				easing: cd,
+				duration: Math.max(durataMs, dissolvenza)
+			})
+		];
+	return [
+		el.animate([{ transform: `translateY(${ridotto() ? 0 : su}px)` }, { transform: 'none' }], {
+			...base,
+			easing: ce,
+			duration: durataMs
+		}),
+		el.animate([{ opacity: 0 }, { opacity: 1 }], {
+			...base,
+			easing: cd,
+			duration: Math.max(durataMs * 0.8, dissolvenza)
+		})
+	];
+}
+
 export function arriva(nodo: HTMLElement, opz: OpzioniArrivo | boolean = true): void {
 	const o: OpzioniArrivo = typeof opz === 'boolean' ? { quando: opz } : opz;
 	if (o.quando === false || typeof nodo.animate !== 'function') return;
-	const su = ridotto() ? 0 : spostamento('--spostamento-entrata', nodo);
 	const t = durata('--t-entrata', nodo);
 	if (t <= 0) return;
-	// la curva dei token è una curva CSS: la applica il browser, qui si passa il testo
-	const easing = token('--curva-entrata', nodo) || 'ease';
-	const animazione = nodo.animate(
-		[
-			{ opacity: 0, transform: `translateY(${su}px)` },
-			{ opacity: 1, transform: 'none' }
-		],
-		{ duration: t, delay: ritardoDi(nodo, o.dopo), easing, fill: 'backwards' }
-	);
+	// lo spostamento e l'opacità sono due animazioni, ognuna con la sua durata e la sua curva (`anima`, sopra)
+	const animazioni = anima(nodo, true, t, ritardoDi(nodo, o.dopo));
 	// finché sale, il pezzo ha un `transform`, e un pezzo con un `transform` è il riferimento di chi dentro è `position: absolute`
 	// (i comandi del turno, `.turno__azioni`, stanno in fondo all'esito): nel frattempo andrebbero a finire sotto di lui, e la
 	// conversazione, che sta attaccata in fondo, salirebbe di un'altezza di comandi per poi ridiscendere. `data-arriva` li tiene
 	// fuori finché dura (aspetto.css): compaiono dove devono, al posto loro.
 	nodo.setAttribute('data-arriva', '');
-	const finita = () => nodo.removeAttribute('data-arriva');
-	animazione.addEventListener('finish', finita);
-	animazione.addEventListener('cancel', finita);
+	void Promise.allSettled(animazioni.map((a) => a.finished)).then(() =>
+		nodo.removeAttribute('data-arriva')
+	);
 }
 
 // ── L'arrivo della pagina: il benvenuto e la Casa, quando l'app si apre ──────────────────────────────────────────────
@@ -71,43 +104,6 @@ export function primaVolta(scena: 'benvenuto' | 'casa'): boolean {
 /** Solo per le prove: l'app si riapre. */
 export function dimenticaLeScene(): void {
 	scenePassate.clear();
-}
-
-/**
- * Un pezzo dell'arrivo come lo fa il percorso (`anima()` di `app.js`): se si muove, lo spostamento ha la curva d'entrata e
- * l'opacità una curva più piana (`--curva-dissolvenza`, almeno `--t-dissolvenza`), perché ogni punto sfumi e non salti;
- * se solo appare, la dissolvenza.
- */
-function anima(
-	el: Element | null | undefined,
-	spostato: boolean,
-	durataMs: number,
-	ritardoMs: number
-): void {
-	if (!el || typeof el.animate !== 'function') return;
-	const dissolvenza = durata('--t-dissolvenza', el);
-	const cd = token('--curva-dissolvenza', el) || 'ease';
-	const ce = token('--curva-entrata', el) || 'ease';
-	const su = spostamento('--spostamento-entrata', el);
-	const base = { fill: 'backwards', delay: ritardoMs } as const;
-	if (!spostato) {
-		el.animate([{ opacity: 0 }, { opacity: 1 }], {
-			...base,
-			easing: cd,
-			duration: Math.max(durataMs, dissolvenza)
-		});
-		return;
-	}
-	el.animate([{ transform: `translateY(${ridotto() ? 0 : su}px)` }, { transform: 'none' }], {
-		...base,
-		easing: ce,
-		duration: durataMs
-	});
-	el.animate([{ opacity: 0 }, { opacity: 1 }], {
-		...base,
-		easing: cd,
-		duration: Math.max(durataMs * 0.8, dissolvenza)
-	});
 }
 
 /**

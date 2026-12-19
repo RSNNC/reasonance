@@ -100,6 +100,8 @@ describe('l’arrivo (b1, a P1)', () => {
 		el.style.setProperty('--t-scatto', '60ms');
 		el.style.setProperty('--spostamento-entrata', '8px');
 		el.style.setProperty('--curva-entrata', 'cubic-bezier(0.22, 1, 0.36, 1)');
+		el.style.setProperty('--t-dissolvenza', '400ms');
+		el.style.setProperty('--curva-dissolvenza', 'ease');
 	};
 	const nodo = () => {
 		document.documentElement.removeAttribute('data-movimento');
@@ -109,17 +111,30 @@ describe('l’arrivo (b1, a P1)', () => {
 		token(el);
 		return el;
 	};
-	test('ciò che nasce adesso sale e sfuma; ciò che c’era già no', () => {
+	test('ciò che nasce adesso sale e sfuma, e lo fa con due animazioni; ciò che c’era già no (#434)', () => {
 		const nuovo = nodo();
 		arriva(nuovo, true);
 		const a = nuovo.getAnimations();
-		expect(a).toHaveLength(1);
-		const t = a[0]!.effect!.getTiming();
-		expect(t.duration).toBe(500);
-		expect(t.fill).toBe('backwards');
-		const kf = (a[0]!.effect as KeyframeEffect).getKeyframes();
-		expect(kf[0]!.opacity).toBe('0');
-		expect(String(kf[0]!.transform)).toContain('translateY(8px)');
+		// lo spostamento e l'opacità sono due animazioni (la regola di `anima()` e di `entra()`): prima era una sola, nella curva d'entrata,
+		// e ogni punto passava in 120 ms invece di 166 (il giudizio dell'app, #434)
+		expect(a).toHaveLength(2);
+		const kf = (x: Animation) => (x.effect as KeyframeEffect).getKeyframes();
+		const sposta = a.find((x) => kf(x).some((k) => k.transform !== undefined))!;
+		const sfuma = a.find((x) => kf(x).some((k) => k.opacity !== undefined))!;
+		// lo spostamento: --t-entrata con --curva-entrata, e non tocca l'opacità
+		const ts = sposta.effect!.getTiming();
+		expect(ts.duration).toBe(500);
+		expect(ts.fill).toBe('backwards');
+		expect(ts.easing).toBe('cubic-bezier(0.22, 1, 0.36, 1)');
+		expect(String(kf(sposta)[0]!.transform)).toContain('translateY(8px)');
+		expect(kf(sposta)[0]!.opacity).toBeUndefined();
+		// l'opacità: max(0,8 × la durata, --t-dissolvenza) con --curva-dissolvenza, più piana dello spostamento
+		const to = sfuma.effect!.getTiming();
+		expect(to.duration).toBe(400);
+		expect(to.fill).toBe('backwards');
+		expect(to.easing).toBe('ease');
+		expect(kf(sfuma)[0]!.opacity).toBe('0');
+		expect(kf(sfuma)[0]!.transform).toBeUndefined();
 		const vecchio = nodo();
 		arriva(vecchio, { quando: false });
 		expect(vecchio.getAnimations()).toHaveLength(0);
@@ -127,7 +142,8 @@ describe('l’arrivo (b1, a P1)', () => {
 	test('l’esito aspetta l’uscita del passo; a scatti si sfalsa', () => {
 		const el = nodo();
 		arriva(el, { dopo: 'uscita' });
-		expect(el.getAnimations()[0]!.effect!.getTiming().delay).toBe(300);
+		// tutte e due le animazioni aspettano la stessa uscita
+		expect(el.getAnimations().map((x) => x.effect!.getTiming().delay)).toEqual([300, 300]);
 		expect(ritardoDi(el, 3)).toBe(180);
 		expect(ritardoDi(el, undefined)).toBe(0);
 	});
@@ -161,12 +177,15 @@ describe('l’uscita del passo (b15)', () => {
 	test('un pezzo che arriva ha `data-arriva` finché sale, e poi no (i comandi del turno restano fuori dal disegno)', async () => {
 		const el = document.createElement('div');
 		el.style.setProperty('--t-entrata', '60ms');
+		el.style.setProperty('--t-dissolvenza', '200ms'); // più lunga dello spostamento: `data-arriva` dura quanto la più lunga
 		el.style.setProperty('--spostamento-entrata', '8px');
 		el.style.setProperty('--curva-entrata', 'linear');
 		document.body.append(el);
 		arriva(el, true);
 		expect(el.hasAttribute('data-arriva')).toBe(true);
-		await new Promise((r) => setTimeout(r, 250));
+		await new Promise((r) => setTimeout(r, 120));
+		expect(el.hasAttribute('data-arriva'), 'lo spostamento è finito, l’opacità no').toBe(true);
+		await new Promise((r) => setTimeout(r, 300));
 		expect(el.hasAttribute('data-arriva')).toBe(false);
 		// senza arrivo (una chat riaperta) nessun segno
 		const fermo = document.createElement('div');
