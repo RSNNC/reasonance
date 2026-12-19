@@ -6,6 +6,9 @@
 	coda, `avvisi.svelte.ts`). Ognuno dice che cosa è successo e, se c'è, che cosa si può fare; si ferma solo se il puntatore si
 	muove sopra di lui o se il fuoco ci entra, poi se ne va da solo (`aspetto/avviso.ts`). Si annunciano al lettore di schermo.
 
+	Entrano dal loro posto: dall'alto (scendono) quelli in cima, dal basso (salgono) quelli in fondo, come `data-verso` del disegno; e quando
+	nascono dal gesto di un menu che si chiude, dopo che il menu è uscito (`attesa`, avvisi.svelte.ts).
+
 	Dove stanno (#432): con il risultato in vista la pila parte dentro la finestra della pagina e non ne copre i comandi; al
 	telefono col foglio chiuso sta sotto la testata della chat; il posto lo misura `postoDegliAvvisi` e lo dice il foglio.
 -->
@@ -13,16 +16,19 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import Icona from '../../aspetto/Icona.svelte';
 	import { postoDegliAvvisi, seguiIlPuntatore, tempoDellAvviso } from '../../aspetto/avviso';
-	import { entra, esce } from '../../aspetto/transizioni';
-	import { avvisi, togli } from '../../avvisi.svelte';
+	import { entraAvviso, esce, quantoMancaAlMenu } from '../../aspetto/transizioni';
+	import { avvisi, avvisiAspettano, togli } from '../../avvisi.svelte';
 	import { escPrima } from '../../aspetto/tastiera';
 	import { m } from '../../paraglide/messages.js';
 
 	let { elencoAperto = false }: { elencoAperto?: boolean } = $props();
 
 	let pila = $state<HTMLElement>();
-	/** Dal più nuovo al più vecchio: il più nuovo sta sul bordo. */
-	const inOrdine = $derived([...avvisi].reverse());
+	/**
+	 * Dal più nuovo al più vecchio: il più nuovo sta sul bordo. Chi è nato dal gesto di un menu che sta ancora uscendo non c'è finché il menu non ha
+	 * finito (`attesa`, avvisi.svelte.ts): entra dopo, mai insieme (giudizio dell'app #432, B1).
+	 */
+	const inOrdine = $derived(avvisi.filter((a) => !a.attesa).reverse());
 
 	// ---------- Esc (percorso-v1.3): l'ultimo gradino, e l'avviso che ha il fuoco ----------
 	/** Dove era il fuoco prima di entrare in un avviso (con Tab): ci torna quando l'avviso si chiude con Esc. */
@@ -59,7 +65,7 @@
 			e.shiftKey
 		)
 			return;
-		const chiudibili = avvisi.filter((a) => !a.fermo);
+		const chiudibili = avvisi.filter((a) => !a.fermo && !a.attesa);
 		if (!chiudibili.length || escPrima('avvisi')) return;
 		const piuNuovo = chiudibili.reduce((a, b) => (b.id > a.id ? b : a));
 		e.preventDefault();
@@ -117,7 +123,10 @@
 		addEventListener('forma', rimpila);
 		addEventListener('resize', rimpila);
 		const smettiDiSeguire = seguiIlPuntatore();
+		// la logica aspetta, per un avviso nato dal gesto di un menu, che il menu abbia finito di uscire (`attesa`, avvisi.svelte.ts)
+		const smettiDiAspettare = avvisiAspettano(quantoMancaAlMenu);
 		return () => {
+			smettiDiAspettare();
 			cancelAnimationFrame(fotogramma);
 			osservaRadice.disconnect();
 			osservaRisultato.disconnect();
@@ -144,15 +153,18 @@
 				fermo: !!a.fermo,
 				scade: () => togli(a.id)
 			}}
-			in:entra
+			in:entraAvviso
 			out:esce
 			onoutrostart={(e) => {
 				e.currentTarget.setAttribute('data-esce', '');
 				impila();
 			}}
 		>
-			<p class="avviso__titolo">{a.titolo}</p>
-			{#if a.dettaglio}<p class="avviso__testo">{a.dettaglio}</p>{/if}
+			<!-- titolo e testo in un blocco solo, come nel disegno (index.html, #avviso): sono una riga di grid, senza lo spazio fra le due (116 px contro 103) -->
+			<div>
+				<p class="avviso__titolo">{a.titolo}</p>
+				{#if a.dettaglio}<p class="avviso__testo">{a.dettaglio}</p>{/if}
+			</div>
 			{#if a.azione || a.seconda}
 				<!-- i comandi in una riga (percorso-v1.5.1, .avviso__comandi): il primo può essere il primario -->
 				<div class="avviso__comandi">

@@ -771,6 +771,16 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 			// nessun comando della testata del risultato («Indica una parte», «In una finestra», il «…»); prima compariva in alto a destra sopra di loro,
 			// dove la persona aveva il puntatore
 			await (await $('.avviso')).waitForDisplayed({ timeout: 5000 });
+			// giudizio dell'app (#432, M2): scelta la voce col clic il fuoco torna al «…», come con la tastiera (nel motore dell'app, non solo in Chrome:
+			// prima restava sul corpo della pagina)
+			assicura(
+				await browser.execute(
+					() =>
+						document.activeElement ===
+						document.querySelector('#palco button[aria-label="Altro sulla pagina"]')
+				),
+				'scelto «Apri nel browser» col mouse, il fuoco non è tornato al «…»'
+			);
 			await pausa(800); // entra spostandosi, e il posto si assesta
 			const posto = await browser.execute(() => {
 				const a = document.querySelector('.avviso').getBoundingClientRect();

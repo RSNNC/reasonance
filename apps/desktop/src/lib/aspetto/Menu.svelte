@@ -2,13 +2,14 @@
 	Il menu del design system (componenti/menu.css): nasce dal comando che lo apre e gli sta accanto (al telefono sale dal
 	basso, lo fa il foglio); dentro, le voci sono righe intere. Frecce, Home e Fine, la lettera, Tab che gira; Esc e il
 	clic fuori lo chiudono e il fuoco torna al comando (aspetto/tastiera.ts). Entra salendo e sfumando, esce sfumando
-	(aspetto/transizioni.ts).
+	(aspetto/transizioni.ts). Scelta una voce il fuoco torna al comando, col mouse e col tocco come con la tastiera
+	(`chiudiMenu()` del disegno); chi nasce dal suo gesto (un avviso) aspetta che il menu sia uscito (`menuEsce`).
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { tick } from 'svelte';
 	import { menu, fuocoCheTorna } from './tastiera';
-	import { entra, esce } from './transizioni';
+	import { entra, menuEsce } from './transizioni';
 	import { stretta } from './radice';
 
 	let {
@@ -42,6 +43,22 @@
 	let altezzaMax = $state<number | undefined>();
 
 	const siVede = (el: HTMLElement): boolean => el.checkVisibility?.() ?? !el.closest('[hidden]');
+	/** Il menu si è chiuso per un clic fuori: il fuoco è di ciò che la persona ha scelto, non torna al comando. */
+	let chiusoDaFuori = false;
+	/** Era aperto all'ultimo giro dell'effetto: dice quando si è appena chiuso (un valore da leggere nel corpo dell'effetto, non nel suo `return`). */
+	let eraAperto = false;
+
+	/**
+	 * Il menu si è chiuso (da una voce scelta, dal clic sul comando, da chi lo spegne): se il fuoco era dentro il menu o è caduto sul corpo della
+	 * pagina (la voce che lo aveva è uscita, `inert`), torna al comando che l'aveva aperto, come con la tastiera e come nel disegno
+	 * (`chiudiMenu()`: il fuoco al comando, salvo il clic fuori). Se qualcuno ha già dato il fuoco altrove (un campo, una conferma) non si tocca.
+	 */
+	function rimettiIlFuoco(): void {
+		if (chiusoDaFuori) return;
+		const dove = document.activeElement;
+		if (!dove || dove === document.body || carta?.contains(dove))
+			ancora?.focus({ preventScroll: true });
+	}
 
 	function chiudi(): void {
 		aperto = false;
@@ -49,7 +66,13 @@
 	}
 
 	$effect(() => {
-		if (!aperto) return;
+		if (!aperto) {
+			if (eraAperto) rimettiIlFuoco();
+			eraAperto = false;
+			return;
+		}
+		eraAperto = true;
+		chiusoDaFuori = false;
 		const r = ancora?.getBoundingClientRect();
 		// il menu sta a 0,375 rem dal comando che lo apre, sotto e, se sotto non c'è posto, sopra (`apriMenu` del percorso:
 		// `r.bottom + rem() * 0.375`; prima gli stava attaccato, giudizio a P8: 0 px contro 6)
@@ -109,7 +132,9 @@
 		});
 		const fuori = (e: PointerEvent) => {
 			const t = e.target as Node;
-			if (!carta?.contains(t) && !ancora?.contains(t)) aperto = false;
+			if (carta?.contains(t) || ancora?.contains(t)) return;
+			chiusoDaFuori = true;
+			aperto = false;
 		};
 		addEventListener('pointerdown', fuori, true);
 		return () => removeEventListener('pointerdown', fuori, true);
@@ -130,7 +155,7 @@
 		use:menu={{ onesc: chiudi }}
 		use:fuocoCheTorna
 		in:entra
-		out:esce
+		out:menuEsce
 	>
 		{@render children()}
 	</div>

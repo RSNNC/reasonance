@@ -26,6 +26,11 @@ export interface Avviso {
 	chiave?: string | undefined;
 	/** Cresce quando l'avviso già in vista si aggiorna (lo stesso titolo): il suo tempo riparte. */
 	volta: number;
+	/**
+	 * Nato dal gesto di un menu che si sta chiudendo: sta in coda ma non si vede, né dura, finché il menu non ha finito di uscire (`avvisa`). Chi
+	 * disegna gli avvisi mostra solo quelli senza `attesa`.
+	 */
+	attesa?: boolean | undefined;
 }
 
 export interface AzioneAvviso {
@@ -88,8 +93,10 @@ export function avvisa(
 		fermo,
 		errore,
 		chiave,
-		volta: 0
+		volta: 0,
+		attesa: true
 	});
+	aspettaIlMenu(id);
 	// al quarto esce il più vecchio che non è fermo
 	while (avvisi.length > AVVISI_MAX) {
 		const i = avvisi.findIndex((a) => !a.fermo && a.id !== id);
@@ -97,6 +104,39 @@ export function avvisa(
 		avvisi.splice(i, 1);
 	}
 	return () => togli(id);
+}
+
+/** Quanto manca, in ms, a che il gesto da cui nasce un avviso abbia finito di uscire (un menu che si chiude): lo dice l'interfaccia. */
+let quantoAspettare: () => number = () => 0;
+
+/**
+ * Chi disegna gli avvisi dice alla logica quanto aspettare prima di mostrarne uno nato dal gesto di un menu che sta ancora uscendo
+ * (`quantoMancaAlMenu` di `aspetto/transizioni.ts`): la logica non sa che cos'è un menu né come esce. Ritorna la funzione che lo toglie.
+ */
+export function avvisiAspettano(quanto: () => number): () => void {
+	quantoAspettare = quanto;
+	return () => {
+		if (quantoAspettare === quanto) quantoAspettare = () => 0;
+	};
+}
+
+/**
+ * Un avviso entra quando il menu da cui nasce ha finito di uscire (giudizio dell'app #432, B1; il disegno, `percorso-v1.8.33`, lo chiede a ogni
+ * avviso nato da una voce di menu: `app.js`, «Apri nel browser»). Nasce in attesa; quando chi l'ha chiesto ha finito il suo gesto (una
+ * microattività: lo scatto di Svelte che chiude il menu e ne fa cominciare l'uscita è stato accodato dallo stesso gesto, prima o dopo `avvisa`, e
+ * gira prima) si guarda se un menu sta uscendo: se sì si aspetta quanto manca, se no l'avviso compare subito. Il suo tempo (`--t-avviso`) parte da
+ * quando compare. Con la scheda in secondo piano non si aspetta (nessuno guarda, e i timer là si fermano per secondi).
+ */
+function aspettaIlMenu(id: number): void {
+	const mostra = (): void => {
+		const a = avvisi.find((x) => x.id === id);
+		if (a) a.attesa = false;
+	};
+	queueMicrotask(() => {
+		const manca = quantoAspettare();
+		if (manca > 0 && !document.hidden) setTimeout(mostra, manca);
+		else mostra();
+	});
 }
 
 /** Toglie l'avviso con questa chiave, se c'è (la cosa si è risolta). */

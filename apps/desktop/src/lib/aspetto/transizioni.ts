@@ -13,10 +13,15 @@ import { curva, durata, spostamento } from './movimento';
 export interface OpzioniEntrata {
 	/** Quanti scatti (`--t-scatto`) aspettare prima di partire. */
 	ritardo?: number;
+	/** Da dove arriva: dal basso (`1`, di serie: sale) o dall'alto (`-1`: scende). Lo spostamento è lo stesso (`--spostamento-entrata`). */
+	verso?: 1 | -1;
 }
 
-/** Ciò che entra: l'opacità con `--t-dissolvenza`, lo spostamento dal basso con `--t-entrata`. */
-export function entra(nodo: Element, { ritardo = 0 }: OpzioniEntrata = {}): TransitionConfig {
+/** Ciò che entra: l'opacità con `--t-dissolvenza`, lo spostamento dal basso (o dall'alto, `verso`) con `--t-entrata`. */
+export function entra(
+	nodo: Element,
+	{ ritardo = 0, verso = 1 }: OpzioniEntrata = {}
+): TransitionConfig {
 	const tEntrata = durata('--t-entrata', nodo);
 	const tDissolvenza = durata('--t-dissolvenza', nodo);
 	const totale = Math.max(tEntrata, tDissolvenza);
@@ -30,10 +35,20 @@ export function entra(nodo: Element, { ritardo = 0 }: OpzioniEntrata = {}): Tran
 			const ms = t * totale;
 			const opacita = cDissolvenza(tDissolvenza ? Math.min(1, ms / tDissolvenza) : 1);
 			const via = cEntrata(tEntrata ? Math.min(1, ms / tEntrata) : 1);
-			const y = (1 - via) * su;
+			const y = (1 - via) * su * verso;
 			return `opacity: ${opacita};${y ? ` transform: translateY(${y}px);` : ''}`;
 		}
 	};
+}
+
+/**
+ * L'entrata di un avviso (`dalBasso` di `avvisa` in `cartella.js`, `data-verso`): arriva dal suo posto, verso il suo posto. Un avviso in alto
+ * (il posto di sempre, sotto la testata del risultato, dentro la finestra della pagina) **scende**; uno in basso (con «Progetti e chat» aperto)
+ * **sale**. Quale dei due lo dice dove sta nel momento in cui entra: nella metà alta della finestra o in quella bassa.
+ */
+export function entraAvviso(nodo: Element): TransitionConfig {
+	const dalBasso = nodo.getBoundingClientRect().top > innerHeight / 2;
+	return entra(nodo, { verso: dalBasso ? 1 : -1 });
 }
 
 /**
@@ -75,6 +90,27 @@ export function esce(nodo: Element): TransitionConfig {
 			return `opacity: ${v};${y ? ` transform: translateY(${y}px);` : ''}`;
 		}
 	};
+}
+
+// ---------- Il menu che se ne va, e ciò che nasce dal suo gesto ----------
+
+/** Fino a quando (`performance.now()`) un menu sta uscendo; 0 se non ne esce nessuno. */
+let menuViaFinoA = 0;
+
+/**
+ * Ciò che esce dal menu: `esce`, e dice fino a quando. Chi nasce da una voce del menu che si chiude (un avviso: «Apri nel browser» da «Altro sulla
+ * pagina», `percorso-v1.8.33`, `app.js`) aspetta che il menu abbia finito (`quantoMancaAlMenu`): insieme, per ~115 ms si leggevano due scritte
+ * una sull'altra (giudizio dell'app, B1). È una regola di ogni menu, non di una voce.
+ */
+export function menuEsce(nodo: Element): TransitionConfig {
+	const t = esce(nodo);
+	menuViaFinoA = performance.now() + (t.delay ?? 0) + (t.duration ?? 0);
+	return t;
+}
+
+/** Quanti millisecondi mancano a che il menu che sta uscendo abbia finito; 0 se non ne sta uscendo nessuno. */
+export function quantoMancaAlMenu(): number {
+	return Math.max(0, menuViaFinoA - performance.now());
 }
 
 /**
