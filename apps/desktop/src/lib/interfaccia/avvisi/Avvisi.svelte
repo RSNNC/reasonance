@@ -3,12 +3,16 @@
 	della finestra; con «Progetti e chat» aperto stanno in basso, per non coprire la ricerca (lo dice il foglio). Più avvisi
 	insieme si impilano dal bordo: il più nuovo sul bordo, dove l'occhio già guarda, gli altri a un passo `--s-2`, e
 	scorrono di un posto quando ne arriva o ne esce uno (la traduzione la fa il foglio, con `--t-medio`). Al massimo tre (la
-	coda, `avvisi.svelte.ts`). Ognuno dice che cosa è successo e, se c'è, che cosa si può fare; resta mentre ci sei sopra
-	col mouse o col fuoco, poi se ne va da solo. Si annunciano al lettore di schermo.
+	coda, `avvisi.svelte.ts`). Ognuno dice che cosa è successo e, se c'è, che cosa si può fare; si ferma solo se il puntatore si
+	muove sopra di lui o se il fuoco ci entra, poi se ne va da solo (`aspetto/avviso.ts`). Si annunciano al lettore di schermo.
+
+	Dove stanno (#432): con il risultato in vista la pila parte dentro la finestra della pagina e non ne copre i comandi; al
+	telefono col foglio chiuso sta sotto la testata della chat; il posto lo misura `postoDegliAvvisi` e lo dice il foglio.
 -->
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import Icona from '../../aspetto/Icona.svelte';
+	import { postoDegliAvvisi, seguiIlPuntatore, tempoDellAvviso } from '../../aspetto/avviso';
 	import { entra, esce } from '../../aspetto/transizioni';
 	import { avvisi, togli } from '../../avvisi.svelte';
 	import { escPrima } from '../../aspetto/tastiera';
@@ -65,6 +69,7 @@
 	/** La pila del disegno (cartella.js, impila): ognuno spostato di quanto sono alti quelli più nuovi, più il passo. */
 	function impila(): void {
 		if (!pila) return;
+		postoDegliAvvisi();
 		const radice = getComputedStyle(document.documentElement);
 		const passo = parseFloat(radice.getPropertyValue('--s-2')) * parseFloat(radice.fontSize);
 		const verso = elencoAperto ? -1 : 1;
@@ -74,6 +79,13 @@
 			y += a.offsetHeight + passo;
 		}
 	}
+	// Il posto si decide **prima** che l'avviso entri nel documento, così nasce già dov'è e non scivola da un altro posto (la
+	// transizione di `top` del foglio vale solo per i cambi di posto: giudizio #432/#434, M1)
+	$effect.pre(() => {
+		void inOrdine.length;
+		void elencoAperto;
+		if (inOrdine.length) untrack(() => postoDegliAvvisi());
+	});
 	$effect(() => {
 		void inOrdine
 			.map((a) => `${a.id}:${a.volta}:${a.titolo}:${a.dettaglio ?? ''}:${a.seconda?.nome ?? ''}`)
@@ -81,40 +93,39 @@
 		void elencoAperto;
 		void tick().then(impila);
 	});
-
-	function aTempo(el: HTMLElement, p: { id: number; dura: number; volta: number; fermo: boolean }) {
-		let { id, dura, fermo } = p;
-		let resta = dura;
-		let partito = performance.now();
-		/** L'avviso fermo non ha tempo: resta finché la cosa non si risolve. */
-		const via = (ms: number) =>
-			fermo || !Number.isFinite(ms) ? undefined : setTimeout(() => togli(id), ms);
-		let t = via(resta);
-		const ferma = () => {
-			clearTimeout(t);
-			resta -= performance.now() - partito;
+	// Il posto segue la pagina: la forma che cambia, la finestra che si ridimensiona, la misura del testo, il risultato che si apre e si
+	// chiude (il foglio del telefono, «Mostra solo la chat»). Solo se c'è un avviso in vista.
+	onMount(() => {
+		let fotogramma = 0;
+		const rimpila = (): void => {
+			cancelAnimationFrame(fotogramma);
+			fotogramma = requestAnimationFrame(() => {
+				if (pila?.querySelector('.avviso:not([data-esce])')) impila();
+			});
 		};
-		const riparti = () => {
-			if (el.matches(':hover, :focus-within')) return;
-			partito = performance.now();
-			t = via(Math.max(1200, resta));
+		const osservaRadice = new MutationObserver(rimpila);
+		osservaRadice.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ['data-senza-risultato', 'data-stretta', 'data-scena', 'data-misura']
+		});
+		const osservaRisultato = new MutationObserver(rimpila);
+		osservaRisultato.observe(document.body, {
+			attributes: true,
+			subtree: true,
+			attributeFilter: ['data-aperta', 'hidden']
+		});
+		addEventListener('forma', rimpila);
+		addEventListener('resize', rimpila);
+		const smettiDiSeguire = seguiIlPuntatore();
+		return () => {
+			cancelAnimationFrame(fotogramma);
+			osservaRadice.disconnect();
+			osservaRisultato.disconnect();
+			removeEventListener('forma', rimpila);
+			removeEventListener('resize', rimpila);
+			smettiDiSeguire();
 		};
-		el.addEventListener('pointerenter', ferma);
-		el.addEventListener('focusin', ferma);
-		el.addEventListener('pointerleave', riparti);
-		el.addEventListener('focusout', riparti);
-		return {
-			// lo stesso avviso aggiornato (lo stesso titolo): il suo tempo riparte da capo
-			update(n: { id: number; dura: number; volta: number; fermo: boolean }) {
-				({ id, dura, fermo } = n);
-				clearTimeout(t);
-				resta = dura;
-				partito = performance.now();
-				if (!el.matches(':hover, :focus-within')) t = via(resta);
-			},
-			destroy: () => clearTimeout(t)
-		};
-	}
+	});
 </script>
 
 <svelte:window onkeydowncapture={escNellAvviso} onkeydown={escUltimo} />
@@ -127,7 +138,12 @@
 			data-fermo={a.fermo ? '' : undefined}
 			data-errore={a.errore ? '' : undefined}
 			role={a.fermo ? 'alert' : undefined}
-			use:aTempo={{ id: a.id, dura: a.dura, volta: a.volta, fermo: !!a.fermo }}
+			use:tempoDellAvviso={{
+				dura: a.dura,
+				volta: a.volta,
+				fermo: !!a.fermo,
+				scade: () => togli(a.id)
+			}}
 			in:entra
 			out:esce
 			onoutrostart={(e) => {

@@ -41,6 +41,35 @@ export async function avvisiNonCopronoLaDomanda(page: Page): Promise<void> {
 	expect(coperti, 'avvisi sopra il campo della domanda').toEqual([]);
 }
 
+/**
+ * Nessun avviso copre un comando delle testate (#432, `percorso-v1.8.33`): né quelli del risultato («La pagina», «Indica una parte», «In una
+ * finestra», il «…») né quelli della chat («Nuova chat», «La pagina», il nome del progetto). Con il risultato in vista l'avviso sta dentro la
+ * finestra della pagina; al telefono col foglio chiuso sotto la testata della chat. Ritorna ciò che copre, e il test dice quale.
+ */
+export async function avvisiNonCopronoLeTestate(page: Page): Promise<string[]> {
+	await page.waitForTimeout(700); // l'avviso entra spostandosi e il posto scivola: si misura dove si ferma
+	return page.evaluate(() => {
+		const visibile = (el: Element): boolean =>
+			el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().height > 0;
+		const comandi = [
+			...document.querySelectorAll('.anteprima__testa button, .conversazione__testa button')
+		].filter(visibile);
+		const coperti: string[] = [];
+		for (const a of document.querySelectorAll('.avviso')) {
+			const r = a.getBoundingClientRect();
+			if (!r.width) continue;
+			for (const c of comandi) {
+				const q = c.getBoundingClientRect();
+				if (q.right > r.left && q.left < r.right && q.bottom > r.top && q.top < r.bottom)
+					coperti.push(
+						`«${a.querySelector('.avviso__titolo')?.textContent?.trim()}» copre «${c.getAttribute('aria-label') || c.textContent?.trim()}»`
+					);
+			}
+		}
+		return coperti;
+	});
+}
+
 export function premi(l: Locator, gesto: Gesto): Promise<void> {
 	return gesto === 'tocco' ? l.tap() : l.click();
 }

@@ -4,8 +4,8 @@ export interface Avviso {
 	id: number;
 	titolo: string;
 	dettaglio?: string | undefined;
-	/** Quanto resta, in ms, se nessuno ci passa sopra. */
-	dura: number;
+	/** Quanto resta, in ms, se nessuno ci passa sopra; senza, il tempo di serie del disegno (`--t-avviso`: lo legge chi disegna). */
+	dura?: number | undefined;
 	/**
 	 * Che cosa si può fare, se c'è un'azione da fare («Mostra nella cartella»): un pulsante-testo sotto il dettaglio.
 	 * Fatta, l'avviso si chiude, tranne con `resta` («Vedi i dettagli» di un avviso fermo).
@@ -60,7 +60,7 @@ export function avvisa(
 	titolo: string,
 	dettaglio?: string,
 	{
-		dura = 5200,
+		dura,
 		azione,
 		seconda,
 		primaria = false,

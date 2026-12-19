@@ -10,6 +10,7 @@ import {
 import { curriculum, pdf } from '../fixtures/documenti';
 import {
 	aggiungiAccount,
+	avvisiNonCopronoLeTestate,
 	campo,
 	chiediIDocumenti,
 	menuChiLavora,
@@ -941,5 +942,50 @@ test('dalla casa sceglie «Apri una cartella»: il suo progetto arriva a destra,
 		.click();
 	await expect(progetti).toBeVisible();
 	await expect(page.locator('#palco')).toHaveCount(0);
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #432 (`percorso-v1.8.33`): la persona sceglie «Apri nel browser» dal «…» della pagina. L'avviso «Ho chiesto al browser di aprirlo» compariva in alto a
+// destra sopra «In una finestra», dove le era rimasto il puntatore, e non andava via finché non lo muoveva. Ora sta dentro la finestra della pagina e non
+// copre nessun comando della testata; col puntatore fermo dove ha cliccato va via da solo dopo 5,2 s; «Copia l'indirizzo» dentro lo dice e lo copia.
+test('apre la pagina nel browser dal «…»: l’avviso non copre i comandi, si legge, e va via da solo anche col puntatore fermo (#432)', async ({
+	page,
+	context
+}) => {
+	test.setTimeout(60_000);
+	const errori = erroriDellaPagina(page);
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: false } },
+		progettoAvviabile: 'pnpm run dev'
+	});
+	await primoAvvioCollegaClaude(page, 'clic', PERSONA);
+	await primaPagina(page, 'clic', PERSONA);
+	const palco = page.locator('#palco');
+	await expect(
+		page.frameLocator('iframe[title="La pagina, com\'è adesso"]').getByRole('heading', {
+			name: 'Benvenuto nel sito'
+		})
+	).toBeVisible();
+	await palco.getByRole('button', { name: 'Altro sulla pagina' }).click();
+	await page
+		.getByRole('dialog', { name: 'Altro sulla pagina' })
+		.getByRole('button', { name: /Apri nel browser/ })
+		.click();
+	await expect
+		.poll(async () => (await chiamate(page, 'plugin:opener|open_url')).map((c) => c.args?.url))
+		.toContain('http://127.0.0.1:5173');
+	const avviso = page.locator('.avviso').filter({ hasText: 'Ho chiesto al browser di aprirlo' });
+	await expect(avviso).toBeVisible();
+	await expect(avviso).toContainText('http://127.0.0.1:5173');
+	expect(await avvisiNonCopronoLeTestate(page), 'comandi coperti').toEqual([]);
+	await foto(page, PERSONA, '12-avviso-apri-nel-browser');
+	// «Copia l'indirizzo» lo dice e lo copia (e l'avviso che parla della copia sta nello stesso posto, non copre niente)
+	await avviso.getByRole('button', { name: 'Copia l’indirizzo' }).click();
+	await expect(page.locator('.avviso').filter({ hasText: 'Indirizzo copiato' })).toBeVisible();
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('http://127.0.0.1:5173');
+	expect(await avvisiNonCopronoLeTestate(page), 'comandi coperti dopo la copia').toEqual([]);
+	// il puntatore resta dove ha cliccato (sopra il posto dell'avviso, se mai): l'avviso della copia va via da solo (2,6 s)
+	await expect(page.locator('.avviso')).toHaveCount(0, { timeout: 12_000 });
 	expect(errori, 'errori della pagina').toEqual([]);
 });

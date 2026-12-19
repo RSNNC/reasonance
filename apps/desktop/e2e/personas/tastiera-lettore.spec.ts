@@ -8,7 +8,13 @@ import {
 	MODELLI_CON_LIVELLI,
 	notificheDelSistema
 } from './computer';
-import { campo, conversazione, erroriDellaPagina, foto } from './percorsi';
+import {
+	avvisiNonCopronoLeTestate,
+	campo,
+	conversazione,
+	erroriDellaPagina,
+	foto
+} from './percorsi';
 
 // Persona 2 — chi usa la tastiera e il lettore di schermo (docs/product/persona-review.md, lente «Accessibilità»):
 // non usa il mouse, ascolta ciò che l'app annuncia, tiene il testo grande e il movimento ridotto. Lo stesso percorso
@@ -1404,5 +1410,66 @@ test('«Avvia il progetto» da tastiera: il sito si accende e il fuoco va alla p
 	expect((await fuoco(page)).nome).toBe('');
 	await expect(page.locator('#palco iframe')).toBeFocused();
 	await expect(page.locator('#palco iframe')).toHaveAttribute('title', /^La pagina, com/);
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #432 (`percorso-v1.8.33`): «Apri nel browser» dal «…» solo con la tastiera. L'avviso «Ho chiesto al browser di aprirlo» non copre i comandi della testata
+// del risultato (sta dentro la finestra della pagina), il lettore lo sente, il fuoco resta sul «…» (l'avviso non lo prende), Tab porta a «Copia
+// l'indirizzo», col fuoco dentro l'avviso non va via (il suo tempo si ferma solo col fuoco o col puntatore che si muove) ed Esc lo chiude lasciando
+// il fuoco in un posto vero, non sul corpo della pagina. I tempi sono accorciati sulla radice (la regola è la stessa): lo stesso Tab passerebbe i 5,2 s.
+test('«Apri nel browser» solo con la tastiera: l’avviso non copre i comandi, si sente, col fuoco dentro resta e Esc lo chiude (#432)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => {
+		localStorage.setItem('reasonance.benvenuto', 'si');
+		addEventListener('DOMContentLoaded', () => {
+			document.documentElement.style.setProperty('--t-avviso', '1800ms');
+			document.documentElement.style.setProperty('--t-avviso-ripresa', '900ms');
+		});
+	});
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		ritmo: 60,
+		progettoAvviabile: 'pnpm run dev'
+	});
+	await page.goto('/');
+	await campo(page).focus();
+	await page.keyboard.type('Fammi una pagina per il mio ristorante');
+	await page.keyboard.press('Enter');
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	if (await cartella.isVisible().catch(() => false)) await page.keyboard.press('Enter');
+	await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
+	const palco = page.locator('#palco');
+	await expect(
+		page.frameLocator('iframe[title="La pagina, com\'è adesso"]').getByRole('heading', {
+			name: 'Benvenuto nel sito'
+		})
+	).toBeVisible();
+	const altro = palco.getByRole('button', { name: 'Altro sulla pagina' });
+	const menu = page.getByRole('dialog', { name: 'Altro sulla pagina' });
+	const avviso = page.locator('.avviso', { hasText: 'Ho chiesto al browser di aprirlo' });
+
+	await altro.focus();
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('ArrowDown');
+	await expect(menu.getByRole('button', { name: 'Apri nel browser' })).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(avviso).toBeVisible();
+	// il lettore lo sente (la pila è una regione che annuncia), e il fuoco torna al «…»: l'avviso non lo prende
+	expect(await annunci(page)).toContain('Ho chiesto al browser di aprirlo');
+	await expect(altro).toBeFocused();
+	// e non copre nessun comando della testata né della chat
+	expect(await avvisiNonCopronoLeTestate(page)).toEqual([]);
+	await foto(page, PERSONA, '41-avviso-apri-nel-browser');
+	// con Tab il fuoco arriva a «Copia l'indirizzo»; da lì l'avviso non va via, anche passato il suo tempo
+	await tabFino(page, /^Copia l.indirizzo$/);
+	await page.waitForTimeout(2600);
+	await expect(avviso, 'col fuoco dentro resta').toBeVisible();
+	await expect(avviso).toHaveAttribute('data-in-pausa', '');
+	// Esc lo chiude, e il fuoco resta in un posto vero (non sul corpo della pagina)
+	await page.keyboard.press('Escape');
+	await expect(avviso).toHaveCount(0);
+	expect((await fuoco(page)).nome, 'il fuoco non cade sul corpo della pagina').not.toBe('');
 	expect(errori, 'errori della pagina').toEqual([]);
 });
