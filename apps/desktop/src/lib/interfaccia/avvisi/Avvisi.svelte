@@ -10,6 +10,10 @@
 	sfumando sul posto, senza muoversi (`avvisoEsce`, come `chiudiAvviso`); e quando nascono dal gesto di un menu che si chiude, o mentre un altro
 	avviso se ne va («Copia l'indirizzo» → «Indirizzo copiato»), dopo che quello è uscito (`attesa`, avvisi.svelte.ts).
 
+	Il posto di chi esce resta suo finché non è uscito del tutto, e se un avviso nuovo lo aspetta, finché il nuovo non è entrato: quelli sotto non
+	salgono mentre chi sta sopra sfuma (nessuna carta passa sopra un'altra che sfuma) e si muovono una volta sola, in un verso solo, quando il posto
+	si libera o lo prende il nuovo (giudizio dell'app #432/#434, N1 e m2: prima salivano subito, fino in cima, e riscendevano quando entrava il nuovo).
+
 	Dove stanno (#432): con il risultato in vista la pila parte dentro la finestra della pagina e non ne copre i comandi; al
 	telefono col foglio chiuso sta sotto la testata della chat; il posto lo misura `postoDegliAvvisi` e lo dice il foglio.
 -->
@@ -73,7 +77,12 @@
 		togli(piuNuovo.id);
 	}
 
-	/** La pila del disegno (cartella.js, impila): ognuno spostato di quanto sono alti quelli più nuovi, più il passo. */
+	/**
+	 * La pila del disegno (cartella.js, impila): ognuno spostato di quanto sono alti quelli più nuovi, più il passo. Chi sta uscendo conta ancora e
+	 * non si muove: tiene il suo posto, dov'è, finché non è uscito del tutto (`data-esce="finito"`), così né quelli sotto salgono mentre sfuma né lui
+	 * scivola in un posto che si è liberato sopra (due × in fretta: il secondo sfumava salendo di 34 px). Dal più nuovo al più vecchio (la chiave è
+	 * crescente): un avviso che esce resta nel documento nel suo posto, e quello nuovo sta in cima.
+	 */
 	function impila(): void {
 		if (!pila) return;
 		postoDegliAvvisi();
@@ -81,10 +90,28 @@
 		const passo = parseFloat(radice.getPropertyValue('--s-2')) * parseFloat(radice.fontSize);
 		const verso = elencoAperto ? -1 : 1;
 		let y = 0;
-		for (const a of pila.querySelectorAll<HTMLElement>('.avviso:not([data-esce])')) {
+		const inPila = [
+			...pila.querySelectorAll<HTMLElement>('.avviso:not([data-esce="finito"])')
+		].sort((a, b) => Number(b.dataset.avviso) - Number(a.dataset.avviso));
+		for (const a of inPila) {
+			if (a.getAttribute('data-esce') === '') {
+				// chi sta uscendo resta dov'è: quelli sotto cominciano dopo di lui, qualunque cosa sia successa sopra
+				const dov = (parseFloat(a.style.translate.split(' ')[1] ?? '') || 0) * verso;
+				y = Math.max(y, dov + a.offsetHeight + passo);
+				continue;
+			}
 			a.style.translate = `0 ${verso * y}px`;
 			y += a.offsetHeight + passo;
 		}
+	}
+	/** Qualcosa sta ancora uscendo (ha cominciato e non ha finito): chi nasce adesso aspetta che abbia finito, anche se il suo tempo dice che è già ora. */
+	const staUscendo = (): boolean => !!pila?.querySelector('.avviso[data-esce=""]');
+	/** Quanto aspettare prima che nasca un avviso: ciò che manca a chi esce (`quantoMancaAUscire`) e, finché uno è ancora nel documento, un fotogramma. */
+	const quantoAspettare = (): number => Math.max(quantoMancaAUscire(), staUscendo() ? 16 : 0);
+	/** Chi esce ha finito: il suo posto si libera e quelli sotto salgono, salvo che un avviso nuovo lo aspetti (entrando, rifà la pila lui, una volta sola). */
+	function uscito(avviso: HTMLElement): void {
+		avviso.setAttribute('data-esce', 'finito');
+		if (!avvisi.some((a) => a.attesa)) impila();
 	}
 	// Il posto si decide **prima** che l'avviso entri nel documento, così nasce già dov'è e non scivola da un altro posto (la
 	// transizione di `top` del foglio vale solo per i cambi di posto: giudizio #432/#434, M1)
@@ -93,11 +120,14 @@
 		void elencoAperto;
 		if (inOrdine.length) untrack(() => postoDegliAvvisi());
 	});
+	/** Quanti avvisi nuovi aspettano chi esce: se uno se ne va prima di entrare, il posto che teneva si libera e la pila si rifà. */
+	const inAttesa = $derived(avvisi.filter((a) => a.attesa).length);
 	$effect(() => {
 		void inOrdine
 			.map((a) => `${a.id}:${a.volta}:${a.titolo}:${a.dettaglio ?? ''}:${a.seconda?.nome ?? ''}`)
 			.join();
 		void elencoAperto;
+		void inAttesa;
 		void tick().then(impila);
 	});
 	// Il posto segue la pagina: la forma che cambia, la finestra che si ridimensiona, la misura del testo, il risultato che si apre e si
@@ -125,7 +155,7 @@
 		addEventListener('resize', rimpila);
 		const smettiDiSeguire = seguiIlPuntatore();
 		// la logica aspetta, per un avviso nato mentre un menu o un altro avviso sta uscendo dal suo posto, che abbia finito di uscire (`attesa`, avvisi.svelte.ts)
-		const smettiDiAspettare = avvisiAspettano(quantoMancaAUscire);
+		const smettiDiAspettare = avvisiAspettano(quantoAspettare);
 		return () => {
 			smettiDiAspettare();
 			cancelAnimationFrame(fotogramma);
@@ -156,10 +186,8 @@
 			}}
 			in:entraAvviso
 			out:avvisoEsce
-			onoutrostart={(e) => {
-				e.currentTarget.setAttribute('data-esce', '');
-				impila();
-			}}
+			onoutrostart={(e) => e.currentTarget.setAttribute('data-esce', '')}
+			onoutroend={(e) => uscito(e.currentTarget)}
 		>
 			<!-- titolo e testo in un blocco solo, come nel disegno (index.html, #avviso): sono una riga di grid, senza lo spazio fra le due (116 px contro 103) -->
 			<div>

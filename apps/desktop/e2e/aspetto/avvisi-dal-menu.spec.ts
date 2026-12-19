@@ -15,18 +15,23 @@ import { campo, premi, type Gesto } from '../personas/percorsi';
 // Secondo giudizio dell'app (B2 e m1): da quell'avviso, «Copia l'indirizzo» lo chiude e dice «Indirizzo copiato» nello stesso posto: i due si leggevano
 // una sull'altra per ~120 ms (7 fotogrammi con tutti e due sopra il 30%). L'avviso nuovo resta (il proprietario vuole un riscontro a ogni gesto) ed
 // entra quando quello che esce ha finito (`--t-uscita`); e l'avviso esce sfumando soltanto, senza scendere di 4 px (come `chiudiAvviso` del disegno).
+// Terzo giudizio dell'app (N1 e m2): con un altro avviso già in pila sotto (qui l'archivio che non salva, un avviso fermo) quello sotto saliva fino in cima
+// mentre l'avviso sfumava (111 px, sotto la carta che sfumava) e riscendeva di 71 quando entrava «Indirizzo copiato»: su e giù senza che nessuno l'avesse toccato.
+// Il posto di chi esce resta suo finché non è uscito del tutto e, se un avviso nuovo lo aspetta, finché il nuovo non è entrato: quello sotto si muove una volta
+// sola, in un verso solo, e mai mentre chi sta sopra sfuma.
 
 const FOTO = resolve(import.meta.dirname, '../../../../screenshot-app-test/ritocchi-432-434/foto');
 const CARTELLA = '/home/persona/progetti/ciclofficina';
 
-async function apri(page: Page): Promise<void> {
+async function apri(page: Page, { archivioRotto }: { archivioRotto?: string } = {}): Promise<void> {
 	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
 	await computer(page, {
 		cli: { claude: { installata: true, collegata: true } },
 		ritmo: 150,
 		radiceProgetti: { scelta: CARTELLA },
 		progettoAvviabile: 'npm run dev',
-		apertaDa: { cartella: CARTELLA }
+		apertaDa: { cartella: CARTELLA },
+		...(archivioRotto ? { archivioRotto } : {})
 	});
 	await page.goto('/');
 	await expect(campo(page)).toBeVisible({ timeout: 20_000 });
@@ -125,7 +130,11 @@ interface MisureCopia {
  * fotogramma ogni avviso (titolo, opacità come si vede, dove sta, di quanto è spostato) e registra quali avvisi entrano nella zona che il lettore di
  * schermo legge.
  */
-async function copiaLIndirizzo(page: Page, gesto: Gesto): Promise<MisureCopia> {
+async function copiaLIndirizzo(
+	page: Page,
+	gesto: Gesto,
+	come: 'copia' | 'x' = 'copia'
+): Promise<MisureCopia> {
 	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
 	const avviso = page.locator('.avviso').filter({ hasText: 'Ho chiesto al browser' });
 	await expect(avviso).toBeVisible();
@@ -169,7 +178,12 @@ async function copiaLIndirizzo(page: Page, gesto: Gesto): Promise<MisureCopia> {
 			{ capture: true, once: true }
 		);
 	});
-	await premi(avviso.getByRole('button', { name: /Copia l.indirizzo/ }), gesto);
+	await premi(
+		come === 'copia'
+			? avviso.getByRole('button', { name: /Copia l.indirizzo/ })
+			: avviso.locator('.avviso__chiudi'),
+		gesto
+	);
 	await page.waitForTimeout(1700);
 	return page.evaluate(() => {
 		const m = (window as unknown as { __copia: MisureCopia }).__copia;
@@ -213,6 +227,52 @@ function controllaLaCopia(m: MisureCopia): void {
 	// l'annuncio al lettore: «Indirizzo copiato» una volta sola, e il vecchio non rientra
 	expect(m.annunci, 'avvisi entrati nella zona che si legge dal clic in poi').toEqual([NUOVO]);
 	expect(m.alla_fine, 'alla fine resta soltanto il nuovo').toEqual([NUOVO]);
+}
+
+/** Quanto sale e quanto scende in tutto una serie di posizioni (i passi sotto il decimo di pixel sono rumore di arrotondamento). */
+function percorso(ys: number[]): { su: number; giu: number } {
+	let su = 0;
+	let giu = 0;
+	for (let i = 1; i < ys.length; i++) {
+		const d = ys[i]! - ys[i - 1]!;
+		if (d < -0.15) su -= d;
+		else if (d > 0.15) giu += d;
+	}
+	return { su: +su.toFixed(1), giu: +giu.toFixed(1) };
+}
+
+/**
+ * La pila dopo il gesto (terzo giudizio dell'app, N1 e m2): `sotto` è l'avviso che sta sotto (un avviso fermo, l'archivio che non salva) e non l'ha
+ * toccato nessuno. Una volta sola, in un verso solo; fermo finché chi sta sopra si legge, anche appena (prima saliva subito, sotto la carta che sfumava).
+ */
+function controllaLaPila(m: MisureCopia, sotto: string, nuovo: boolean): void {
+	const VECCHIO = 'Ho chiesto al browser di aprirlo';
+	const f = m.fotogrammi;
+	const del = (r: MisureCopia['fotogrammi'][number], titolo: string) =>
+		r.visti.find((x) => x.titolo === titolo);
+	const ys = f.flatMap((r) => (del(r, sotto) ? [del(r, sotto)!.top] : []));
+	expect(ys.length, `«${sotto}» si vede per tutto il gesto`).toBe(f.length);
+	const { su, giu } = percorso(ys);
+	// prima: 111 px su (0-340 ms) e, con «Indirizzo copiato», 71 giù (390-640 ms); la × da sola: 111 su, a metà dell'uscita
+	expect(giu, `quanto scende «${sotto}»`).toBeLessThan(0.5);
+	expect(su, `quanto sale «${sotto}», una volta sola`).toBeGreaterThan(20);
+	if (nuovo) expect(su, 'e di quanto: la differenza fra le due altezze').toBeLessThan(60);
+	const partenza = ys[0]!;
+	const mentreEsce = f.filter((r) => (del(r, VECCHIO)?.op ?? 0) > 0.02);
+	expect(mentreEsce.length, `si vede uscire «${VECCHIO}»`).toBeGreaterThan(5);
+	expect(
+		mentreEsce.filter((r) => Math.abs(del(r, sotto)!.top - partenza) > 0.5).map((r) => r.t),
+		`fotogrammi in cui «${sotto}» si è mosso mentre «${VECCHIO}» esce`
+	).toEqual([]);
+	// nessun avviso passa sopra un altro che sfuma: i rettangoli non si toccano
+	const alti = f.filter((r) => {
+		const v = r.visti.filter((x) => x.op > 0.02);
+		return v.some((a, i) => v.slice(i + 1).some((b) => Math.abs(a.top - b.top) < 40));
+	});
+	expect(
+		alti.map((r) => r.t),
+		'fotogrammi con due avvisi quasi nello stesso punto'
+	).toEqual([]);
 }
 
 function controlla(m: Misure): void {
@@ -267,6 +327,36 @@ test.describe('computer, col mouse', () => {
 		await page.screenshot({ path: resolve(FOTO, 'indirizzo-copiato-1440.png') });
 	});
 
+	test('N1: con «Le chat non si salvano sul disco» sotto, «Copia l’indirizzo» non fa salire e riscendere l’avviso sotto: sta fermo mentre l’altro esce e sale una volta sola', async ({
+		page
+	}) => {
+		await apri(page, { archivioRotto: 'Error: database or disk is full (SQLITE_FULL)' });
+		const fermo = page.locator('.avviso[data-fermo][data-errore]');
+		await expect(fermo).toBeVisible({ timeout: 10_000 });
+		await apriNelBrowser(page, 'clic');
+		await expect(page.locator('.avviso')).toHaveCount(2);
+		await page.waitForTimeout(700); // la pila si è assestata
+		const m = await copiaLIndirizzo(page, 'clic');
+		controllaLaPila(m, 'Le chat non si salvano sul disco', true);
+		mkdirSync(FOTO, { recursive: true });
+		await page.screenshot({ path: resolve(FOTO, 'pila-indirizzo-copiato-1440.png') });
+	});
+
+	test('m2: la × su «Ho chiesto…» con l’avviso fermo sotto: quello sotto sale solo dopo la sfumatura, una volta sola, senza passare sopra la carta che sfuma', async ({
+		page
+	}) => {
+		await apri(page, { archivioRotto: 'Error: database or disk is full (SQLITE_FULL)' });
+		await expect(page.locator('.avviso[data-fermo][data-errore]')).toBeVisible({ timeout: 10_000 });
+		await apriNelBrowser(page, 'clic');
+		await expect(page.locator('.avviso')).toHaveCount(2);
+		await page.waitForTimeout(700);
+		const m = await copiaLIndirizzo(page, 'clic', 'x');
+		controllaLaPila(m, 'Le chat non si salvano sul disco', false);
+		expect(m.alla_fine, 'resta soltanto l’avviso fermo').toEqual([
+			'Le chat non si salvano sul disco'
+		]);
+	});
+
 	test('con la tastiera il fuoco torna al «…» come col mouse, e l’avviso entra allo stesso modo', async ({
 		page
 	}) => {
@@ -306,6 +396,39 @@ test.describe('telefono, col tocco', () => {
 		expect(m.avviso.altezza).toBeLessThan(116.5);
 		mkdirSync(FOTO, { recursive: true });
 		await page.screenshot({ path: resolve(FOTO, 'avviso-dal-menu-390.png') });
+	});
+});
+
+test.describe('telefono, col tocco: la pila', () => {
+	test.use({
+		viewport: { width: 390, height: 844 },
+		hasTouch: true,
+		isMobile: true,
+		deviceScaleFactor: 3
+	});
+	test('N1 col tocco: con l’avviso fermo sotto, «Copia l’indirizzo» non lo fa salire e riscendere', async ({
+		page
+	}) => {
+		await apri(page, { archivioRotto: 'Error: database or disk is full (SQLITE_FULL)' });
+		// l'avviso fermo sta sotto la testata della chat e al telefono copre la tessera «Apri «La pagina»» (finché non c'è il risultato in vista): per
+		// arrivare alla pagina si apre da dentro, perché il gesto che si prova è quello dopo (nota per la direzione, non di questa prova)
+		await expect(page.locator('.avviso[data-fermo][data-errore]')).toBeVisible({ timeout: 10_000 });
+		await page.waitForTimeout(700);
+		mkdirSync(FOTO, { recursive: true });
+		await page.screenshot({ path: resolve(FOTO, 'avviso-fermo-copre-la-tessera-390.png') });
+		await page
+			.getByRole('button', { name: /^Apri «La pagina»/ })
+			.evaluate((b) => (b as HTMLElement).click());
+		await expect(page.locator('#palco')).toBeVisible();
+		await expect(page.locator('.avviso[data-fermo][data-errore]')).toBeVisible({ timeout: 10_000 });
+		await page.waitForTimeout(700);
+		await apriNelBrowser(page, 'tocco');
+		await expect(page.locator('.avviso')).toHaveCount(2);
+		await page.waitForTimeout(700);
+		const m = await copiaLIndirizzo(page, 'tocco');
+		controllaLaPila(m, 'Le chat non si salvano sul disco', true);
+		mkdirSync(FOTO, { recursive: true });
+		await page.screenshot({ path: resolve(FOTO, 'pila-indirizzo-copiato-390.png') });
 	});
 });
 
