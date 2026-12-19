@@ -20,8 +20,8 @@ interface Scena {
 	tocco?: boolean;
 }
 
-/** Dove, nel video, è successo qualcosa (millisecondi dall'apertura della pagina): `<nome>.marche.json` accanto al video. */
-type Marca = (nome: string) => void;
+/** Dove, nel video, è successo qualcosa (millisecondi dall'apertura della pagina, o il `valore` dato: una misura): `<nome>.marche.json` accanto al video. */
+type Marca = (nome: string, valore?: number) => void;
 
 /** Registra `corpo` in un video con questo nome (webm, 25 fotogrammi al secondo) e le sue marche. */
 async function registra(
@@ -42,7 +42,7 @@ async function registra(
 	const t0 = Date.now();
 	const marche: Record<string, number> = {};
 	const video = page.video()!;
-	await corpo(page, (n) => (marche[n] = Date.now() - t0));
+	await corpo(page, (n, valore) => (marche[n] = valore ?? Date.now() - t0));
 	await contesto.close(); // il video si scrive alla chiusura
 	renameSync(await video.path(), join(DIR!, `${nome}.webm`));
 	writeFileSync(join(DIR!, `${nome}.marche.json`), JSON.stringify(marche));
@@ -239,5 +239,32 @@ test('arrivo-senza-foto-390: l’app si apre dentro il progetto, al telefono (l�
 		await page.goto('/');
 		await expect(campo(page)).toBeVisible({ timeout: 20_000 });
 		await page.waitForTimeout(2500);
+	});
+});
+
+test('scheda-errore-1440: la scheda d’errore arriva (arriva(), senza altro che si muova intorno)', async ({
+	browser
+}) => {
+	await registra(browser, 'scheda-errore-1440', GRANDE, async (page, marca) => {
+		await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+		await computer(page, {
+			cli: { claude: { installata: true, collegata: true } },
+			limiteDUso: true
+		});
+		await page.goto('/');
+		await campo(page).fill('Metti gli orari in alto');
+		await page.waitForTimeout(800);
+		await campo(page).press('Enter');
+		await page.getByRole('button', { name: 'Crea e comincia' }).click();
+		marca('gesto');
+		const scheda = page.locator('.errore-scheda');
+		await expect(scheda).toBeVisible();
+		await page.waitForTimeout(1500);
+		const r = (await scheda.boundingBox())!;
+		marca('x', Math.round(r.x));
+		marca('y', Math.round(r.y));
+		marca('l', Math.round(r.width));
+		marca('a', Math.round(Math.min(r.height, 120)));
+		await page.waitForTimeout(800);
 	});
 });
