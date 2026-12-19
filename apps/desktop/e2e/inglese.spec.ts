@@ -717,7 +717,10 @@ for (const tema of TEMI)
 				.getByRole('button', { name: k('app_palco_altro_sulla_pagina') })
 				.click();
 			await page.getByRole('button', { name: prefisso('app_palco_spegni') }).click();
-			await expect(page.getByText(k('risultato_spenta_sito_spento'))).toBeVisible();
+			// nel risultato: l'annuncio al lettore (`annuncia`, dal fuoco dopo «Spegni il sito», #432) dice la stessa frase fuori dal risultato
+			await expect(
+				page.locator('#palco').getByText(k('risultato_spenta_sito_spento'))
+			).toBeVisible();
 			await expect(
 				page.getByRole('button', { name: prefisso('risultato_spenta_avvia') })
 			).toBeVisible();
