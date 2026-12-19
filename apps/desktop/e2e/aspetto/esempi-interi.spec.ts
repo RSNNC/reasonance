@@ -111,10 +111,17 @@ for (const f of FORMATI)
 					// cartella solo col testo normale: la sua colonna scorre già, M3). Un limite del disegno, uguale nell'app, che il giudizio non ha
 					// guardato: a 1440×900 al 175% nessun esempio ci sta e il primo resta tagliato dal fondo della colonna che scorre
 					const limite = LIMITI.has(`${scena}-${f.nome}-${misura}`);
-					if (limite)
+					if (limite) {
 						test
 							.info()
 							.annotations.push({ type: 'limite del disegno', description: 'un esempio tagliato' });
+						// la foto del limite, per chi lo guarda
+						const cartella = resolve(TABELLA, 'limiti');
+						mkdirSync(cartella, { recursive: true });
+						await page.screenshot({
+							path: resolve(cartella, `${scena}-${f.nome}-${misura}.png`)
+						});
+					}
 					const garantito = !limite && (scena !== 'casa' || misura === '100');
 					if (garantito) {
 						expect(c.esempi, 'esempi').not.toContain('tagliato');
