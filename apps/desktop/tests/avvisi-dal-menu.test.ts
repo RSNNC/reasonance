@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { tick } from 'svelte';
-import { render } from 'vitest-browser-svelte';
+import { cleanup, render } from 'vitest-browser-svelte';
 import Scena from './aiuti/MenuEAvvisi.svelte';
 import Avvisi from '../src/lib/interfaccia/avvisi/Avvisi.svelte';
 import { avvisa, avvisi } from '../src/lib/avvisi.svelte';
@@ -20,6 +20,9 @@ beforeEach(() => {
 });
 afterEach(() => {
 	if (movimento !== null) radice.setAttribute('data-movimento', movimento);
+	// prima si smonta la scena, poi si svuota la coda: nessun avviso esce, e nessuna uscita resta in corso per la prova dopo (un avviso che nasce
+	// mentre un altro esce aspetta, `aspettaChiEsce`)
+	cleanup();
 	avvisi.splice(0);
 	radice.querySelectorAll('.elenco').forEach((e) => e.remove());
 });

@@ -92,14 +92,16 @@ export function esce(nodo: Element): TransitionConfig {
 	};
 }
 
-// ---------- Il menu che se ne va, e ciò che nasce dal suo gesto ----------
+// ---------- Ciò che se ne va, e ciò che nasce dal suo gesto ----------
 
 /** Fino a quando (`performance.now()`) un menu sta uscendo; 0 se non ne esce nessuno. */
 let menuViaFinoA = 0;
+/** Fino a quando (`performance.now()`) un avviso sta uscendo; 0 se non ne esce nessuno. */
+let avvisoViaFinoA = 0;
 
 /**
  * Ciò che esce dal menu: `esce`, e dice fino a quando. Chi nasce da una voce del menu che si chiude (un avviso: «Apri nel browser» da «Altro sulla
- * pagina», `percorso-v1.8.33`, `app.js`) aspetta che il menu abbia finito (`quantoMancaAlMenu`): insieme, per ~115 ms si leggevano due scritte
+ * pagina», `percorso-v1.8.33`, `app.js`) aspetta che il menu abbia finito (`quantoMancaAUscire`): insieme, per ~115 ms si leggevano due scritte
  * una sull'altra (giudizio dell'app, B1). È una regola di ogni menu, non di una voce.
  */
 export function menuEsce(nodo: Element): TransitionConfig {
@@ -108,9 +110,21 @@ export function menuEsce(nodo: Element): TransitionConfig {
 	return t;
 }
 
-/** Quanti millisecondi mancano a che il menu che sta uscendo abbia finito; 0 se non ne sta uscendo nessuno. */
-export function quantoMancaAlMenu(): number {
-	return Math.max(0, menuViaFinoA - performance.now());
+/**
+ * L'avviso che se ne va: sfuma sul posto e basta, in `--t-uscita` con `--curva-sfuma-via` (`chiudiAvviso` del percorso: l'opacità da 1 a 0, nessuno
+ * spostamento; giudizio dell'app, m1: l'app lo faceva scendere di 4 px), e dice fino a quando. Un avviso che nasce mentre questo esce, nello
+ * stesso posto (il bottone «Copia l'indirizzo» di un avviso che si chiude e ne dice un altro, «Indirizzo copiato»), aspetta che abbia finito
+ * (`quantoMancaAUscire`): insieme, per ~120 ms si leggevano due scritte una sull'altra (giudizio dell'app, B2). È una regola di ogni avviso.
+ */
+export function avvisoEsce(nodo: Element): TransitionConfig {
+	const t = sfumaVia(nodo);
+	avvisoViaFinoA = Math.max(avvisoViaFinoA, performance.now() + (t.delay ?? 0) + (t.duration ?? 0));
+	return t;
+}
+
+/** Quanti millisecondi mancano a che ciò che sta uscendo (un menu, un avviso) abbia finito; 0 se non ne sta uscendo niente. */
+export function quantoMancaAUscire(): number {
+	return Math.max(0, Math.max(menuViaFinoA, avvisoViaFinoA) - performance.now());
 }
 
 /**

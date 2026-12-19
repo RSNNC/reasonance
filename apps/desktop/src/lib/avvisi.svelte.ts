@@ -27,8 +27,8 @@ export interface Avviso {
 	/** Cresce quando l'avviso già in vista si aggiorna (lo stesso titolo): il suo tempo riparte. */
 	volta: number;
 	/**
-	 * Nato dal gesto di un menu che si sta chiudendo: sta in coda ma non si vede, né dura, finché il menu non ha finito di uscire (`avvisa`). Chi
-	 * disegna gli avvisi mostra solo quelli senza `attesa`.
+	 * Nato mentre qualcosa sta uscendo dallo stesso posto (il menu del cui gesto nasce, un altro avviso che si chiude): sta in coda ma non si vede, né
+	 * dura, finché quello non ha finito di uscire (`avvisa`). Chi disegna gli avvisi mostra solo quelli senza `attesa`.
 	 */
 	attesa?: boolean | undefined;
 }
@@ -96,7 +96,7 @@ export function avvisa(
 		volta: 0,
 		attesa: true
 	});
-	aspettaIlMenu(id);
+	aspettaChiEsce(id);
 	// al quarto esce il più vecchio che non è fermo
 	while (avvisi.length > AVVISI_MAX) {
 		const i = avvisi.findIndex((a) => !a.fermo && a.id !== id);
@@ -106,12 +106,12 @@ export function avvisa(
 	return () => togli(id);
 }
 
-/** Quanto manca, in ms, a che il gesto da cui nasce un avviso abbia finito di uscire (un menu che si chiude): lo dice l'interfaccia. */
+/** Quanto manca, in ms, a che ciò che sta uscendo dal posto di un avviso (un menu che si chiude, un altro avviso che se ne va) abbia finito: lo dice l'interfaccia. */
 let quantoAspettare: () => number = () => 0;
 
 /**
- * Chi disegna gli avvisi dice alla logica quanto aspettare prima di mostrarne uno nato dal gesto di un menu che sta ancora uscendo
- * (`quantoMancaAlMenu` di `aspetto/transizioni.ts`): la logica non sa che cos'è un menu né come esce. Ritorna la funzione che lo toglie.
+ * Chi disegna gli avvisi dice alla logica quanto aspettare prima di mostrarne uno nato mentre qualcosa sta ancora uscendo dal suo posto
+ * (`quantoMancaAUscire` di `aspetto/transizioni.ts`): la logica non sa che cos'è un menu né come esce un avviso. Ritorna la funzione che lo toglie.
  */
 export function avvisiAspettano(quanto: () => number): () => void {
 	quantoAspettare = quanto;
@@ -121,22 +121,27 @@ export function avvisiAspettano(quanto: () => number): () => void {
 }
 
 /**
- * Un avviso entra quando il menu da cui nasce ha finito di uscire (giudizio dell'app #432, B1; il disegno, `percorso-v1.8.33`, lo chiede a ogni
- * avviso nato da una voce di menu: `app.js`, «Apri nel browser»). Nasce in attesa; quando chi l'ha chiesto ha finito il suo gesto (una
- * microattività: lo scatto di Svelte che chiude il menu e ne fa cominciare l'uscita è stato accodato dallo stesso gesto, prima o dopo `avvisa`, e
- * gira prima) si guarda se un menu sta uscendo: se sì si aspetta quanto manca, se no l'avviso compare subito. Il suo tempo (`--t-avviso`) parte da
- * quando compare. Con la scheda in secondo piano non si aspetta (nessuno guarda, e i timer là si fermano per secondi).
+ * Un avviso entra quando ciò che stava uscendo dal suo posto ha finito di uscire: il menu da cui nasce (giudizio dell'app #432, B1; il disegno,
+ * `percorso-v1.8.33`, lo chiede a ogni avviso nato da una voce di menu: `app.js`, «Apri nel browser»), oppure un altro avviso (B2: «Copia
+ * l'indirizzo» chiude «Ho chiesto al browser di aprirlo» e dice «Indirizzo copiato» nello stesso posto; il disegno qui non ha un secondo avviso, il
+ * proprietario vuole un riscontro a ogni gesto, quindi l'avviso resta e aspetta). Nasce in attesa; quando chi l'ha chiesto ha finito il suo gesto
+ * (una microattività: lo scatto di Svelte che chiude il menu o l'avviso e ne fa cominciare l'uscita è stato accodato dallo stesso gesto, prima o
+ * dopo `avvisa`, e gira prima) si guarda se qualcosa sta uscendo: se sì si aspetta quanto manca, e si guarda di nuovo (può essere cominciata
+ * un'altra uscita nel frattempo), se no l'avviso compare subito. Il suo tempo (`--t-avviso`) parte da quando compare. Con la scheda in secondo
+ * piano non si aspetta (nessuno guarda, e i timer là si fermano per secondi).
  */
-function aspettaIlMenu(id: number): void {
+function aspettaChiEsce(id: number): void {
 	const mostra = (): void => {
 		const a = avvisi.find((x) => x.id === id);
 		if (a) a.attesa = false;
 	};
-	queueMicrotask(() => {
+	const guarda = (): void => {
+		if (!avvisi.some((x) => x.id === id)) return;
 		const manca = quantoAspettare();
-		if (manca > 0 && !document.hidden) setTimeout(mostra, manca);
+		if (manca > 0 && !document.hidden) setTimeout(guarda, manca);
 		else mostra();
-	});
+	};
+	queueMicrotask(guarda);
 }
 
 /** Toglie l'avviso con questa chiave, se c'è (la cosa si è risolta). */

@@ -815,6 +815,90 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 				timeoutMsg:
 					'l’avviso «Ho chiesto al browser di aprirlo» non va via da solo, col puntatore fermo'
 			});
+			// secondo giudizio dell'app (#432, B2): dentro quell'avviso «Copia l'indirizzo» lo chiude e dice «Indirizzo copiato» nello stesso posto. Il
+			// riscontro c'è (la persona vede che ha copiato), ma dopo che il primo è uscito: mai le due scritte una sull'altra. Nel motore dell'app
+			// (WebKitGTK), con il clic vero e gli appunti veri.
+			await altro.click();
+			await (await perTesto('.menu--comandi .menu__voce', 'Apri nel browser')).click();
+			const copia = await perTesto('.avviso button', 'Copia l’indirizzo');
+			await copia.waitForDisplayed({ timeout: 5000 });
+			await pausa(700); // l'avviso ha finito di entrare
+			await browser.execute(() => {
+				const op = (el) => {
+					if (!el || el.getBoundingClientRect().width === 0) return 0;
+					let o = 1;
+					for (let x = el; x && x.nodeType === 1; x = x.parentElement)
+						o *= +getComputedStyle(x).opacity;
+					return o;
+				};
+				const w = window;
+				w.__copia = { frammi: [], titoli: [] };
+				document.addEventListener(
+					'click',
+					() => {
+						const clic = performance.now();
+						const f = () => {
+							w.__copia.frammi.push({
+								t: Math.round(performance.now() - clic),
+								visti: [...document.querySelectorAll('.avviso')].map((a) => ({
+									titolo: a.querySelector('.avviso__titolo')?.textContent.trim(),
+									op: op(a),
+									y: (() => {
+										const tr = getComputedStyle(a).transform;
+										return tr && tr !== 'none' ? new DOMMatrixReadOnly(tr).m42 : 0;
+									})()
+								}))
+							});
+							if (performance.now() - clic < 1500) requestAnimationFrame(f);
+						};
+						requestAnimationFrame(f);
+					},
+					{ capture: true, once: true }
+				);
+			});
+			await copia.click();
+			await browser.waitUntil(
+				async () =>
+					(await browser.execute(
+						() =>
+							[...document.querySelectorAll('.avviso .avviso__titolo')]
+								.map((t) => t.textContent.trim())
+								.join('|') === 'Indirizzo copiato'
+					)) === true,
+				{
+					timeout: 5000,
+					timeoutMsg:
+						'«Copia l’indirizzo»: l’avviso «Indirizzo copiato» non compare (o c’è ancora l’altro)'
+				}
+			);
+			await foto('avviso-indirizzo-copiato');
+			await pausa(1200); // la traccia dei fotogrammi finisce a 1,5 s dal clic
+			const tr = await browser.execute(() => window.__copia.frammi);
+			const insieme = tr.filter((r) => r.visti.filter((v) => v.op > 0.3).length >= 2);
+			assicura(
+				insieme.length === 0,
+				`«Copia l’indirizzo»: ${insieme.length} fotogrammi con due avvisi sopra il 30% (prima: 7), per esempio ${JSON.stringify(insieme[0])}`
+			);
+			const nuovo = tr.find((r) =>
+				r.visti.some((v) => v.titolo === 'Indirizzo copiato' && v.op > 0.05)
+			);
+			const vecchioVia = tr.find((r) =>
+				r.visti.every((v) => v.titolo !== 'Ho chiesto al browser di aprirlo' || v.op < 0.05)
+			);
+			assicura(
+				nuovo && vecchioVia && nuovo.t >= vecchioVia.t - 40,
+				`«Indirizzo copiato» compare prima che l’altro sia uscito: ${JSON.stringify({ nuovo: nuovo?.t, vecchioVia: vecchioVia?.t })}`
+			);
+			assicura(
+				tr.every((r) =>
+					r.visti.every((v) => v.titolo !== 'Ho chiesto al browser di aprirlo' || v.y === 0)
+				),
+				'«Ho chiesto al browser di aprirlo» scende uscendo: deve solo sfumare'
+			);
+			await browser.waitUntil(async () => !(await $('.avviso').isExisting()), {
+				timeout: 10_000,
+				timeoutMsg: 'l’avviso «Indirizzo copiato» non va via da solo'
+			});
 		}
 	});
 

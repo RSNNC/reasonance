@@ -12,6 +12,9 @@ import { campo, premi, type Gesto } from '../personas/percorsi';
 // fuoco sul «…» (l'app lo lasciava sul corpo della pagina col mouse e col tocco). Si guarda ciò che si vede, fotogramma per fotogramma, sulla pagina
 // vera; i numeri del disegno sono quelli misurati dal giudice e da `screenshot-app-test/correzioni-432-434/strumenti/menu-avviso.mjs`.
 // Le foto vanno in `screenshot-app-test/ritocchi-432-434/foto/`.
+// Secondo giudizio dell'app (B2 e m1): da quell'avviso, «Copia l'indirizzo» lo chiude e dice «Indirizzo copiato» nello stesso posto: i due si leggevano
+// una sull'altra per ~120 ms (7 fotogrammi con tutti e due sopra il 30%). L'avviso nuovo resta (il proprietario vuole un riscontro a ogni gesto) ed
+// entra quando quello che esce ha finito (`--t-uscita`); e l'avviso esce sfumando soltanto, senza scendere di 4 px (come `chiudiAvviso` del disegno).
 
 const FOTO = resolve(import.meta.dirname, '../../../../screenshot-app-test/ritocchi-432-434/foto');
 const CARTELLA = '/home/persona/progetti/ciclofficina';
@@ -102,6 +105,116 @@ async function apriNelBrowser(page: Page, gesto: Gesto): Promise<Misure> {
 	});
 }
 
+interface VistoAvviso {
+	titolo: string;
+	op: number;
+	top: number;
+	y: number;
+}
+interface MisureCopia {
+	fotogrammi: { t: number; visti: VistoAvviso[] }[];
+	/** I titoli degli avvisi che entrano nella zona che si legge, dal clic in poi. */
+	annunci: string[];
+	/** Quelli che restano alla fine. */
+	alla_fine: string[];
+	uscita: string;
+}
+
+/**
+ * «Copia l'indirizzo» dentro l'avviso «Ho chiesto al browser di aprirlo» (dopo `apriNelBrowser`), come la persona (`gesto`): da subito guarda a ogni
+ * fotogramma ogni avviso (titolo, opacità come si vede, dove sta, di quanto è spostato) e registra quali avvisi entrano nella zona che il lettore di
+ * schermo legge.
+ */
+async function copiaLIndirizzo(page: Page, gesto: Gesto): Promise<MisureCopia> {
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+	const avviso = page.locator('.avviso').filter({ hasText: 'Ho chiesto al browser' });
+	await expect(avviso).toBeVisible();
+	await page.evaluate(() => {
+		const w = window as unknown as { __copia: MisureCopia };
+		w.__copia = { fotogrammi: [], annunci: [], alla_fine: [], uscita: '' };
+		const opacita = (el: Element | null | undefined): number => {
+			if (!el || el.getBoundingClientRect().width === 0) return 0;
+			let o = 1;
+			for (let n: Element | null = el; n; n = n.parentElement) o *= +getComputedStyle(n).opacity;
+			return +o.toFixed(3);
+		};
+		const zona = document.querySelector('.avvisi')!;
+		new MutationObserver((voci) => {
+			for (const v of voci)
+				for (const n of v.addedNodes)
+					if (n instanceof HTMLElement && n.matches('.avviso'))
+						w.__copia.annunci.push(n.querySelector('.avviso__titolo')?.textContent?.trim() ?? '');
+		}).observe(zona, { childList: true, subtree: true });
+		document.addEventListener(
+			'click',
+			() => {
+				const clic = performance.now();
+				const f = (): void => {
+					w.__copia.fotogrammi.push({
+						t: Math.round(performance.now() - clic),
+						visti: [...document.querySelectorAll<HTMLElement>('.avviso')].map((a) => {
+							const tr = getComputedStyle(a).transform;
+							return {
+								titolo: a.querySelector('.avviso__titolo')?.textContent?.trim() ?? '',
+								op: opacita(a),
+								top: Math.round(a.getBoundingClientRect().top * 10) / 10,
+								y: tr && tr !== 'none' ? +new DOMMatrixReadOnly(tr).m42.toFixed(2) : 0
+							};
+						})
+					});
+					if (performance.now() - clic < 1500) requestAnimationFrame(f);
+				};
+				requestAnimationFrame(f);
+			},
+			{ capture: true, once: true }
+		);
+	});
+	await premi(avviso.getByRole('button', { name: /Copia l.indirizzo/ }), gesto);
+	await page.waitForTimeout(1700);
+	return page.evaluate(() => {
+		const m = (window as unknown as { __copia: MisureCopia }).__copia;
+		m.alla_fine = [...document.querySelectorAll('.avviso .avviso__titolo')].map(
+			(t) => t.textContent?.trim() ?? ''
+		);
+		m.uscita = getComputedStyle(document.documentElement).getPropertyValue('--t-uscita').trim();
+		return m;
+	});
+}
+
+function controllaLaCopia(m: MisureCopia): void {
+	const VECCHIO = 'Ho chiesto al browser di aprirlo';
+	const NUOVO = 'Indirizzo copiato';
+	const f = m.fotogrammi;
+	const op = (r: MisureCopia['fotogrammi'][number], titolo: string): number =>
+		r.visti.find((x) => x.titolo === titolo)?.op ?? 0;
+	expect(inMs(m.uscita), 'il tempo viene dal token').toBe(300);
+	// B2: mai i due avvisi leggibili insieme (prima: 7 fotogrammi, per esempio a 186 ms «Indirizzo copiato» 0,50 e «Ho chiesto…» 0,56)
+	const insieme = f.filter((r) => r.visti.filter((v) => v.op > 0.3).length >= 2);
+	expect(insieme, 'fotogrammi con due avvisi sopra il 30%').toEqual([]);
+	// il riscontro c'è: «Indirizzo copiato» compare, dopo che il vecchio se n'è andato, e resta
+	const nuovoSi = f.find((r) => op(r, NUOVO) > 0.05);
+	expect(nuovoSi, '«Indirizzo copiato» compare').toBeTruthy();
+	const vecchioVia = f.find((r) => r.visti.every((x) => x.titolo !== VECCHIO || x.op < 0.05))!;
+	expect(nuovoSi!.t, 'non prima che il vecchio sia andato').toBeGreaterThanOrEqual(
+		vecchioVia.t - 20
+	);
+	expect(nuovoSi!.t, 'e subito dopo (il vecchio esce in 300 ms)').toBeLessThan(300 + 250);
+	expect(
+		f.some((r) => op(r, NUOVO) > 0.95),
+		'arriva del tutto'
+	).toBe(true);
+	// m1: il vecchio sfuma sul posto, senza spostarsi
+	const uscendo = f.filter((r) => r.visti.some((x) => x.titolo === VECCHIO && x.op < 0.99));
+	expect(uscendo.length, 'si vede uscire').toBeGreaterThan(2);
+	expect(
+		uscendo.filter((r) => r.visti.some((x) => x.titolo === VECCHIO && x.y !== 0)),
+		'fotogrammi in cui il vecchio è spostato'
+	).toEqual([]);
+	// l'annuncio al lettore: «Indirizzo copiato» una volta sola, e il vecchio non rientra
+	expect(m.annunci, 'avvisi entrati nella zona che si legge dal clic in poi').toEqual([NUOVO]);
+	expect(m.alla_fine, 'alla fine resta soltanto il nuovo').toEqual([NUOVO]);
+}
+
 function controlla(m: Misure): void {
 	const f = m.fotogrammi;
 	const uscita = inMs(m.uscita); // --t-uscita
@@ -143,6 +256,17 @@ test.describe('computer, col mouse', () => {
 		await page.screenshot({ path: resolve(FOTO, 'avviso-dal-menu-1440.png') });
 	});
 
+	test('«Copia l’indirizzo» nell’avviso: «Indirizzo copiato» entra dopo che «Ho chiesto…» è uscito, sfumando sul posto; mai due avvisi insieme (B2, m1)', async ({
+		page
+	}) => {
+		await apri(page);
+		await apriNelBrowser(page, 'clic');
+		const m = await copiaLIndirizzo(page, 'clic');
+		controllaLaCopia(m);
+		mkdirSync(FOTO, { recursive: true });
+		await page.screenshot({ path: resolve(FOTO, 'indirizzo-copiato-1440.png') });
+	});
+
 	test('con la tastiera il fuoco torna al «…» come col mouse, e l’avviso entra allo stesso modo', async ({
 		page
 	}) => {
@@ -182,6 +306,28 @@ test.describe('telefono, col tocco', () => {
 		expect(m.avviso.altezza).toBeLessThan(116.5);
 		mkdirSync(FOTO, { recursive: true });
 		await page.screenshot({ path: resolve(FOTO, 'avviso-dal-menu-390.png') });
+	});
+});
+
+test.describe('telefono, col tocco: «Copia l’indirizzo»', () => {
+	test.use({
+		viewport: { width: 390, height: 844 },
+		hasTouch: true,
+		isMobile: true,
+		deviceScaleFactor: 3
+	});
+	test('«Indirizzo copiato» entra dopo che «Ho chiesto…» è uscito, con il tocco; mai due avvisi insieme (B2, m1)', async ({
+		page
+	}) => {
+		await apri(page);
+		await page.getByRole('button', { name: /^Apri «La pagina»/ }).tap();
+		await expect(page.locator('#palco')).toBeVisible();
+		await page.waitForTimeout(700);
+		await apriNelBrowser(page, 'tocco');
+		const m = await copiaLIndirizzo(page, 'tocco');
+		controllaLaCopia(m);
+		mkdirSync(FOTO, { recursive: true });
+		await page.screenshot({ path: resolve(FOTO, 'indirizzo-copiato-390.png') });
 	});
 });
 

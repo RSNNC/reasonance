@@ -6,8 +6,9 @@
 	coda, `avvisi.svelte.ts`). Ognuno dice che cosa è successo e, se c'è, che cosa si può fare; si ferma solo se il puntatore si
 	muove sopra di lui o se il fuoco ci entra, poi se ne va da solo (`aspetto/avviso.ts`). Si annunciano al lettore di schermo.
 
-	Entrano dal loro posto: dall'alto (scendono) quelli in cima, dal basso (salgono) quelli in fondo, come `data-verso` del disegno; e quando
-	nascono dal gesto di un menu che si chiude, dopo che il menu è uscito (`attesa`, avvisi.svelte.ts).
+	Entrano dal loro posto: dall'alto (scendono) quelli in cima, dal basso (salgono) quelli in fondo, come `data-verso` del disegno; escono
+	sfumando sul posto, senza muoversi (`avvisoEsce`, come `chiudiAvviso`); e quando nascono dal gesto di un menu che si chiude, o mentre un altro
+	avviso se ne va («Copia l'indirizzo» → «Indirizzo copiato»), dopo che quello è uscito (`attesa`, avvisi.svelte.ts).
 
 	Dove stanno (#432): con il risultato in vista la pila parte dentro la finestra della pagina e non ne copre i comandi; al
 	telefono col foglio chiuso sta sotto la testata della chat; il posto lo misura `postoDegliAvvisi` e lo dice il foglio.
@@ -16,7 +17,7 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import Icona from '../../aspetto/Icona.svelte';
 	import { postoDegliAvvisi, seguiIlPuntatore, tempoDellAvviso } from '../../aspetto/avviso';
-	import { entraAvviso, esce, quantoMancaAlMenu } from '../../aspetto/transizioni';
+	import { avvisoEsce, entraAvviso, quantoMancaAUscire } from '../../aspetto/transizioni';
 	import { avvisi, avvisiAspettano, togli } from '../../avvisi.svelte';
 	import { escPrima } from '../../aspetto/tastiera';
 	import { m } from '../../paraglide/messages.js';
@@ -25,8 +26,8 @@
 
 	let pila = $state<HTMLElement>();
 	/**
-	 * Dal più nuovo al più vecchio: il più nuovo sta sul bordo. Chi è nato dal gesto di un menu che sta ancora uscendo non c'è finché il menu non ha
-	 * finito (`attesa`, avvisi.svelte.ts): entra dopo, mai insieme (giudizio dell'app #432, B1).
+	 * Dal più nuovo al più vecchio: il più nuovo sta sul bordo. Chi è nato mentre un menu o un altro avviso sta ancora uscendo dal suo posto non c'è
+	 * finché quello non ha finito (`attesa`, avvisi.svelte.ts): entra dopo, mai insieme (giudizio dell'app #432, B1 e B2).
 	 */
 	const inOrdine = $derived(avvisi.filter((a) => !a.attesa).reverse());
 
@@ -123,8 +124,8 @@
 		addEventListener('forma', rimpila);
 		addEventListener('resize', rimpila);
 		const smettiDiSeguire = seguiIlPuntatore();
-		// la logica aspetta, per un avviso nato dal gesto di un menu, che il menu abbia finito di uscire (`attesa`, avvisi.svelte.ts)
-		const smettiDiAspettare = avvisiAspettano(quantoMancaAlMenu);
+		// la logica aspetta, per un avviso nato mentre un menu o un altro avviso sta uscendo dal suo posto, che abbia finito di uscire (`attesa`, avvisi.svelte.ts)
+		const smettiDiAspettare = avvisiAspettano(quantoMancaAUscire);
 		return () => {
 			smettiDiAspettare();
 			cancelAnimationFrame(fotogramma);
@@ -154,7 +155,7 @@
 				scade: () => togli(a.id)
 			}}
 			in:entraAvviso
-			out:esce
+			out:avvisoEsce
 			onoutrostart={(e) => {
 				e.currentTarget.setAttribute('data-esce', '');
 				impila();
