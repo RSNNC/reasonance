@@ -2,11 +2,13 @@ import { test, expect, type Page } from '@playwright/test';
 import { computer } from '../personas/computer';
 import { campo, conversazione } from '../personas/percorsi';
 
-// Il movimento della pagina che torna dalla finestra staccata (#428, `percorso-v1.8.27`; progetto «movimento-pieno» di
+// Il movimento della pagina che torna dalla finestra staccata (#428, #432, `percorso-v1.8.33`; progetto «movimento-pieno» di
 // playwright.config.ts), letto dal runtime (`getAnimations()`). Nel percorso `riporta()` stringe la finestra nel posto del risultato
-// (la prima metà, che nell'app è della finestra del sistema) e fa riapparire la pagina con la sola dissolvenza: `--t-dissolvenza`,
-// `--curva-dissolvenza`, senza spostamento. Uguale con meno movimento (solo dissolvenze). Nessun valore scritto qui: i tempi sono
-// quelli dei token. Il menu «…» entra ed esce come ogni menu (`menu.css`: la sua prova è in `movimento.spec.ts`).
+// (la prima metà, che nell'app è della finestra del sistema: sparisce quando la si chiude, non passa mai sopra il riquadro), il riquadro
+// «La pagina è in una finestra sua» sfuma via in `--t-uscita` (`--curva-sfuma-via`) e, nel momento in cui ha finito (attesa zero), la pagina
+// riappare con la sola dissolvenza: `--t-dissolvenza`, `--curva-dissolvenza`, senza spostamento; mai i due leggibili insieme. Uguale con
+// meno movimento (solo dissolvenze). Nessun valore scritto qui: i tempi sono quelli dei token. Il menu «…» entra ed esce come ogni menu
+// (`menu.css`: la sua prova è in `movimento.spec.ts`).
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -35,40 +37,49 @@ const token = (page: Page, nome: string): Promise<string> =>
 const ms = (v: string) => (v.endsWith('ms') ? parseFloat(v) : parseFloat(v) * 1000);
 
 /**
- * Clicca «Riportala nel risultato» e legge subito ciò che si muove sulla pagina che torna. Una transizione di Svelte è un'animazione
- * lineare con tanti passi (la curva sta dentro i passi, `aspetto/transizioni.ts`): si leggono i passi, non l'`easing`.
+ * Clicca «Riportala nel risultato» e legge ciò che si muove sulla pagina che torna, nel momento in cui comincia l'entrata vera: la pagina
+ * aspetta l'uscita del riquadro (Svelte la rappresenta con un'animazione ferma lunga quanto l'attesa, che qui non si conta), poi parte la sua
+ * dissolvenza. Dice anche dopo quanto, dal clic, è partita. Una transizione di Svelte è un'animazione lineare con tanti passi (la curva sta
+ * dentro i passi, `aspetto/transizioni.ts`): si leggono i passi, non l'`easing`.
  */
-async function alRitorno(page: Page) {
-	return page.evaluate(async () => {
+async function alRitorno(page: Page, entrata: number) {
+	return page.evaluate(async (durataEntrata) => {
+		const clic = performance.now();
 		document.querySelector<HTMLElement>('#palco .anteprima__altrove [data-riporta]')!.click();
-		// la pagina è un'altra scatola: aspetta che ci sia
-		await new Promise<void>((ok) => {
-			const f = () =>
-				document.querySelector('#palco .anteprima__finestra') ? ok() : requestAnimationFrame(f);
-			f();
-		});
-		await new Promise((ok) => requestAnimationFrame(() => ok(null)));
-		const el = document.querySelector('#palco .anteprima__finestra')!;
-		return el.getAnimations().map((a) => {
-			const e = a.effect as KeyframeEffect;
-			const t = e.getTiming();
-			const k = e.getKeyframes();
-			return {
-				props: [
-					...new Set(
-						k.flatMap((x) =>
-							Object.keys(x).filter(
-								(y) => !['offset', 'computedOffset', 'easing', 'composite'].includes(y)
+		type Mossa = {
+			props: string[];
+			durata: number;
+			passi: { offset: number; opacita: number }[];
+		};
+		const leggi = (): Mossa[] =>
+			(document.querySelector('#palco .anteprima__finestra')?.getAnimations() ?? []).map((a) => {
+				const e = a.effect as KeyframeEffect;
+				const k = e.getKeyframes();
+				return {
+					props: [
+						...new Set(
+							k.flatMap((x) =>
+								Object.keys(x).filter(
+									(y) => !['offset', 'computedOffset', 'easing', 'composite'].includes(y)
+								)
 							)
 						)
-					)
-				],
-				durata: Number(t.duration),
-				ritardo: Number(t.delay),
-				passi: k.map((x) => ({ offset: Number(x.computedOffset), opacita: Number(x.opacity) }))
+					],
+					durata: Number(e.getTiming().duration),
+					passi: k.map((x) => ({ offset: Number(x.computedOffset), opacita: Number(x.opacity) }))
+				};
+			});
+		// aspetta la dissolvenza vera (dura quanto --t-dissolvenza), non l'attesa che la precede
+		return new Promise<{ partita: number; moti: Mossa[] }>((ok) => {
+			const f = () => {
+				const moti = leggi().filter((m) => m.durata === durataEntrata);
+				if (moti.length) ok({ partita: performance.now() - clic, moti });
+				else if (performance.now() - clic > 3000) ok({ partita: -1, moti: leggi() });
+				else requestAnimationFrame(f);
 			};
+			f();
 		});
-	});
+	}, entrata);
 }
 
 const PAROLE: Record<string, number[]> = {
@@ -107,17 +118,20 @@ for (const [nome, movimento] of [
 		await page.emulateMedia({ reducedMotion: movimento });
 		await apri(page);
 		const dissolvenza = ms(await token(page, '--t-dissolvenza'));
+		const uscita = ms(await token(page, '--t-uscita'));
 		const curva = curvaDi(await token(page, '--curva-dissolvenza'));
 		await page.locator('#palco').getByRole('button', { name: 'In una finestra' }).click();
 		await expect(page.getByText('La pagina è in una finestra sua')).toBeVisible();
-		const moti = await alRitorno(page);
+		const { partita, moti } = await alRitorno(page, dissolvenza);
 		// una sola animazione, sulla pagina: solo l'opacità (da 0 a 1, nessuno spostamento), in --t-dissolvenza, con la curva di
 		// --curva-dissolvenza (ogni passo sta sulla curva)
 		expect(moti.length, JSON.stringify(moti)).toBe(1);
 		const m = moti[0]!;
 		expect(m.props).toEqual(['opacity']);
 		expect(m.durata).toBe(dissolvenza);
-		expect(m.ritardo).toBe(0);
+		// parte quando il riquadro ha finito di uscire: --t-uscita dopo il clic, senza attesa in più (un fotogramma o due di margine)
+		expect(partita, 'quando parte la dissolvenza dopo il clic').toBeGreaterThanOrEqual(uscita - 20);
+		expect(partita, 'e senza una pausa in più').toBeLessThan(uscita + 150);
 		expect(m.passi.length).toBeGreaterThan(4);
 		expect(m.passi[0]!.opacita).toBe(0);
 		expect(m.passi.at(-1)!.opacita).toBe(1);
@@ -133,14 +147,16 @@ for (const [nome, movimento] of [
 	});
 
 // M6 del giudizio dell'app: con la pagina in una finestra, passare a «La cartella» o «La storia» non deve far sfumare quelle viste (la
-// dissolvenza è del ritorno, non di ogni cambio di ramo); e il ritorno vero fa sfumare la pagina **sopra** il riquadro «La pagina è in una
-// finestra sua», che resta sotto per quanto lei ci mette ad arrivare (niente vuoto in mezzo, e un solo pannello nell'albero).
-test('con la pagina in una finestra le altre viste non sfumano; il ritorno sfuma la pagina sopra il riquadro (M6)', async ({
+// dissolvenza è del ritorno, non di ogni cambio di ramo). E il ritorno vero (#432, giudizio B2: la finestra che torna e il riquadro si leggevano
+// uno sull'altro): il riquadro «La pagina è in una finestra sua» sfuma via in `--t-uscita` e solo dopo, senza attesa, la pagina entra in
+// `--t-dissolvenza`; a ogni fotogramma almeno uno dei due è invisibile (mai le due scritte leggibili insieme), un solo pannello nell'albero.
+test('con la pagina in una finestra le altre viste non sfumano; il ritorno vero: il riquadro esce, poi entra la pagina, mai insieme (M6, #432)', async ({
 	page
 }) => {
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	await apri(page);
 	const dissolvenza = ms(await token(page, '--t-dissolvenza'));
+	const uscita = ms(await token(page, '--t-uscita'));
 	await page.locator('#palco').getByRole('button', { name: 'In una finestra' }).click();
 	await expect(page.getByText('La pagina è in una finestra sua')).toBeVisible();
 
@@ -165,44 +181,71 @@ test('con la pagina in una finestra le altre viste non sfumano; il ritorno sfuma
 		'pannello-palco'
 	);
 
-	// il ritorno vero: la pagina arriva sopra il riquadro, che le resta sotto per `--t-dissolvenza`
+	// il ritorno vero, fotogramma per fotogramma: l'opacità del riquadro e quella della pagina, come le vede chi guarda
 	const r = await page.evaluate(async () => {
-		document.querySelector<HTMLElement>('#palco .anteprima__altrove [data-riporta]')!.click();
-		await new Promise<void>((ok) => {
-			const f = () =>
-				document.querySelector('#palco .anteprima__finestra') ? ok() : requestAnimationFrame(f);
-			f();
-		});
-		await new Promise((ok) => requestAnimationFrame(() => ok(null)));
-		await new Promise((ok) => requestAnimationFrame(() => ok(null)));
-		const sotto = document.querySelector('#palco .anteprima__altrove') as HTMLElement | null;
-		const pagina = document.querySelector('#palco .anteprima__finestra') as HTMLElement;
-		return {
-			riquadroSotto: !!sotto,
-			stessoPosto:
-				!!sotto &&
-				Math.abs(sotto.getBoundingClientRect().top - pagina.getBoundingClientRect().top) <= 1,
-			pannelli: document.querySelectorAll('#pannello-palco').length,
-			riquadroInerte: !!sotto && sotto.inert,
-			riquadroSfuma: (sotto?.getAnimations() ?? [])
-				.map((a) => Number((a.effect as KeyframeEffect).getTiming().duration))
-				.filter((d) => d > 0),
-			sfuma: pagina
-				.getAnimations()
-				.map((a) => Number((a.effect as KeyframeEffect).getTiming().duration))
-				.filter((d) => d > 0)
+		const riquadro = document.querySelector<HTMLElement>('#palco .anteprima__altrove')!;
+		riquadro.querySelector<HTMLElement>('[data-riporta]')!.click();
+		const inizio = performance.now();
+		const campioni: { t: number; riquadro: number; pagina: number }[] = [];
+		let ultimo = {
+			stessoPosto: false,
+			pannelli: 0,
+			inerte: false,
+			riquadroDurate: [] as number[],
+			paginaDurate: [] as number[]
 		};
+		await new Promise<void>((ok) => {
+			const giro = () => {
+				const t = performance.now() - inizio;
+				const pagina = document.querySelector<HTMLElement>('#palco .anteprima__finestra');
+				const sotto = document.querySelector<HTMLElement>('#palco .anteprima__altrove');
+				campioni.push({
+					t,
+					riquadro: sotto ? Number(getComputedStyle(sotto).opacity) : 0,
+					pagina: pagina ? Number(getComputedStyle(pagina).opacity) : 0
+				});
+				if (pagina && sotto && !ultimo.pannelli) {
+					const durate = (el: HTMLElement) =>
+						el
+							.getAnimations()
+							.map((a) => Number((a.effect as KeyframeEffect).getTiming().duration))
+							.filter((d) => d > 0);
+					ultimo = {
+						stessoPosto:
+							Math.abs(sotto.getBoundingClientRect().top - pagina.getBoundingClientRect().top) <= 1,
+						pannelli: document.querySelectorAll('#pannello-palco').length,
+						inerte: sotto.inert,
+						riquadroDurate: durate(sotto),
+						paginaDurate: durate(pagina)
+					};
+				}
+				if (t > 1600) ok();
+				else requestAnimationFrame(giro);
+			};
+			giro();
+		});
+		return { campioni, ...ultimo };
 	});
-	expect(r.riquadroSotto, 'il riquadro resta sotto mentre la pagina arriva').toBe(true);
 	expect(r.stessoPosto, 'il riquadro e la pagina stanno nella stessa cella').toBe(true);
 	expect(r.pannelli, 'un solo pannello nell’albero').toBe(1);
-	expect(r.riquadroInerte).toBe(true);
-	// il riquadro sfuma via nello stesso tempo in cui la pagina entra (dissolvenza incrociata)
-	expect(r.riquadroSfuma).toContain(dissolvenza);
-	expect(r.sfuma).toEqual([dissolvenza]);
-	// finita la dissolvenza il riquadro non c'è più
+	expect(r.inerte).toBe(true);
+	// il riquadro sfuma via in --t-uscita; la pagina entra in --t-dissolvenza, dopo --t-uscita
+	expect(r.riquadroDurate).toEqual([uscita]);
+	// la pagina, subito: ferma per l'attesa dell'uscita (Svelte la rappresenta con un'animazione lunga quanto l'attesa)
+	expect(r.paginaDurate).toEqual([uscita]);
+	// mai i due leggibili insieme: a ogni fotogramma almeno uno è (quasi) invisibile
+	const insieme = r.campioni.filter((c) => Math.min(c.riquadro, c.pagina) > 0.05);
+	expect(insieme, 'fotogrammi con il riquadro e la pagina insieme').toEqual([]);
+	// il riquadro sparisce (ha finito) prima che la pagina cominci: attesa zero, non un vuoto in mezzo
+	const riquadroFinito = r.campioni.find((c) => c.t > 50 && c.riquadro < 0.02)!;
+	const paginaInizia = r.campioni.find((c) => c.pagina > 0.05)!;
+	expect(paginaInizia.t, 'la pagina entra dopo che il riquadro ha finito').toBeGreaterThanOrEqual(
+		riquadroFinito.t - 40
+	);
+	expect(paginaInizia.t - riquadroFinito.t, 'e senza una pausa').toBeLessThan(dissolvenza / 2);
+	// finita l'uscita il riquadro non c'è più, e la pagina è piena
 	await expect(page.locator('#palco .anteprima__altrove')).toHaveCount(0, {
-		timeout: dissolvenza + 2000
+		timeout: uscita + dissolvenza + 2000
 	});
 });
 

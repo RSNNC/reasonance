@@ -37,20 +37,13 @@ export function entra(nodo: Element, { ritardo = 0 }: OpzioniEntrata = {}): Tran
 }
 
 /**
- * Ciò che torna al suo posto senza spostarsi: solo la dissolvenza, `--t-dissolvenza` con `--curva-dissolvenza`. È la pagina che
- * la finestra staccata riporta nel risultato (#428: nel percorso `riporta()` la fa riapparire così, dopo che la finestra si è
- * stretta nel suo posto; nell'app la prima metà è della finestra del sistema). Uguale con meno movimento: la dissolvenza resta.
- */
-export function dissolvi(nodo: Element): TransitionConfig {
-	const t = durata('--t-dissolvenza', nodo);
-	const c = curva('--curva-dissolvenza', nodo);
-	return { duration: t, css: (p) => `opacity: ${c(p)};` };
-}
-
-/**
- * Ciò che arriva dopo che ciò che c'era è uscito (la casa col progetto, #426: la cartella senza pagina, alla prima domanda, lascia il posto
- * a «La pagina arriva appena il sito è pronto» come nel percorso `primaDomanda`): aspetta `--t-uscita`, poi sfuma in `--t-dissolvenza` con
- * `--curva-dissolvenza`. Il tempo totale è la somma dei due, circa 600 ms.
+ * Ciò che arriva dopo che ciò che c'era è uscito, senza spostarsi: aspetta `--t-uscita` (attesa zero: parte nel momento in cui l'altro ha
+ * finito, `sfumaVia`), poi sfuma in `--t-dissolvenza` con `--curva-dissolvenza`. Il tempo totale è la somma dei due, circa 700 ms. Lo fanno:
+ * - la casa col progetto (#426): la cartella senza pagina, alla prima domanda, lascia il posto a «La pagina arriva appena il sito è pronto»
+ *   come nel percorso `primaDomanda`;
+ * - la pagina che torna dalla finestra staccata (#428, #432: `riporta()` del percorso): il riquadro «La pagina è in una finestra sua» sfuma
+ *   via in `--t-uscita` e solo allora la pagina entra con la sola opacità.
+ * Con meno movimento è lo stesso: le dissolvenze restano.
  */
 export function dissolviDopo(nodo: Element): TransitionConfig {
 	const t = durata('--t-dissolvenza', nodo);
@@ -59,14 +52,14 @@ export function dissolviDopo(nodo: Element): TransitionConfig {
 }
 
 /**
- * Il contrario di `dissolvi`: ciò che lascia il posto a una pagina che gli arriva sopra nella stessa cella. Insieme a `dissolvi` (la pagina che
- * entra) fa una dissolvenza incrociata: stessi tempo e curva dei token, e a ogni istante quanto la pagina è entrata tanto il riquadro è uscito,
- * così non si leggono insieme i due testi (#428, M6 del giudizio dell'app: prima la zona restava vuota e poi la pagina sfumava).
+ * Ciò che lascia il posto a qualcosa che gli arriva dopo (`dissolviDopo`): sfuma sul posto, senza muoversi, con passo costante
+ * (`--t-uscita`, `--curva-sfuma-via`: come ogni uscita del disegno), e quando ha finito non c'è più niente da leggere. È il riquadro «La
+ * pagina è in una finestra sua» quando la pagina torna (#432: prima i due si leggevano uno sull'altro per tutta la dissolvenza incrociata).
  */
-export function dissolviVia(nodo: Element): TransitionConfig {
-	const t = durata('--t-dissolvenza', nodo);
-	const c = curva('--curva-dissolvenza', nodo);
-	return { duration: t, css: (_p, u) => `opacity: ${1 - c(u)};` };
+export function sfumaVia(nodo: Element): TransitionConfig {
+	const t = durata('--t-uscita', nodo);
+	const c = curva('--curva-sfuma-via', nodo);
+	return { duration: t, css: (p) => `opacity: ${c(p)};` };
 }
 
 /** Ciò che esce: sfuma con passo costante (`--t-uscita`, `--curva-sfuma-via`) e scende di `--spostamento-uscita`. */

@@ -363,8 +363,8 @@ test('M4: la finestra staccata si apre con il fuoco su «Indica una parte»', as
 		.toBe(s.getByRole('button', { name: 'Indica una parte' }).element());
 });
 
-// ── M6: la pagina che torna sfuma sopra il riquadro, e le altre viste non sfumano ───────────────────────────────────────────
-test('M6: tornando dalla finestra la pagina sfuma sopra il riquadro (un id solo, nessun vuoto); passando a «La cartella» con la pagina staccata nessuna vista sfuma', async () => {
+// ── M6 e #432: il riquadro esce, poi la pagina entra (mai insieme); le altre viste non sfumano ───────────────────────────────
+test('M6, #432: tornando dalla finestra il riquadro sfuma via e solo dopo la pagina entra (un id solo, mai i due insieme); passando a «La cartella» con la pagina staccata nessuna vista sfuma', async () => {
 	// qui serve il movimento vero: i tempi dei token, non quelli di «meno movimento»
 	document.documentElement.removeAttribute('data-movimento');
 	try {
@@ -386,34 +386,43 @@ test('M6: tornando dalla finestra la pagina sfuma sopra il riquadro (un id solo,
 		expect(pagina()).not.toBeNull();
 		expect(durate(), 'la vista nuova non deve sfumare').toEqual([]);
 		expect(sotto(), 'il riquadro non resta mentre si cambia vista').toBeNull();
-		// 2) il ritorno vero: la pagina sfuma (solo l'opacità, per --t-dissolvenza) e il riquadro resta sotto finché lei è arrivata
+		// 2) il ritorno vero (#432, `riporta()` del percorso): il riquadro sfuma via sul posto in --t-uscita; nel momento in cui ha finito la pagina
+		// entra con la sola opacità, per --t-dissolvenza (attesa zero: Svelte tiene la pagina ferma per quanto dura l'uscita). Mai i due insieme.
 		await s.rerender({ ...vivo, staccata: true, onRiporta, modo: 'preview' });
 		await s.rerender({ ...vivo, staccata: false, onRiporta, modo: 'preview' });
-		const dissolvenza = parseFloat(
-			getComputedStyle(document.documentElement).getPropertyValue('--t-dissolvenza')
+		const ms = (n: string) => {
+			const v = getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+			return v.endsWith('ms') ? parseFloat(v) : parseFloat(v) * 1000;
+		};
+		const dissolvenza = ms('--t-dissolvenza');
+		const uscita = ms('--t-uscita');
+		await vi.waitFor(() =>
+			expect(durate(), 'la pagina aspetta l’uscita del riquadro').toEqual([uscita])
 		);
-		await vi.waitFor(() => expect(durate()).toEqual([dissolvenza]));
-		expect(sotto(), 'il riquadro resta sotto mentre la pagina arriva').not.toBeNull();
+		expect(sotto(), 'il riquadro resta sotto mentre esce').not.toBeNull();
 		expect(
 			sotto()!.hasAttribute('id'),
 			'un solo pannello: il riquadro che se ne va non è più «il pannello»'
 		).toBe(false);
 		expect(document.querySelectorAll('#pannello-palco').length).toBe(1);
 		expect(sotto()!.inert).toBe(true);
-		// il riquadro sfuma via nello stesso tempo (dissolvenza incrociata): a ogni istante, quanto la pagina entra tanto lui esce
+		// il riquadro sfuma via in --t-uscita, sul posto (solo l'opacità; Svelte ne parte prima una di durata zero)
 		await vi.waitFor(() =>
 			expect(
 				(sotto()?.getAnimations() ?? []).map((a) =>
 					Number((a.effect as KeyframeEffect).getTiming().duration)
 				)
-			).toContain(dissolvenza)
+			).toContain(uscita)
 		);
 		// stanno nella stessa cella: il riquadro non spinge la pagina più in basso
 		expect(
 			Math.abs(pagina()!.getBoundingClientRect().top - sotto()!.getBoundingClientRect().top)
 		).toBeLessThanOrEqual(1);
-		// finita la dissolvenza il riquadro non c'è più
-		await expect.poll(sotto, { timeout: dissolvenza + 1500 }).toBeNull();
+		// finita l'uscita il riquadro non c'è più, e la pagina comincia la sua dissolvenza
+		await expect.poll(sotto, { timeout: uscita + 1500 }).toBeNull();
+		await vi.waitFor(() => expect(durate()).toEqual([dissolvenza]));
+		// finita anche la dissolvenza, non c'è più niente che si muove
+		await vi.waitFor(() => expect(durate()).toEqual([]), { timeout: dissolvenza + 1500 });
 		// 3) la pagina che torna mentre si guarda «La cartella» (il riquadro non c'era): non c'è niente da sfumare
 		await s.rerender({ ...vivo, staccata: true, onRiporta, modo: 'code' });
 		for (let i = 0; i < 4; i++) await frame();
