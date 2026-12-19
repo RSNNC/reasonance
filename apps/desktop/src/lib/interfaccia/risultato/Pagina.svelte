@@ -8,6 +8,11 @@
 	  finché l'AI ci lavora, anche se la pagina si ricarica (D14, D18). Esc, anche dentro la pagina, smette di indicare.
 	- Il cambio di versione è un taglio (N2): la pagina nuova si carica dietro quella di adesso e prende il suo posto di
 	  colpo quando è pronta, senza il lampo bianco del caricamento.
+	- Una pagina che arriva dove c'era un pannello (il sito che si accende con «Avvia il progetto», una cartella mostrata, un indirizzo) non
+	  compare di colpo (#434: il pannello lasciava due fotogrammi bianchi e la pagina saltava fuori): il pannello sfuma via (`--t-uscita`, come
+	  `esce(spento)` del percorso) e la pagina, che finché non è caricata non si vede, entra con la sola opacità (`--t-dissolvenza`,
+	  `--curva-dissolvenza`) quando il pannello ha finito, come ogni pagina nuova del disegno e come la pagina che torna dalla finestra
+	  staccata (#432).
 	- Senza un sito: la pagina spenta, con che cosa si può fare senza chiedere all'AI (D2, D3); mentre l'AI lavora, che la
 	  pagina arriva appena il sito è pronto.
 	- «Guarda com'era» (#387): la pagina di un punto della linea, servita in sola lettura dal lato Rust, sta sopra quella di
@@ -20,6 +25,7 @@
 <script lang="ts">
 	import Icona from '../../aspetto/Icona.svelte';
 	import { escPrima } from '../../aspetto/tastiera';
+	import { durata, token } from '../../aspetto/movimento';
 	import { dissolviDopo, passoVia } from '../../aspetto/transizioni';
 	import { annuncia } from '../../annunci.svelte';
 	import { avvisa } from '../../avvisi.svelte';
@@ -97,11 +103,32 @@
 	let davanti = $state(0);
 	const attiva = () => cornici[davanti];
 	let caricata = '';
+	// ---------- La pagina che arriva dove c'era un pannello (#434) ----------
+	type Pannello = 'cerca' | 'attesa' | 'spento' | null;
+	/**
+	 * La cornice davanti aspetta la sua pagina: finché non è caricata non si vede (un riquadro bianco non è una pagina); poi entra con la sola
+	 * opacità, ma non prima che il pannello abbia finito di uscire (`--t-uscita`, `partito` è il momento in cui è cominciata): attesa zero, e mai
+	 * il pannello e la pagina leggibili insieme (la stessa regola della pagina che torna dalla finestra staccata, #432).
+	 */
+	let inArrivo = $state<[boolean, boolean]>([false, false]);
+	let partito = 0;
+	function arrivata(i: number): void {
+		if (!inArrivo[i]) return;
+		inArrivo[i] = false;
+		cornici[i]?.animate?.([{ opacity: 0 }, { opacity: 1 }], {
+			delay: Math.max(0, partito + durata('--t-uscita') - performance.now()),
+			duration: durata('--t-dissolvenza'),
+			easing: token('--curva-dissolvenza') || 'ease',
+			fill: 'backwards'
+		});
+	}
 	/** Carica `url` nella cornice dietro; quando è pronta (`preview:ready`, o `load` se il ponte non c'è) passa davanti. */
-	function carica(url: string): void {
+	function carica(url: string, dopoUnPannello: boolean): void {
 		const dietro = 1 - davanti;
 		// la prima volta, o senza una pagina davanti, si carica davanti e basta
 		if (!src[davanti]) {
+			inArrivo[davanti] = dopoUnPannello;
+			partito = performance.now();
 			src[davanti] = url;
 			return;
 		}
@@ -111,19 +138,27 @@
 	function passaDavanti(i: number): void {
 		if (i === davanti || !src[i]) return;
 		davanti = i;
+		inArrivo[1 - i] = false;
 		src[1 - i] = '';
 	}
 	$effect(() => {
 		// la pagina aperta, se la persona ha seguito un link dentro il sito (anche in un'altra finestra: M8); se no la prima
 		const v = store.indirizzo;
+		// c'era un pannello vero (sito spento, pagina che arriva) e adesso c'è una pagina: entra dissolvendo. Non all'apertura, quando il risultato
+		// nasce con la sua pagina (l'arrivo della finestra la porta già), né per la cerca, che non ha niente da lasciare
+		const prima = pannelloDiPrima;
+		pannelloDiPrima = pannelloOra;
+		const dopoUnPannello = !giroUno && (prima === 'spento' || prima === 'attesa');
+		giroUno = false;
 		if (v === caricata) return;
 		caricata = v;
 		if (!v) {
 			src = ['', ''];
+			inArrivo = [false, false];
 			davanti = 0;
 			return;
 		}
-		carica(v);
+		carica(v, dopoUnPannello);
 	});
 	/** Ricarica la pagina com'è adesso (quella aperta, non la prima del sito), con il taglio. */
 	export function ricarica(): void {
@@ -459,6 +494,12 @@
 	let altriAperti = $state(false);
 	/** Un progetto che si avvia (c'è il comando) o una cartella con la sua pagina è un sito spento; altrimenti la cartella non ha (ancora) una pagina. */
 	const conSito = $derived(!!devSuggestion || conPagina);
+	// Che pannello c'è al posto della pagina (#434): la cartella che si cerca, la pagina che arriva appena il sito è pronto, o il sito spento
+	const pannelloOra = $derived<Pannello>(
+		store.source ? null : cerca && !lavora ? 'cerca' : lavora && !conSito ? 'attesa' : 'spento'
+	);
+	let pannelloDiPrima: Pannello = untrack(() => pannelloOra);
+	let giroUno = true;
 	function apriIndirizzo(e: Event): void {
 		e.preventDefault();
 		const v = indirizzo.trim();
@@ -478,7 +519,9 @@
 			inert={i !== davanti || !!passato.guardato}
 			aria-hidden={i === davanti && !passato.guardato ? undefined : 'true'}
 			src={src[i]}
+			data-in-arrivo={inArrivo[i] || undefined}
 			onload={() => {
+				arrivata(i);
 				// senza il ponte (un indirizzo esterno) non arriva `preview:ready`: il taglio lo fa il caricamento
 				if (i !== davanti) setTimeout(() => passaDavanti(i), 1200);
 			}}
@@ -560,7 +603,8 @@
 		class="spento"
 		data-senza-sito={!conSito || undefined}
 		data-aperto={altriAperti || undefined}
-		out:passoVia={{ subito: !(lavora && !conSito) }}
+		out:passoVia={{ subito: !((lavora && !conSito) || store.source) }}
+		onoutrostart={(e) => ((e.currentTarget as HTMLElement).inert = true)}
 		bind:this={pannello}
 	>
 		<p class="spento__titolo">
@@ -691,6 +735,10 @@
 	}
 	.pagina__cornice[data-dietro] {
 		visibility: hidden;
+	}
+	/* una pagina che arriva dove c'era un pannello non si vede finché non è caricata: un riquadro bianco non è una pagina (#434); poi entra dissolvendo */
+	.pagina__cornice[data-in-arrivo] {
+		opacity: 0;
 	}
 	/* com'era: sopra la pagina di adesso, a tutta la finestra; la sua nota usa il posto della pagina spenta */
 	.pagina__passato {
