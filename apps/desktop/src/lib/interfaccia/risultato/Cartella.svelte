@@ -633,6 +633,11 @@
 				class:lettore__corpo--fuori={!errore &&
 					(natura === 'altro' || natura === 'cartella' || natura === 'programma')}
 				class:lettore__corpo--esito={!aperto && conEsito}
+				class:lettore__corpo--anteprima={!errore &&
+					!inPassato &&
+					!!aperto &&
+					natura === 'altro' &&
+					!!tipoAnteprima(aperto)}
 				bind:this={corpo}
 				onscroll={piuRighe}
 				tabindex="0"

@@ -10,7 +10,7 @@
 	  liberano), con il testo di ogni pagina per il lettore di schermo.
 	- **Foglio e CSV**: la tabella (la prima riga è l'intestazione), le prime 500 righe e 40 colonne; un foglio con più schede
 	  ha i suoi segmenti.
-	La finestra dell'anteprima ha la misura del percorso (`--anteprima-documento-altezza`) e scorre: da tastiera con il fuoco.
+	La finestra dell'anteprima scorre da sé (una barra sola, #436 punto 14): da tastiera con il fuoco. Le misure sono quelle del foglio del disegno.
 -->
 <script lang="ts">
 	import { annuncia } from '../../annunci.svelte';
@@ -48,6 +48,49 @@
 	/** Word: la pagina della cornice isolata (`file/word.ts`) e se il documento era più lungo di ciò che si mostra. */
 	let parola = $state<{ pagina: string; troncato: boolean } | null>(null);
 
+	// ---------- Word: l'altezza del documento, dove il pannello scorre e la cornice non deve (#436, punto 14) ----------
+	// Sotto l'altezza utile del disegno (`cartella.css`, `.lettore__corpo--anteprima`) il riquadro non scorre più: è alto quanto il suo contenuto e scorre il
+	// pannello, una barra sola. Il Word sta in una cornice isolata, senza script e con l'origine opaca (`sanifica.ts`): da fuori non si sa quanto è alto il suo
+	// documento. Lo si misura in una seconda cornice nascosta, con lo stesso documento e la stessa larghezza, a cui è concesso soltanto di essere letta da qui
+	// (`sandbox="allow-same-origin"`, senza `allow-scripts`: non può eseguire niente, e la sua CSP vieta gli script): se ne legge l'altezza e basta. Dove il
+	// riquadro scorre da sé (altezza utile) la cornice è alta quanto lui e il suo documento scorre dentro: la misura non serve.
+	let cornice = $state<HTMLElement>();
+	let cornicePagina = $state<HTMLIFrameElement>();
+	let misuratore = $state<HTMLIFrameElement>();
+	/** Il riquadro non scorre (il pannello è basso): la cornice è alta quanto il documento. */
+	let cornicePiena = $state(false);
+	let altoDocumento = $state<number | null>(null);
+	let larghezzaCornice = $state(0);
+	function misura(): void {
+		const doc = misuratore?.contentDocument;
+		if (!doc?.documentElement) return;
+		altoDocumento = Math.ceil(doc.documentElement.getBoundingClientRect().height);
+	}
+	$effect(() => {
+		const riquadro = cornice;
+		const frame = cornicePagina;
+		if (!riquadro || !frame) return;
+		let fotogramma = 0;
+		const guarda = (): void => {
+			cancelAnimationFrame(fotogramma);
+			fotogramma = requestAnimationFrame(() => {
+				// il foglio dice quale dei due modi vale adesso: `overflow: visible` è il riquadro che non scorre, `auto` quello che scorre da sé
+				cornicePiena = getComputedStyle(riquadro).overflowY === 'visible';
+				larghezzaCornice = frame.clientWidth;
+				// dopo che la cornice di misura ha preso la larghezza nuova e ha ridisegnato il testo
+				requestAnimationFrame(misura);
+			});
+		};
+		const o = new ResizeObserver(guarda);
+		o.observe(riquadro);
+		o.observe(frame);
+		guarda();
+		return () => {
+			o.disconnect();
+			cancelAnimationFrame(fotogramma);
+		};
+	});
+
 	let giro = 0;
 	let chiudiPdf: (() => void) | undefined;
 	function libera(): void {
@@ -61,6 +104,7 @@
 		dati = null;
 		pdf = null;
 		parola = null;
+		altoDocumento = null;
 		scheda = 0;
 		proporzioni = [];
 		testi = [];
@@ -328,14 +372,22 @@
 			{:else if parola}
 				<!-- il documento è di chiunque: va in una cornice isolata (`sandbox` vuoto: niente script, origine opaca, niente moduli né navigazione),
 				     con la sua CSP dentro la pagina (`file/sanifica.ts`) -->
-				<div class="fuori__pagina cornice">
+				<div class="fuori__pagina cornice" bind:this={cornice}>
 					<iframe
+						bind:this={cornicePagina}
 						title={m.risultato_anteprima_di({ nome })}
 						sandbox=""
 						referrerpolicy="no-referrer"
 						srcdoc={parola.pagina}
+						data-alto-documento={altoDocumento ?? undefined}
+						style:height={cornicePiena
+							? altoDocumento !== null
+								? `${altoDocumento}px`
+								: 'var(--anteprima-documento-altezza)'
+							: undefined}
 					></iframe>
 				</div>
+
 				{#if parola.troncato}
 					<p class="nota">
 						{m.risultato_anteprima_inizio()}
@@ -373,14 +425,33 @@
 				{/if}
 			{/if}
 		</figure>
+		{#if parola}
+			<!-- la misura dell'altezza del documento: la stessa pagina in una cornice nascosta (vedi sopra), né vista né raggiungibile -->
+			<iframe
+				class="misuratore"
+				bind:this={misuratore}
+				aria-hidden="true"
+				tabindex="-1"
+				inert
+				scrolling="no"
+				title=""
+				sandbox="allow-same-origin"
+				referrerpolicy="no-referrer"
+				srcdoc={parola.pagina}
+				style:width={larghezzaCornice ? `${larghezzaCornice}px` : undefined}
+				onload={() => requestAnimationFrame(misura)}
+			></iframe>
+		{/if}
 	{/if}
 {/if}
 
 <style>
-	/* la finestra dell'anteprima scorre (il percorso la taglia: un documento vero ha più di una schermata) */
-	.scorre {
-		overflow: auto;
-	}
+	/*
+	 * Una cosa sola che scorre (#436, punto 14; il foglio `cartella.css`, `.lettore__corpo--anteprima`): scorre il riquadro della pagina e
+	 * non il pannello, dove c'è altezza per un riquadro utile; dove non c'è (il pannello più basso di 30rem) il riquadro è alto quanto ciò
+	 * che contiene e scorre il pannello. Il PDF e il foglio lo fanno col foglio del disegno, senza regole nostre: il riquadro ha già
+	 * `overflow: auto` (e `visible` sotto i 30rem). Il tabindex e il nome del riquadro restano: si raggiunge col Tab e scorre coi tasti.
+	 */
 	/* un foglio vero: la tabella scorre con la sua finestra, non da sola, e l'intestazione resta in alto */
 	:global(.fuori__pagina--foglio.scorre .tabella) {
 		display: table;
@@ -392,12 +463,28 @@
 		top: 0;
 		background: var(--sito-fondo);
 	}
-	/* Word: la cornice riempie la finestra dell'anteprima e scorre da sé (il suo documento è un altro mondo) */
+	/*
+	 * Word: dove il riquadro scorre da sé (altezza utile) la cornice è il riquadro: alta quanto lui, il suo documento scorre dentro e il pannello sta
+	 * fermo; dove il riquadro non scorre la cornice è alta quanto il documento (misurato, vedi sopra) e scorre il pannello. Sempre una barra sola.
+	 */
 	.cornice iframe {
 		display: block;
 		width: 100%;
 		height: 100%;
 		border: 0;
+	}
+	/*
+	 * la cornice di misura: fuori dalla vista (a destra della finestra, dove il `position: fixed` non allunga ciò che scorre) e dal Tab, alta quanto
+	 * la finestra e senza barre, così la sua larghezza è quella del testo della cornice vera
+	 */
+	.misuratore {
+		position: fixed;
+		inset-inline-start: 200%;
+		top: 0;
+		height: 100%;
+		border: 0;
+		visibility: hidden;
+		pointer-events: none;
 	}
 	.pagina {
 		position: relative;
