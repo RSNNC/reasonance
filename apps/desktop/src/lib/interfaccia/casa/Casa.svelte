@@ -193,6 +193,8 @@
 		progetto && progetto.stato === 'sito' ? miniature.di(progetto.cartella) : undefined
 	);
 	const detto = $derived(progetto ? STATO[progetto.stato]() : '');
+	/** Una cartella di documenti (#436): la tessera apre «La cartella», non «La pagina». */
+	const perLaCartella = $derived(progetto?.stato === 'documenti');
 
 	// Col sito acceso, finché l'app non ha la foto della pagina (la prende quando il sito si vede in grande), la figurina è la riga: niente riquadro vuoto che
 	// contraddica «La pagina, com'è adesso» (giudizio dell'app M2, percorso v1.8.31, `[data-senza-foto]`). Quando la foto c'è, se la figurina si vede, la riga
@@ -274,9 +276,7 @@
 			bind:this={figurinaEl}
 			style:visibility={progetto.stato === 'cerca' ? 'hidden' : undefined}
 			inert={progetto.stato === 'cerca' || undefined}
-			aria-label={(progetto.stato === 'documenti'
-				? m.casa_progetto_apri_cartella
-				: m.casa_progetto_apri)({
+			aria-label={(perLaCartella ? m.casa_progetto_apri_cartella : m.casa_progetto_apri)({
 				cartella: progetto.nome,
 				stato: detto
 			})}

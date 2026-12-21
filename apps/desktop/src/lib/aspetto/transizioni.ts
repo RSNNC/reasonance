@@ -42,16 +42,6 @@ export function entra(
 }
 
 /**
- * L'entrata di un avviso (`dalBasso` di `avvisa` in `cartella.js`, `data-verso`): arriva dal suo posto, verso il suo posto. Un avviso in alto
- * (il posto di sempre, sotto la testata del risultato, dentro la finestra della pagina) **scende**; uno in basso (con «Progetti e chat» aperto)
- * **sale**. Quale dei due lo dice dove sta nel momento in cui entra: nella metà alta della finestra o in quella bassa.
- */
-export function entraAvviso(nodo: Element): TransitionConfig {
-	const dalBasso = nodo.getBoundingClientRect().top > innerHeight / 2;
-	return entra(nodo, { verso: dalBasso ? 1 : -1 });
-}
-
-/**
  * Ciò che arriva dopo che ciò che c'era è uscito, senza spostarsi: aspetta `--t-uscita` (attesa zero: parte nel momento in cui l'altro ha
  * finito, `sfumaVia`), poi sfuma in `--t-dissolvenza` con `--curva-dissolvenza`. Il tempo totale è la somma dei due, circa 700 ms. Lo fanno:
  * - la casa col progetto (#426): la cartella senza pagina, alla prima domanda, lascia il posto a «La pagina arriva appena il sito è pronto»

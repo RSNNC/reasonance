@@ -163,10 +163,22 @@ test('#308 P-03 archivio: salvataggio fallito e avviso d’avvio si DICONO, a no
 	await expectNoA11yViolations(document.body);
 	await page.screenshot({ path: '../../../screenshot-app-test/archivio/avvisi.png' });
 
-	await screen.getByRole('button', { name: "Chiudi l'avviso" }).click();
+	// la × dell'avviso d'avvio (non quella dell'errore: anche lui si chiude, dal #436)
+	const carta = (titolo: string) =>
+		[...document.querySelectorAll<HTMLElement>('.avviso')].find(
+			(a) => a.querySelector('.avviso__titolo')?.textContent === titolo
+		)!;
+	carta('Archivio delle chat').querySelector<HTMLElement>('.avviso__chiudi')!.click();
 	await expect.element(screen.getByText(/c1\/chat\.json/)).not.toBeInTheDocument();
-	// L'errore di salvataggio non si chiude a mano e non scade: resta finché un salvataggio non riesce.
+	// L'errore di salvataggio non scade e Esc non lo chiude: resta finché un salvataggio non riesce o la persona non lo chiude con la ×
 	await new Promise((r) => setTimeout(r, 300));
 	await expect.element(screen.getByText('Le chat non si salvano sul disco')).toBeInTheDocument();
-	expect(screen.getByRole('button', { name: "Chiudi l'avviso" }).query()).toBeNull();
+	expect(carta('Le chat non si salvano sul disco').querySelector('.avviso__chiudi')).not.toBeNull();
+	// chiuso con la × non torna, anche se il disco continua a rifiutare (#436, punto 3)
+	carta('Le chat non si salvano sul disco').querySelector<HTMLElement>('.avviso__chiudi')!.click();
+	await expect
+		.element(screen.getByText('Le chat non si salvano sul disco'))
+		.not.toBeInTheDocument();
+	await new Promise((r) => setTimeout(r, 2500));
+	expect(screen.getByText('Le chat non si salvano sul disco').query()).toBeNull();
 });

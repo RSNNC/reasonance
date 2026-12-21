@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { computer, type Computer } from './personas/computer';
 import { campo } from './personas/percorsi';
 import { curriculum, pdf } from './fixtures/documenti';
@@ -9,6 +11,12 @@ import { curriculum, pdf } from './fixtures/documenti';
 // Codex: `porting/minori-436/parole-definitive.md`); al telefono la tessera dice «N documenti» e apre «La cartella». «La pagina» resta raggiungibile
 // come prima. Il computer finto recita il lato Rust: `apertaDa` è la cartella chiesta all'avvio, con i suoi file.
 
+const FOTO = resolve(import.meta.dirname, '../../../screenshot-app-test/minori-436/foto');
+async function foto(page: Page, nome: string): Promise<void> {
+	mkdirSync(FOTO, { recursive: true });
+	await page.waitForTimeout(600);
+	await page.screenshot({ path: resolve(FOTO, `${nome}.png`) });
+}
 const CARTELLA = '/home/persona/documenti/condominio';
 const DOCUMENTI = {
 	'lettera-amministratore.docx': '',
@@ -70,6 +78,7 @@ test.describe('al computer (1440×900)', () => {
 		await expect(palco(page).locator('.lettore__corpo--fuori')).toContainText(
 			'lettera-amministratore.docx si apre con il programma del computer'
 		);
+		await foto(page, 'documenti-1440');
 		// «La pagina» si raggiunge come prima, e lì c'è la sua frase
 		await palco(page).getByRole('tab', { name: 'La pagina' }).click();
 		await expect(palco(page)).toContainText('Questa cartella non ha una pagina');
@@ -182,6 +191,7 @@ test.describe('al telefono (390×844, col tocco)', () => {
 		await expect(page.locator('.conversazione__testa [data-apri-anteprima]')).toHaveText(
 			'La cartella'
 		);
+		await foto(page, 'documenti-390-casa');
 		await tessera.tap();
 		await expect(palco(page)).toBeVisible();
 		await expect(palco(page).getByRole('tab', { name: 'La cartella' })).toHaveAttribute(
@@ -191,6 +201,7 @@ test.describe('al telefono (390×844, col tocco)', () => {
 		await expect(
 			palco(page).locator('[data-percorso="lettera-amministratore.docx"]')
 		).toHaveAttribute('aria-current', 'true');
+		await foto(page, 'documenti-390-cartella');
 	});
 
 	test('con un documento solo la tessera dice «1 documento»', async ({ page }) => {

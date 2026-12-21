@@ -83,7 +83,7 @@ describe('La giornata tipo in una cartella di documenti (#426)', () => {
 		await finto?.ferma();
 	});
 
-	it('prima della prima domanda a destra c’è la cartella dei documenti, senza un errore', async () => {
+	it('prima della prima domanda a destra si apre subito «La cartella», col primo documento segnato, senza un errore (#436)', async () => {
 		const pid = Number(
 			execFileSync('pgrep', ['-n', '-f', 'target/debug/reasonance'], { encoding: 'utf8' }).trim()
 		);
@@ -94,12 +94,37 @@ describe('La giornata tipo in una cartella di documenti (#426)', () => {
 			timeoutMsg: 'aperta nella cartella dei documenti, la destra non mostra la cartella'
 		});
 		await expect($('#progetti-titolo')).not.toBeDisplayed();
+		// a destra c'è «La cartella», non «La pagina» con la frase della cartella senza pagina (#436, punto 12)
 		await browser.waitUntil(
-			async () => (await testo(await $('#palco'))).includes('Questa cartella non ha una pagina'),
-			{ timeout: 20_000, timeoutMsg: 'la cartella dei documenti non dice che non ha una pagina' }
+			async () =>
+				(await (
+					await perTesto('#palco [role="tab"]', 'La cartella')
+				).getAttribute('aria-selected')) === 'true',
+			{ timeout: 20_000, timeoutMsg: 'la vista aperta non è «La cartella»' }
 		);
+		expect(await testo(await $('#palco'))).not.toContain('Questa cartella non ha una pagina');
 		expect(await testo(await $('#palco'))).not.toMatch(GERGO);
 		expect(await testo(await $('.conversazione__testa'))).toContain('pratiche-di-casa');
+		// l'ordine delle viste: «La pagina» in fondo; il primo documento dell'elenco è aperto e l'elenco lo segna
+		expect(
+			await browser.execute(() =>
+				[...document.querySelectorAll('#palco [role="tab"]')].map((t) => t.textContent?.trim())
+			)
+		).toEqual(['La cartella', 'La storia', 'La pagina']);
+		const primo = await $('#palco [data-percorso="curriculum-2019.pdf"]');
+		await primo.waitForExist({
+			timeout: 15_000,
+			timeoutMsg: 'il primo documento non è in «La cartella»'
+		});
+		expect(await primo.getAttribute('aria-current')).toBe('true');
+		// gli esempi «Per cominciare» sono sui documenti (#436, punto 13)
+		expect(
+			await browser.execute(() =>
+				[...document.querySelectorAll('.casa__esempi .esempio__nome')].map((e) =>
+					e.textContent?.trim()
+				)
+			)
+		).toEqual(['Riassumi un documento', 'Confronta due documenti', 'Scrivi una risposta']);
 		await foto('apertura');
 	});
 
@@ -117,6 +142,26 @@ describe('La giornata tipo in una cartella di documenti (#426)', () => {
 			{ timeout: 20_000, timeoutMsg: 'il testo del curriculum non c’è' }
 		);
 		await browser.switchFrame(null);
+		// una barra sola (#436, punto 14): dove la cornice riempie il pannello il pannello sta fermo; dove il pannello è basso la cornice è alta quanto il documento
+		const barre = await browser.execute(() => {
+			const p = document.querySelector('#palco .lettore__corpo');
+			const c = document.querySelector('#palco figure.fuori__anteprima .cornice');
+			return {
+				pannelloScorre: !!p && p.scrollHeight > p.clientHeight + 1,
+				riquadro: c ? getComputedStyle(c).overflowY : '',
+				misurato: Number(
+					document.querySelector('#palco figure.fuori__anteprima .cornice iframe')?.dataset
+						.altoDocumento ?? 0
+				)
+			};
+		});
+		if (barre.riquadro === 'visible') {
+			// la cornice di Word è alta quanto il documento: l'altezza si è misurata
+			expect(barre.misurato).toBeGreaterThan(100);
+		} else {
+			// il documento scorre nella sua cornice: il pannello sta fermo (altrimenti sono due barre una dentro l'altra)
+			expect(barre.pannelloScorre).toBe(false);
+		}
 		await foto('il-curriculum');
 
 		await apriDallaCartella('curriculum-2019.pdf');
