@@ -12,11 +12,18 @@ import { campo } from '../personas/percorsi';
 // uno dei limiti dichiarati, e la prova non lo pretende. La tabella di ogni giro si scrive in `screenshot-app-test/ritocchi-432-434/esempi/<sigla>/`.
 
 const CARTELLA = '/home/persona/progetti/ciclofficina';
-type Scena = 'casa' | 'sito' | 'vuota';
+type Scena = 'casa' | 'sito' | 'vuota' | 'documenti';
 const SCENE: Record<Scena, Partial<Computer>> = {
 	casa: {},
 	sito: { progettoAvviabile: 'npm run dev', apertaDa: { cartella: CARTELLA } },
-	vuota: { apertaDa: { cartella: CARTELLA } }
+	vuota: { apertaDa: { cartella: CARTELLA } },
+	// una cartella di documenti (#436, punto 13): gli esempi sono quelli dei documenti, e stanno interi come gli altri
+	documenti: {
+		apertaDa: {
+			cartella: CARTELLA,
+			file: { 'lettera.docx': '', 'preventivo.pdf': '', 'verbale.pdf': '' }
+		}
+	}
 };
 const FORMATI = [
 	{ nome: '1440x900', w: 1440, h: 900, tocco: false },
@@ -35,8 +42,12 @@ const TABELLA = resolve(
 	'../../../../screenshot-app-test/ritocchi-432-434/esempi'
 );
 
-/** Dove un esempio resta tagliato anche nel disegno (`percorso-v1.8.33`, stesso conto): 1440×900 al 175% con la cartella. Segnalato alla direzione. */
-const LIMITI = new Set(['sito-1440x900-175', 'vuota-1440x900-175']);
+/**
+ * Dove un esempio resta tagliato anche nel disegno. In `v1.8.33` c'erano 1440×900 al 175% con la cartella e la casa senza cartella a 800×600 al 175-200%; dal
+ * `v1.8.35` (#436, punto 10: «nessun esempio tagliato dal campo») non ce n'è più nessuno di questi. Restano fuori, dichiarati dalla direzione, i difetti
+ * vecchi della casa senza cartella sul telefono piccolo (360×640: `casa__inizio` scorre da sola) e a 520×740.
+ */
+const LIMITI = new Set<string>(['100', '150', '175', '200'].map((m) => `casa-360x640-tocco-${m}`));
 
 type Posto = 'intero' | 'sotto' | 'tagliato' | 'nascosto';
 interface Conto {
@@ -124,7 +135,7 @@ for (const f of FORMATI)
 							path: resolve(cartella, `${scena}-${f.nome}-${misura}.png`)
 						});
 					}
-					const garantito = !limite && (scena !== 'casa' || misura === '100');
+					const garantito = !limite;
 					if (garantito) {
 						expect(c.esempi, 'esempi').not.toContain('tagliato');
 						expect(c.saluto, 'saluto').not.toBe('tagliato');
