@@ -22,6 +22,20 @@ export interface Avviso {
 	fermo?: boolean | undefined;
 	/** Un errore (l'archivio che non salva): il filetto rosso al posto dell'accento. */
 	errore?: boolean | undefined;
+	/**
+	 * L'avviso fermo che la persona può chiudere (#436, punto 3: «Le chat non si salvano sul disco»): ha la sua × e `alChiudere` dice alla
+	 * logica che non deve tornare. Esc non lo chiude, come ogni avviso fermo.
+	 */
+	chiudibile?: boolean | undefined;
+	/** L'avviso fermo corto (#436, B2): nella forma stretta si vede il titolo e il comando; la frase resta per il lettore di schermo. */
+	corto?: boolean | undefined;
+	/** La persona l'ha chiuso con la ×. */
+	alChiudere?: (() => void) | undefined;
+	/**
+	 * Il controllo del gesto da cui è nato (la voce «Apri nel browser» di un menu, un comando di un altro avviso), se c'è: col Tab l'avviso viene
+	 * subito dopo di lui, e chiudendosi il fuoco torna lì (#436, punti 4 e 7). Lo dice chi disegna (`avvisiDaDove`).
+	 */
+	gesto?: HTMLElement | null | undefined;
 	/** Chi lo aggiorna senza ripeterlo (l'aggiornamento cambia titolo da una fase all'altra). */
 	chiave?: string | undefined;
 	/** Cresce quando l'avviso già in vista si aggiorna (lo stesso titolo): il suo tempo riparte. */
@@ -47,6 +61,9 @@ export interface OpzioniAvviso {
 	primaria?: boolean;
 	fermo?: boolean;
 	errore?: boolean;
+	chiudibile?: boolean;
+	corto?: boolean;
+	alChiudere?: () => void;
 	chiave?: string;
 }
 
@@ -71,12 +88,27 @@ export function avvisa(
 		primaria = false,
 		fermo = false,
 		errore = false,
+		chiudibile = false,
+		corto = false,
+		alChiudere,
 		chiave
 	}: OpzioniAvviso = {}
 ): () => void {
 	const gia = avvisi.find((a) => (chiave ? a.chiave === chiave : !a.chiave && a.titolo === titolo));
 	if (gia) {
-		Object.assign(gia, { titolo, dettaglio, azione, seconda, primaria, fermo, errore, dura });
+		Object.assign(gia, {
+			titolo,
+			dettaglio,
+			azione,
+			seconda,
+			primaria,
+			fermo,
+			errore,
+			chiudibile,
+			corto,
+			alChiudere,
+			dura
+		});
 		gia.volta++;
 		const id = gia.id;
 		return () => togli(id);
@@ -92,6 +124,10 @@ export function avvisa(
 		primaria,
 		fermo,
 		errore,
+		chiudibile,
+		corto,
+		alChiudere,
+		gesto: gestoDa(),
 		chiave,
 		volta: 0,
 		attesa: true
@@ -106,17 +142,31 @@ export function avvisa(
 	return () => togli(id);
 }
 
-/** Quanto manca, in ms, a che ciò che sta uscendo dal posto di un avviso (un menu che si chiude, un altro avviso che se ne va) abbia finito: lo dice l'interfaccia. */
-let quantoAspettare: () => number = () => 0;
+/**
+ * Quanto manca, in ms, a che ciò che sta uscendo dal posto di un avviso (un menu che si chiude, un altro avviso che se ne va) abbia finito,
+ * e a che la pila sia ferma (#436, punto 1: mai una carta che passa sopra un'altra): lo dice l'interfaccia. Per un avviso che non sta nella
+ * pila (la riga della casa) non c'è niente da aspettare.
+ */
+let quantoAspettare: (a: Avviso) => number = () => 0;
 
 /**
  * Chi disegna gli avvisi dice alla logica quanto aspettare prima di mostrarne uno nato mentre qualcosa sta ancora uscendo dal suo posto
- * (`quantoMancaAUscire` di `aspetto/transizioni.ts`): la logica non sa che cos'è un menu né come esce un avviso. Ritorna la funzione che lo toglie.
+ * (`quantoMancaAUscire` di `aspetto/transizioni.ts`) o la pila si sta muovendo: la logica non sa che cos'è un menu né come esce un avviso.
+ * Ritorna la funzione che lo toglie.
  */
-export function avvisiAspettano(quanto: () => number): () => void {
+export function avvisiAspettano(quanto: (a: Avviso) => number): () => void {
 	quantoAspettare = quanto;
 	return () => {
 		if (quantoAspettare === quanto) quantoAspettare = () => 0;
+	};
+}
+
+/** Il controllo del gesto da cui nasce un avviso, se chi disegna lo sa dire (`aspetto/avviso.ts`: `gestoRecente`). */
+let gestoDa: () => HTMLElement | null = () => null;
+export function avvisiDaDove(chi: () => HTMLElement | null): () => void {
+	gestoDa = chi;
+	return () => {
+		if (gestoDa === chi) gestoDa = () => null;
 	};
 }
 
@@ -136,8 +186,9 @@ function aspettaChiEsce(id: number): void {
 		if (a) a.attesa = false;
 	};
 	const guarda = (): void => {
-		if (!avvisi.some((x) => x.id === id)) return;
-		const manca = quantoAspettare();
+		const questo = avvisi.find((x) => x.id === id);
+		if (!questo) return;
+		const manca = quantoAspettare(questo);
 		if (manca > 0 && !document.hidden) setTimeout(guarda, manca);
 		else mostra();
 	};
@@ -153,6 +204,13 @@ export function togliChiave(chiave: string): void {
 export function togli(id: number): void {
 	const i = avvisi.findIndex((a) => a.id === id);
 	if (i >= 0) avvisi.splice(i, 1);
+}
+
+/** La persona chiude l'avviso con la ×: la logica lo sa (`alChiudere`: l'archivio non lo ripete fino al prossimo avvio) e poi lo toglie. */
+export function chiudi(id: number): void {
+	const a = avvisi.find((x) => x.id === id);
+	a?.alChiudere?.();
+	togli(id);
 }
 
 /**

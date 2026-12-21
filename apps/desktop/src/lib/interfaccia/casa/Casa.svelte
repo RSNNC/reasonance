@@ -12,8 +12,12 @@
 	import Icona from '../../aspetto/Icona.svelte';
 	import type { NomeIcona } from '../../aspetto/icone';
 	import { durata, ridotto, spostamento, token } from '../../aspetto/movimento';
-	import { tieniGliEsempi } from '../../aspetto/esempi';
+	import { aggiornaGliEsempi, tieniGliEsempi } from '../../aspetto/esempi';
+	import { rigaDellaCasa } from '../../aspetto/avviso-riga.svelte';
 	import { postiCheRestano, scivolaDa, senzaBarraPerUnPo } from '../../aspetto/passaggi';
+	import { avvisi } from '../../avvisi.svelte';
+	import { ui } from '../../lavoro/stato.svelte';
+	import AvvisoCarta from '../avvisi/Avviso.svelte';
 	import { composerDraft } from '../../chat/composerDraft.svelte';
 	import { annuncia } from '../../annunci.svelte';
 	import { miniature } from '../../lavoro/miniature.svelte';
@@ -113,6 +117,56 @@
 		eraInAttesa = attesa;
 	});
 
+	// ---------- La riga dell'avviso fermo (#436, punto 3) ----------
+	// Nella forma stretta, con la casa in vista, un avviso fermo («Le chat non si salvano sul disco», l'aggiornamento) non sta sopra la casa, dove
+	// copriva per sempre la tessera del progetto: è una riga in cima alla colonna, prima della tessera. È lo stesso avviso, con la sua ×, il suo
+	// comando e il suo segno a sinistra; scorre con la casa. Entra dopo che la casa gli ha fatto posto (le parti scivolano: `--t-colonne`; con meno
+	// movimento sfumano) ed esce prima che la casa si richiuda; gli esempi che non stanno più sfumano via (#436, I2).
+	$effect(() => {
+		rigaDellaCasa.attiva = ui.stretta;
+		return () => {
+			rigaDellaCasa.attiva = false;
+		};
+	});
+	const righe = $derived(rigaDellaCasa.attiva ? avvisi.filter((a) => !a.attesa && a.fermo) : []);
+	/** Dov'erano le parti della colonna (la tessera compresa: la riga spinge anche lei), per farle scivolare al posto nuovo. */
+	const postiDellaColonna = (): Map<Element, number> =>
+		new Map(
+			[...(document.querySelector('#casa-inizio')?.children ?? [])]
+				.filter((el) => (el as HTMLElement).offsetParent !== null && !el.matches('.avviso'))
+				.map((el) => [el, el.getBoundingClientRect().top] as const)
+		);
+	let righeViste = untrack(() => righe.length);
+	let postiPrima: Map<Element, number> | null = null;
+	$effect.pre(() => {
+		const n = righe.length;
+		untrack(() => {
+			if (n > righeViste) postiPrima = postiDellaColonna();
+		});
+	});
+	$effect(() => {
+		const n = righe.length;
+		untrack(() => {
+			const cresce = n > righeViste;
+			righeViste = n;
+			if (!cresce || !postiPrima) return;
+			const prima = postiPrima;
+			postiPrima = null;
+			// gli esempi si rifanno prima di misurare, non a metà dello scivolo
+			aggiornaGliEsempi(true);
+			senzaBarraPerUnPo(durata('--t-colonne'));
+			scivolaDa(prima);
+		});
+	});
+	/** La riga è uscita del tutto: la casa si richiude, e le parti scivolano al posto che si è liberato. */
+	async function rigaUscita(): Promise<void> {
+		const prima = postiDellaColonna();
+		await tick();
+		await new Promise((ok) => requestAnimationFrame(ok));
+		aggiornaGliEsempi(true);
+		scivolaDa(prima);
+	}
+
 	// ---------- Il progetto in figurina (telefono e finestra stretta) ----------
 	/** Che cosa dice lo stato, una volta sola, sotto il nome (parole.md, 6-9): `cerca` non dice niente (la figurina aspetta). */
 	const STATO: Record<StatoProgetto, () => string> = {
@@ -204,8 +258,11 @@
 	class="casa__inizio"
 	id="casa-inizio"
 	aria-labelledby="casa-saluto"
-	use:tieniGliEsempi={{ esempi, rigaVista, stato: progetto?.stato }}
+	use:tieniGliEsempi={{ esempi, rigaVista, stato: progetto?.stato, righe: righe.length }}
 >
+	{#each righe as a (a.id)}
+		<AvvisoCarta {a} riga onUscito={rigaUscita} />
+	{/each}
 	{#if progetto}
 		<!-- visibile solo dove il risultato non è in vista (casa.css, `.tessera--progetto`); apre il foglio «La pagina» -->
 		<button

@@ -14,17 +14,39 @@
 	salgono mentre chi sta sopra sfuma (nessuna carta passa sopra un'altra che sfuma) e si muovono una volta sola, in un verso solo, quando il posto
 	si libera o lo prende il nuovo (giudizio dell'app #432/#434, N1 e m2: prima salivano subito, fino in cima, e riscendevano quando entrava il nuovo).
 
+	Mai una carta sopra un'altra (#436, punto 1): un avviso che nasce mentre la pila si sta ancora muovendo aspetta che sia ferma; se per fargli
+	posto la pila deve scendere, prima scende (`--t-medio`) e poi entra lui (`Avviso.svelte`, `entraAvviso`). Con meno movimento (punto 2) la pila
+	non scivola: le carte che cambiano posto sfumano via, cambiano posto di colpo e tornano (`dentroSfumatura`), e l'entrata è solo opacità.
+	L'avviso fermo nella forma stretta della casa non sta nella pila: è una riga della casa (`casa/Casa.svelte`, punto 3).
+
 	Dove stanno (#432): con il risultato in vista la pila parte dentro la finestra della pagina e non ne copre i comandi; al
 	telefono col foglio chiuso sta sotto la testata della chat; il posto lo misura `postoDegliAvvisi` e lo dice il foglio.
 -->
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
-	import Icona from '../../aspetto/Icona.svelte';
-	import { postoDegliAvvisi, seguiIlPuntatore, tempoDellAvviso } from '../../aspetto/avviso';
-	import { avvisoEsce, entraAvviso, quantoMancaAUscire } from '../../aspetto/transizioni';
-	import { avvisi, avvisiAspettano, togli } from '../../avvisi.svelte';
+	import {
+		dentroSfumatura,
+		gestoRecente,
+		ordineDelTab,
+		posizioniDellaPila,
+		postoDegliAvvisi,
+		rimettiIlFuoco,
+		seguiIlGesto,
+		seguiIlPuntatore,
+		spostamentoDellaCarta
+	} from '../../aspetto/avviso';
+	import { rigaDellaCasa } from '../../aspetto/avviso-riga.svelte';
+	import { durata, ridotto } from '../../aspetto/movimento';
+	import { quantoMancaAUscire } from '../../aspetto/transizioni';
+	import {
+		avvisi,
+		avvisiAspettano,
+		avvisiDaDove,
+		togli,
+		type Avviso as TipoAvviso
+	} from '../../avvisi.svelte';
 	import { escPrima } from '../../aspetto/tastiera';
-	import { m } from '../../paraglide/messages.js';
+	import AvvisoCarta from './Avviso.svelte';
 
 	let { elencoAperto = false }: { elencoAperto?: boolean } = $props();
 
@@ -33,15 +55,13 @@
 	 * Dal più nuovo al più vecchio: il più nuovo sta sul bordo. Chi è nato mentre un menu o un altro avviso sta ancora uscendo dal suo posto non c'è
 	 * finché quello non ha finito (`attesa`, avvisi.svelte.ts): entra dopo, mai insieme (giudizio dell'app #432, B1 e B2).
 	 */
-	const inOrdine = $derived(avvisi.filter((a) => !a.attesa).reverse());
+	const inOrdine = $derived(avvisi.filter((a) => !a.attesa && !nellaRiga(a)).reverse());
+	/** L'avviso fermo nella forma stretta della casa è una riga della casa (#436, punto 3), non una carta della pila. */
+	function nellaRiga(a: TipoAvviso): boolean {
+		return rigaDellaCasa.attiva && !!a.fermo;
+	}
 
 	// ---------- Esc (percorso-v1.3): l'ultimo gradino, e l'avviso che ha il fuoco ----------
-	/** Dove era il fuoco prima di entrare in un avviso (con Tab): ci torna quando l'avviso si chiude con Esc. */
-	let primaDiEntrare: HTMLElement | null = null;
-	function entraNellAvviso(e: FocusEvent): void {
-		const da = e.relatedTarget as HTMLElement | null;
-		if (!da || !pila?.contains(da)) primaDiEntrare = da;
-	}
 	/** Con il fuoco dentro un avviso Esc chiude quello, prima di ogni altra cosa (fase di cattura). */
 	function escNellAvviso(e: KeyboardEvent): void {
 		if (e.key !== 'Escape' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -53,11 +73,8 @@
 		e.preventDefault();
 		e.stopPropagation();
 		togli(Number(qui.dataset.avviso));
-		const torna =
-			primaDiEntrare?.isConnected && !pila.contains(primaDiEntrare)
-				? primaDiEntrare
-				: document.querySelector<HTMLElement>('#domanda');
-		torna?.focus({ preventScroll: true });
+		// il fuoco torna dov'era prima di entrare, o sul controllo da cui è nato l'avviso, o nel campo (punto 4)
+		rimettiIlFuoco(qui);
 	}
 	/** Se non c'è niente da chiudere prima, Esc chiude l'avviso più nuovo. */
 	function escUltimo(e: KeyboardEvent): void {
@@ -77,41 +94,64 @@
 		togli(piuNuovo.id);
 	}
 
+	/** Quando la pila avrà finito di muoversi (`performance.now()`): chi nasce adesso aspetta (#436, punto 1: mai una carta che passa sopra un'altra). */
+	let pilaFermaAlle = 0;
 	/**
 	 * La pila del disegno (cartella.js, impila): ognuno spostato di quanto sono alti quelli più nuovi, più il passo. Chi sta uscendo conta ancora e
 	 * non si muove: tiene il suo posto, dov'è, finché non è uscito del tutto (`data-esce="finito"`), così né quelli sotto salgono mentre sfuma né lui
 	 * scivola in un posto che si è liberato sopra (due × in fretta: il secondo sfumava salendo di 34 px). Dal più nuovo al più vecchio (la chiave è
 	 * crescente): un avviso che esce resta nel documento nel suo posto, e quello nuovo sta in cima.
+	 *
+	 * Col movimento pieno le carte che cambiano posto scivolano (`--t-medio`, il foglio); con meno movimento no: cambiano posto di colpo dentro una
+	 * sfumatura (#436, punto 2). Dice quando la pila avrà finito (`pilaFermaAlle`) e se si è allontanata dal bordo («giu»: fa posto a chi arriva).
 	 */
 	function impila(): void {
 		if (!pila) return;
 		postoDegliAvvisi();
-		const radice = getComputedStyle(document.documentElement);
-		const passo = parseFloat(radice.getPropertyValue('--s-2')) * parseFloat(radice.fontSize);
-		const verso = elencoAperto ? -1 : 1;
-		let y = 0;
-		const inPila = [
-			...pila.querySelectorAll<HTMLElement>('.avviso:not([data-esce="finito"])')
-		].sort((a, b) => Number(b.dataset.avviso) - Number(a.dataset.avviso));
-		for (const a of inPila) {
-			if (a.getAttribute('data-esce') === '') {
-				// chi sta uscendo resta dov'è: quelli sotto cominciano dopo di lui, qualunque cosa sia successa sopra
-				const dov = (parseFloat(a.style.translate.split(' ')[1] ?? '') || 0) * verso;
-				y = Math.max(y, dov + a.offsetHeight + passo);
-				continue;
-			}
-			a.style.translate = `0 ${verso * y}px`;
-			y += a.offsetHeight + passo;
+		const verso =
+			elencoAperto || document.documentElement.hasAttribute('data-avvisi-in-basso') ? -1 : 1;
+		const mosse = posizioniDellaPila(pila, verso).filter(
+			({ el, y }) => Math.abs(y - spostamentoDellaCarta(el)) > 0.5
+		);
+		if (!mosse.length) return;
+		// chi non si vede ancora (sta per entrare) prende il suo posto senza muoversi: non c'è niente da far scivolare
+		const visibili = mosse.filter(({ el }) => !el.hasAttribute('data-in-arrivo'));
+		for (const { el, y } of mosse)
+			if (el.hasAttribute('data-in-arrivo')) el.style.translate = `0 ${y}px`;
+		if (!visibili.length) return;
+		const muovi = (): void => {
+			for (const { el, y } of visibili) el.style.translate = `0 ${y}px`;
+		};
+		if (ridotto())
+			pilaFermaAlle =
+				performance.now() +
+				dentroSfumatura(
+					visibili.map((m) => m.el),
+					muovi
+				);
+		else {
+			muovi();
+			pilaFermaAlle = performance.now() + durata('--t-medio');
 		}
 	}
 	/** Qualcosa sta ancora uscendo (ha cominciato e non ha finito): chi nasce adesso aspetta che abbia finito, anche se il suo tempo dice che è già ora. */
 	const staUscendo = (): boolean => !!pila?.querySelector('.avviso[data-esce=""]');
-	/** Quanto aspettare prima che nasca un avviso: ciò che manca a chi esce (`quantoMancaAUscire`) e, finché uno è ancora nel documento, un fotogramma. */
-	const quantoAspettare = (): number => Math.max(quantoMancaAUscire(), staUscendo() ? 16 : 0);
+	/**
+	 * Quanto aspettare prima che nasca un avviso: ciò che manca a chi esce (`quantoMancaAUscire`), un fotogramma finché uno è ancora nel documento, e
+	 * quanto manca a che la pila sia ferma (#436, punto 1). La riga della casa non sta nella pila: non aspetta niente.
+	 */
+	const quantoAspettare = (a: TipoAvviso): number =>
+		nellaRiga(a)
+			? 0
+			: Math.max(
+					quantoMancaAUscire(),
+					staUscendo() ? 16 : 0,
+					Math.max(0, pilaFermaAlle - performance.now())
+				);
 	/** Chi esce ha finito: il suo posto si libera e quelli sotto salgono, salvo che un avviso nuovo lo aspetti (entrando, rifà la pila lui, una volta sola). */
 	function uscito(avviso: HTMLElement): void {
 		avviso.setAttribute('data-esce', 'finito');
-		if (!avvisi.some((a) => a.attesa)) impila();
+		if (!avvisi.some((a) => a.attesa && !nellaRiga(a))) impila();
 	}
 	// Il posto si decide **prima** che l'avviso entri nel documento, così nasce già dov'è e non scivola da un altro posto (la
 	// transizione di `top` del foglio vale solo per i cambi di posto: giudizio #432/#434, M1)
@@ -143,7 +183,13 @@
 		const osservaRadice = new MutationObserver(rimpila);
 		osservaRadice.observe(document.documentElement, {
 			attributes: true,
-			attributeFilter: ['data-senza-risultato', 'data-stretta', 'data-scena', 'data-misura']
+			attributeFilter: [
+				'data-senza-risultato',
+				'data-stretta',
+				'data-scena',
+				'data-prima-domanda',
+				'data-misura'
+			]
 		});
 		const osservaRisultato = new MutationObserver(rimpila);
 		osservaRisultato.observe(document.body, {
@@ -154,6 +200,13 @@
 		addEventListener('forma', rimpila);
 		addEventListener('resize', rimpila);
 		const smettiDiSeguire = seguiIlPuntatore();
+		// il controllo del gesto da cui nasce un avviso (la voce di un menu, un comando): col Tab l'avviso viene subito dopo di lui (#436, punto 7)
+		const smettiDiSeguireIlGesto = seguiIlGesto();
+		const smettiDiDireDaDove = avvisiDaDove(gestoRecente);
+		const tab = (e: KeyboardEvent): void => {
+			if (pila) ordineDelTab(e, pila);
+		};
+		document.addEventListener('keydown', tab, true);
 		// la logica aspetta, per un avviso nato mentre un menu o un altro avviso sta uscendo dal suo posto, che abbia finito di uscire (`attesa`, avvisi.svelte.ts)
 		const smettiDiAspettare = avvisiAspettano(quantoAspettare);
 		return () => {
@@ -164,72 +217,17 @@
 			removeEventListener('forma', rimpila);
 			removeEventListener('resize', rimpila);
 			smettiDiSeguire();
+			smettiDiSeguireIlGesto();
+			smettiDiDireDaDove();
+			document.removeEventListener('keydown', tab, true);
 		};
 	});
 </script>
 
 <svelte:window onkeydowncapture={escNellAvviso} onkeydown={escUltimo} />
 
-<div class="avvisi" bind:this={pila} role="status" aria-live="polite" onfocusin={entraNellAvviso}>
+<div class="avvisi" bind:this={pila} role="status" aria-live="polite">
 	{#each inOrdine as a (a.id)}
-		<div
-			class="avviso"
-			data-avviso={a.id}
-			data-fermo={a.fermo ? '' : undefined}
-			data-errore={a.errore ? '' : undefined}
-			role={a.fermo ? 'alert' : undefined}
-			use:tempoDellAvviso={{
-				dura: a.dura,
-				volta: a.volta,
-				fermo: !!a.fermo,
-				scade: () => togli(a.id)
-			}}
-			in:entraAvviso
-			out:avvisoEsce
-			onoutrostart={(e) => e.currentTarget.setAttribute('data-esce', '')}
-			onoutroend={(e) => uscito(e.currentTarget)}
-		>
-			<!-- titolo e testo in un blocco solo, come nel disegno (index.html, #avviso): sono una riga di grid, senza lo spazio fra le due (116 px contro 103) -->
-			<div>
-				<p class="avviso__titolo">{a.titolo}</p>
-				{#if a.dettaglio}<p class="avviso__testo">{a.dettaglio}</p>{/if}
-			</div>
-			{#if a.azione || a.seconda}
-				<!-- i comandi in una riga (percorso-v1.5.1, .avviso__comandi): il primo può essere il primario -->
-				<div class="avviso__comandi">
-					{#if a.azione}
-						<button
-							type="button"
-							class="comando {a.primaria ? 'comando--primario' : 'comando--discreto'}"
-							onclick={() => {
-								const az = a.azione;
-								az?.fa();
-								if (!az?.resta) togli(a.id);
-							}}>{a.azione.nome}</button
-						>
-					{/if}
-					{#if a.seconda}
-						<button
-							type="button"
-							class="comando comando--discreto"
-							onclick={() => {
-								a.seconda?.fa();
-								togli(a.id);
-							}}>{a.seconda.nome}</button
-						>
-					{/if}
-				</div>
-			{/if}
-			{#if !a.fermo}
-				<!-- la × nell'angolo, accanto al titolo (percorso-v1.3); ultima nel giro del Tab. L'avviso fermo non ce l'ha -->
-				<button
-					type="button"
-					class="comando comando--discreto comando--icona avviso__chiudi"
-					aria-label={m.avvisi_chiudi()}
-					title={m.avvisi_chiudi()}
-					onclick={() => togli(a.id)}><Icona nome="chiudi" /></button
-				>
-			{/if}
-		</div>
+		<AvvisoCarta {a} onUscito={uscito} />
 	{/each}
 </div>

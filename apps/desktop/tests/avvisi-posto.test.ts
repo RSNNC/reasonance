@@ -4,6 +4,7 @@
 // mano; il posto vero sulla pagina vera, ai quattro formati e nei due temi, è in `e2e/aspetto/avvisi-posto.spec.ts`.
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { postoDegliAvvisi } from '../src/lib/aspetto/avviso';
+import { durata } from '../src/lib/aspetto/movimento';
 
 const radice = document.documentElement;
 let scena: HTMLElement;
@@ -17,8 +18,15 @@ beforeEach(() => {
 afterEach(() => {
 	scena.remove();
 	radice.removeAttribute('data-avvisi-sotto');
+	radice.removeAttribute('data-avvisi-in-basso');
 	radice.removeAttribute('data-stretta');
-	for (const p of ['--avvisi-da', '--avvisi-sinistra', '--avvisi-destra'])
+	for (const p of [
+		'--avvisi-da',
+		'--avvisi-fondo',
+		'--avvisi-sinistra',
+		'--avvisi-destra',
+		'--avvisi-largo-max'
+	])
 		radice.style.removeProperty(p);
 });
 
@@ -118,3 +126,94 @@ test('un posto oltre metà altezza della finestra non vale: il posto di sempre',
 	postoDegliAvvisi();
 	expect(radice.hasAttribute('data-avvisi-sotto')).toBe(false);
 });
+
+// ---------- #436 (`percorso-v1.8.35`): in basso sopra il campo (punto 5, M3) e larga come al computer al tablet (punto 8, M6) ----------
+
+/**
+ * La forma stretta senza il risultato in vista: la testata della chat in alto, il campo più giù (a `campo` px dalla cima), e una pila con un avviso
+ * alto `alto`. È la casa al telefono; col testo al 175-200% la pila non sta fra la testata e il campo.
+ */
+/** Il movimento pieno (di serie le prove hanno meno movimento: lì un posto che cambia con delle carte in vista cambia dentro una sfumatura, un po' dopo). */
+async function conMovimentoPieno(prova: () => void | Promise<void>): Promise<void> {
+	const m = radice.getAttribute('data-movimento');
+	radice.removeAttribute('data-movimento');
+	try {
+		await prova();
+	} finally {
+		if (m !== null) radice.setAttribute('data-movimento', m);
+	}
+}
+const STRETTA = (campo: number, alto: number, larghezza = 360) => `
+	<div class="conversazione__testa" style="position:fixed;left:0;top:0;width:${larghezza}px;height:60px"></div>
+	<form class="conversazione__campo" style="position:fixed;left:0;top:${campo}px;width:${larghezza}px;height:90px"></form>
+	<section class="anteprima" hidden></section>
+	<div class="avvisi"><div class="avviso" style="height:${alto}px">uno</div></div>`;
+
+test('al telefono, se la pila sta fra la testata e il campo, sta sotto la testata (come prima)', () =>
+	conMovimentoPieno(() => {
+		radice.setAttribute('data-stretta', '');
+		costruisci(STRETTA(600, 120));
+		postoDegliAvvisi();
+		expect(radice.hasAttribute('data-avvisi-sotto')).toBe(true);
+		expect(radice.hasAttribute('data-avvisi-in-basso')).toBe(false);
+		expect(quanto('--avvisi-da')).toBe(60);
+	}));
+
+test('#436 M3: se la pila non sta fra la testata e il campo (il testo grande), sta in basso, sopra il campo, e non copre né la testata né il campo', () =>
+	conMovimentoPieno(() => {
+		radice.setAttribute('data-stretta', '');
+		costruisci(STRETTA(300, 280));
+		postoDegliAvvisi();
+		expect(radice.hasAttribute('data-avvisi-in-basso')).toBe(true);
+		expect(radice.hasAttribute('data-avvisi-sotto')).toBe(false);
+		// il fondo della pila è la cima del campo (un passo sopra lo mette il foglio): `--avvisi-fondo` è quanto il campo è alto dal fondo della finestra
+		expect(quanto('--avvisi-fondo')).toBe(Math.round(innerHeight - 300));
+		// la pila non esce mai sopra la testata della chat: lo spazio che ha comincia dove finisce la testata
+		expect(quanto('--avvisi-da')).toBe(60);
+		expect(quanto('--avvisi-sinistra')).toBe(0);
+		expect(quanto('--avvisi-destra')).toBe(Math.round(largo() - 360));
+	}));
+
+test('#436 M3: se la testata non si vede (scorre via col corpo) la pila sta in basso, e lo spazio che ha non ha un tetto', () =>
+	conMovimentoPieno(() => {
+		radice.setAttribute('data-stretta', '');
+		costruisci(
+			STRETTA(300, 280).replace(
+				'top:0;width:360px;height:60px',
+				'top:-80px;width:360px;height:60px'
+			)
+		);
+		postoDegliAvvisi();
+		expect(radice.hasAttribute('data-avvisi-in-basso')).toBe(true);
+		expect(quanto('--avvisi-da')).toBe(0);
+	}));
+
+test('#436 M3: tornando a starci, la pila torna sotto la testata (il lato si decide a ogni misura), dentro una sfumatura perché cambia lato', () =>
+	conMovimentoPieno(async () => {
+		radice.setAttribute('data-stretta', '');
+		costruisci(STRETTA(300, 280));
+		postoDegliAvvisi();
+		expect(radice.hasAttribute('data-avvisi-in-basso')).toBe(true);
+		scena.querySelector<HTMLElement>('.avviso')!.style.height = '100px';
+		postoDegliAvvisi();
+		// cambia lato con una carta in vista: la carta sfuma via, cambia posto mentre non si vede e torna (punto 2); fino ad allora sta dov'era
+		expect(radice.hasAttribute('data-avvisi-in-basso')).toBe(true);
+		await new Promise((r) => setTimeout(r, durata('--t-dissolvenza') + 100));
+		expect(radice.hasAttribute('data-avvisi-sotto')).toBe(true);
+		expect(radice.hasAttribute('data-avvisi-in-basso')).toBe(false);
+	}));
+
+test('#436 M6: al tablet l’avviso è largo come al computer (non una fascia di 712 px); al telefono resta largo quanto il suo posto', () =>
+	conMovimentoPieno(() => {
+		radice.setAttribute('data-stretta', '');
+		costruisci(STRETTA(600, 120, 768));
+		postoDegliAvvisi();
+		expect(radice.style.getPropertyValue('--avvisi-largo-max')).toBe('var(--scheda-larghezza)');
+		costruisci(STRETTA(600, 120, 390));
+		postoDegliAvvisi();
+		expect(radice.style.getPropertyValue('--avvisi-largo-max')).toBe('none');
+		// e senza posto da misurare (il computer, «Progetti e chat» aperto) non resta quello di prima
+		costruisci(COMPUTER + '<aside class="elenco"></aside>');
+		postoDegliAvvisi();
+		expect(radice.style.getPropertyValue('--avvisi-largo-max')).toBe('none');
+	}));

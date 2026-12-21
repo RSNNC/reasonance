@@ -71,7 +71,9 @@ function conta(page: Page): Promise<Conto> {
 		document.querySelector('.app__corpo')?.scrollTo(0, 0);
 		const cima = document.querySelector('.conversazione__campo')!.getBoundingClientRect().top;
 		const posto = (el: Element | null): Posto => {
+			// chi sta uscendo sfumando (#436, I2: `data-esce`) è già uno di quelli che non stanno: il suo posto è stato deciso, resta solo da sfumare
 			if (!el || (el as HTMLElement).hidden || !(el as HTMLElement).offsetParent) return 'nascosto';
+			if (el.hasAttribute('data-esce')) return 'nascosto';
 			const r = el.getBoundingClientRect();
 			if (r.bottom <= cima + 0.5) return 'intero';
 			if (r.top >= cima - 0.5) return 'sotto';

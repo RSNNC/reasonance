@@ -1473,3 +1473,102 @@ test('«Apri nel browser» solo con la tastiera: l’avviso non copre i comandi,
 	expect((await fuoco(page)).nome, 'il fuoco non cade sul corpo della pagina').not.toBe('');
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+// #436 (`percorso-v1.8.35`): una cartella di documenti solo con la tastiera e il lettore: l'annuncio dice dove sono i file, «La cartella» è la vista aperta e
+// il documento aperto si segna all'elenco (anche per chi non vede); l'avviso nato da «Apri nel browser» si raggiunge col Tab subito dopo il «…», e dopo
+// «Copia l'indirizzo» il fuoco resta sul «…», non sul corpo della pagina (punti 4 e 7).
+test('una cartella di documenti solo con la tastiera: l’annuncio dice dove sono i file, il documento aperto è segnato (#436)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	// il primo documento dell'elenco è un PDF: la cornice di Word, che è del documento e non risponde ad axe, non c'è
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		apertaDa: {
+			cartella: '/home/persona/documenti/pratiche',
+			file: { 'ricevuta.pdf': '', 'curriculum.docx': '' }
+		},
+		documenti: { 'ricevuta.pdf': { byte: Buffer.from(pdf({ pagine: 1 })).toString('base64') } }
+	});
+	await page.goto('/');
+	await expect(campo(page)).toBeFocused();
+	await expectNoPageA11yViolations(page);
+	await expect
+		.poll(async () => await annunci(page), { timeout: 5000 })
+		.toContain('I file li trovi in «La cartella».');
+	const palco = page.locator('#palco');
+	await expect(palco.getByRole('tab', { name: 'La cartella' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	// il documento aperto è segnato nell'elenco, con il suo nome per il lettore
+	await expect(palco.locator('[data-percorso="ricevuta.pdf"]')).toHaveAttribute(
+		'aria-current',
+		'true'
+	);
+	// la scheda aperta è la prima del gruppo e «La pagina» l'ultima: con le frecce si passa dalla cartella alla storia (spenta, si salta) e alla pagina
+	await palco.getByRole('tab', { name: 'La cartella' }).focus();
+	await page.keyboard.press('ArrowRight');
+	expect((await fuoco(page)).nome, 'la storia spenta si salta').toBe('La pagina');
+	await foto(page, PERSONA, 'cartella-di-documenti-tastiera');
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+test('«Apri nel browser» da tastiera: l’avviso si raggiunge col Tab subito dopo il «…», e «Copia l’indirizzo» lascia il fuoco lì (#436, M5)', async ({
+	page,
+	context
+}) => {
+	const errori = erroriDellaPagina(page);
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		progettoAvviabile: 'npm run dev',
+		apertaDa: { cartella: '/home/persona/progetti/ciclofficina' }
+	});
+	await page.goto('/');
+	const palco = page.locator('#palco');
+	await expect(palco).toBeVisible();
+	const altro = palco.getByRole('button', { name: 'Altro sulla pagina' });
+	await altro.focus();
+	await page.keyboard.press('Enter');
+	const menu = page.getByRole('dialog', { name: 'Altro sulla pagina' });
+	await expect(menu).toBeVisible();
+	await menu.getByRole('button', { name: /Apri nel browser/ }).focus();
+	await page.keyboard.press('Enter');
+	const avviso = page.locator('.avviso').filter({ hasText: 'Ho chiesto al browser di aprirlo' });
+	await expect(avviso).toBeVisible();
+	await expect(altro).toBeFocused();
+	// subito dopo il «…»: «Copia l'indirizzo», poi la ×
+	await page.keyboard.press('Tab');
+	expect((await fuoco(page)).nome).toBe('Copia l’indirizzo');
+	await page.keyboard.press('Tab');
+	expect((await fuoco(page)).nome).toBe("Chiudi l'avviso");
+	// e al contrario, con Maiusc+Tab, fino al «…»
+	await page.keyboard.press('Shift+Tab');
+	expect((await fuoco(page)).nome).toBe('Copia l’indirizzo');
+	await page.keyboard.press('Shift+Tab');
+	await expect(altro).toBeFocused();
+	await altro.focus();
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Enter'); // la ×: l'avviso si chiude e il fuoco torna al «…»
+	await expect(avviso).toHaveCount(0);
+	await expect(altro).toBeFocused();
+	// un nuovo gesto, un nuovo avviso
+	await page.keyboard.press('Enter');
+	await menu.getByRole('button', { name: /Apri nel browser/ }).focus();
+	await page.keyboard.press('Enter');
+	await expect(avviso).toBeVisible();
+	await expect(altro).toBeFocused();
+	await page.keyboard.press('Tab');
+	expect((await fuoco(page)).nome, 'il Tab dal «…» arriva al comando del nuovo avviso').toBe(
+		'Copia l’indirizzo'
+	);
+	// «Copia l'indirizzo» con Invio: «Indirizzo copiato», e il fuoco resta sul «…», non sul corpo della pagina
+	await page.keyboard.press('Enter');
+	await expect(page.locator('.avviso').filter({ hasText: 'Indirizzo copiato' })).toBeVisible();
+	await expect(altro).toBeFocused();
+	expect(errori, 'errori della pagina').toEqual([]);
+});

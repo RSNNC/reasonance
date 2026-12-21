@@ -28,22 +28,29 @@
 
 	let riga: number | null = null;
 	let detto: string | null = null;
+	/** La persona ha chiuso l'avviso con la ×: non torna fino al prossimo avvio (#436, punto 3). Il motivo vero resta nel registro. */
+	let chiuso = false;
 	$effect(() => {
 		const e = errore;
 		untrack(() => {
 			if (e && e !== detto) {
 				detto = e;
 				riga = registraErrore(m.app_archivio_area(), m.app_archivio_errore_registro(), e);
-				avvisa(m.app_archivio_errore_titolo(), m.app_archivio_errore_frase(), {
-					chiave: 'archivio-errore',
-					fermo: true,
-					errore: true,
-					azione: {
-						nome: m.app_archivio_vedi_i_dettagli(),
-						resta: true,
-						fa: () => ui.apriRegistro(riga)
-					}
-				});
+				if (!chiuso)
+					avvisa(m.app_archivio_errore_titolo(), m.app_archivio_errore_frase(), {
+						chiave: 'archivio-errore',
+						fermo: true,
+						errore: true,
+						// la ×, e nella forma stretta il titolo e il comando: la frase resta per il lettore di schermo (#436, punto 3 e B2)
+						chiudibile: true,
+						corto: true,
+						alChiudere: () => (chiuso = true),
+						azione: {
+							nome: m.app_archivio_vedi_i_dettagli(),
+							resta: true,
+							fa: () => ui.apriRegistro(riga)
+						}
+					});
 			} else if (!e && detto) {
 				detto = null;
 				togliChiave('archivio-errore');

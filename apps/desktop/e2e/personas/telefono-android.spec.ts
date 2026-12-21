@@ -501,3 +501,61 @@ test('la casa col progetto col testo al 175%: nessun esempio e nemmeno il saluto
 	await foto(page, 'telefono-android', 'casa-col-progetto-175');
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+// #436 (`percorso-v1.8.35`): dal telefono, in una cartella di documenti la tessera dice «N documenti» e apre «La cartella»; «Le chat non si salvano sul disco»
+// è una riga della casa, corta, che non copre la tessera, e la × col tocco manda il fuoco alla tessera (la tastiera del telefono non si apre).
+test('una cartella di documenti dal telefono: la tessera dice quanti sono e apre «La cartella»; l’avviso del disco è una riga corta che si chiude col tocco (Pixel 7, #436)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	const word = await curriculum();
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		archivioRotto: 'Error: database or disk is full (SQLITE_FULL)',
+		apertaDa: {
+			cartella: '/home/persona/documenti/pratiche',
+			file: { 'curriculum.docx': '', 'ricevuta.pdf': '', 'spese.xlsx': '' }
+		},
+		documenti: { 'curriculum.docx': { byte: Buffer.from(word).toString('base64') } }
+	});
+	await page.goto('/');
+	const tessera = page.locator('[data-tessera-progetto]');
+	await expect(tessera).toContainText('3 documenti');
+	// la riga del disco sta sopra la tessera, corta, e non la copre
+	const riga = page.locator('#casa-inizio > .avviso[data-in-riga]');
+	await expect(riga).toBeVisible({ timeout: 10_000 });
+	await page.waitForTimeout(900);
+	const posti = await page.evaluate(() => ({
+		riga: document.querySelector('#casa-inizio > .avviso')!.getBoundingClientRect().bottom,
+		tessera: document.querySelector('[data-tessera-progetto]')!.getBoundingClientRect().top
+	}));
+	expect(posti.riga, 'la riga non copre la tessera').toBeLessThanOrEqual(posti.tessera + 1);
+	await foto(page, 'telefono-android', 'cartella-di-documenti-riga-disco');
+	// la × col tocco: il fuoco va alla tessera, senza anello
+	await riga.getByRole('button', { name: "Chiudi l'avviso" }).tap();
+	await expect(riga).toHaveCount(0);
+	expect(
+		await page.evaluate(() => ({
+			tessera: document.activeElement?.matches('[data-tessera-progetto]'),
+			anello: document.activeElement?.matches(':focus-visible')
+		}))
+	).toEqual({ tessera: true, anello: false });
+	// la tessera apre «La cartella», col documento segnato
+	await tessera.tap();
+	const palco = page.locator('#palco');
+	await expect(palco.getByRole('tab', { name: 'La cartella' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect(palco.locator('[data-percorso="curriculum.docx"]')).toHaveAttribute(
+		'aria-current',
+		'true'
+	);
+	await foto(page, 'telefono-android', 'cartella-di-documenti-aperta');
+	// gli script d'avvio del banco di prova girano anche nella cornice isolata di Word, dove non possono leggere `localStorage`: è il banco, non l'app
+	expect(
+		errori.filter((e) => !/document is sandboxed/.test(e)),
+		'errori della pagina'
+	).toEqual([]);
+});

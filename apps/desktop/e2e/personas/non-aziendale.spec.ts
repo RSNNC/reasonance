@@ -989,3 +989,53 @@ test('apre la pagina nel browser dal «…»: l’avviso non copre i comandi, si
 	await expect(page.locator('.avviso')).toHaveCount(0, { timeout: 12_000 });
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+// #436 (`percorso-v1.8.35`): la persona che tiene le sue carte in una cartella (Word, PDF, un foglio) apre Reasonance dove le tiene (`reasonance .`). A
+// destra non trova «Questa cartella non ha una pagina»: si apre «La cartella», col primo documento; gli esempi parlano dei suoi documenti; se il disco
+// è pieno l'avviso sta nel suo posto e si chiude con la ×, e non torna.
+test('apre Reasonance dove tiene le sue carte: «La cartella» subito, gli esempi sui documenti, e l’avviso del disco si chiude e non torna (#436)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	const word = await curriculum();
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		archivioRotto: 'Error: database or disk is full (SQLITE_FULL)',
+		apertaDa: {
+			cartella: '/home/persona/documenti/pratiche',
+			file: { 'curriculum.docx': '', 'ricevuta.pdf': '', 'spese.xlsx': '' }
+		},
+		documenti: { 'curriculum.docx': { byte: Buffer.from(word).toString('base64') } }
+	});
+	await page.goto('/');
+	const palco = page.locator('#palco');
+	await expect(palco).toBeVisible();
+	await expect(palco.getByRole('tab', { name: 'La cartella' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect(palco).not.toContainText('Questa cartella non ha una pagina');
+	await expect(palco.locator('[data-percorso="curriculum.docx"]')).toHaveAttribute(
+		'aria-current',
+		'true'
+	);
+	await expect(page.getByRole('list', { name: 'Per cominciare' }).getByRole('button')).toHaveText([
+		'Riassumi un documento',
+		'Confronta due documenti',
+		'Scrivi una risposta'
+	]);
+	await foto(page, PERSONA, '60-cartella-di-documenti');
+	// il disco pieno: l'avviso fermo, con la sua ×; chiuso non torna
+	const disco = page.locator('.avviso[data-fermo][data-errore]');
+	await expect(disco).toBeVisible({ timeout: 10_000 });
+	await disco.getByRole('button', { name: "Chiudi l'avviso" }).click();
+	await expect(disco).toHaveCount(0);
+	await page.waitForTimeout(2500);
+	await expect(disco).toHaveCount(0);
+	// gli script d'avvio del banco di prova girano anche nella cornice isolata di Word, dove non possono leggere `localStorage`: è il banco, non l'app
+	expect(
+		errori.filter((e) => !/document is sandboxed/.test(e)),
+		'errori della pagina'
+	).toEqual([]);
+});

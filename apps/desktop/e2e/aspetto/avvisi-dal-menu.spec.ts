@@ -245,7 +245,13 @@ function percorso(ys: number[]): { su: number; giu: number } {
  * La pila dopo il gesto (terzo giudizio dell'app, N1 e m2): `sotto` è l'avviso che sta sotto (un avviso fermo, l'archivio che non salva) e non l'ha
  * toccato nessuno. Una volta sola, in un verso solo; fermo finché chi sta sopra si legge, anche appena (prima saliva subito, sotto la carta che sfumava).
  */
-function controllaLaPila(m: MisureCopia, sotto: string, nuovo: boolean): void {
+function controllaLaPila(
+	m: MisureCopia,
+	sotto: string,
+	nuovo: boolean,
+	/** `sotto` è la riga della casa (#436, punto 3: al telefono, nella casa, l'avviso fermo non sta nella pila): non si muove mai. */
+	rigaDellaCasa = false
+): void {
 	const VECCHIO = 'Ho chiesto al browser di aprirlo';
 	const f = m.fotogrammi;
 	const del = (r: MisureCopia['fotogrammi'][number], titolo: string) =>
@@ -255,8 +261,11 @@ function controllaLaPila(m: MisureCopia, sotto: string, nuovo: boolean): void {
 	const { su, giu } = percorso(ys);
 	// prima: 111 px su (0-340 ms) e, con «Indirizzo copiato», 71 giù (390-640 ms); la × da sola: 111 su, a metà dell'uscita
 	expect(giu, `quanto scende «${sotto}»`).toBeLessThan(0.5);
-	expect(su, `quanto sale «${sotto}», una volta sola`).toBeGreaterThan(20);
-	if (nuovo) expect(su, 'e di quanto: la differenza fra le due altezze').toBeLessThan(60);
+	if (rigaDellaCasa) expect(su, `la riga della casa «${sotto}» non si muove mai`).toBeLessThan(0.5);
+	else {
+		expect(su, `quanto sale «${sotto}», una volta sola`).toBeGreaterThan(20);
+		if (nuovo) expect(su, 'e di quanto: la differenza fra le due altezze').toBeLessThan(60);
+	}
 	const partenza = ys[0]!;
 	const mentreEsce = f.filter((r) => (del(r, VECCHIO)?.op ?? 0) > 0.02);
 	expect(mentreEsce.length, `si vede uscire «${VECCHIO}»`).toBeGreaterThan(5);
@@ -410,8 +419,8 @@ test.describe('telefono, col tocco: la pila', () => {
 		page
 	}) => {
 		await apri(page, { archivioRotto: 'Error: database or disk is full (SQLITE_FULL)' });
-		// l'avviso fermo sta sotto la testata della chat e al telefono copre la tessera «Apri «La pagina»» (finché non c'è il risultato in vista): per
-		// arrivare alla pagina si apre da dentro, perché il gesto che si prova è quello dopo (nota per la direzione, non di questa prova)
+		// l'avviso fermo è una riga in cima alla colonna della casa, prima della tessera (#436, punto 3: prima stava sotto la testata e copriva la tessera
+		// «Apri «La pagina»»); il gesto che si prova è quello dopo, nella pila: «Copia l'indirizzo» non lo muove
 		await expect(page.locator('.avviso[data-fermo][data-errore]')).toBeVisible({ timeout: 10_000 });
 		await page.waitForTimeout(700);
 		mkdirSync(FOTO, { recursive: true });
@@ -426,7 +435,7 @@ test.describe('telefono, col tocco: la pila', () => {
 		await expect(page.locator('.avviso')).toHaveCount(2);
 		await page.waitForTimeout(700);
 		const m = await copiaLIndirizzo(page, 'tocco');
-		controllaLaPila(m, 'Le chat non si salvano sul disco', true);
+		controllaLaPila(m, 'Le chat non si salvano sul disco', true, true);
 		mkdirSync(FOTO, { recursive: true });
 		await page.screenshot({ path: resolve(FOTO, 'pila-indirizzo-copiato-390.png') });
 	});

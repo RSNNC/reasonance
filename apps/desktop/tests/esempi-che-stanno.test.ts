@@ -3,7 +3,7 @@
 // sotto gli esempi, nella stessa colonna, restano tutti. Qui una scena costruita a mano con altezze note; la casa vera, a 800×600, al
 // telefono col testo grande e nei due temi, è in `e2e/aspetto/esempi-interi.spec.ts`.
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { esempiCheStanno, tieniGliEsempi } from '../src/lib/aspetto/esempi';
+import { aggiornaGliEsempi, esempiCheStanno, tieniGliEsempi } from '../src/lib/aspetto/esempi';
 
 let scena: HTMLElement;
 beforeEach(() => {
@@ -77,7 +77,7 @@ test('se nessuno sta intero restano tutti, e il taglio cade fra un blocco e l’
 	);
 });
 
-test('dove «I tuoi progetti» vengono sotto gli esempi, nella stessa colonna, restano tutti (la colonna scorre già)', () => {
+test('dove «I tuoi progetti» vengono sotto gli esempi, nella stessa colonna, si mostrano solo gli esempi interi sopra il campo (#436, punto 10)', () => {
 	scena
 		.querySelector('#casa-inizio')!
 		.insertAdjacentHTML(
@@ -85,8 +85,70 @@ test('dove «I tuoi progetti» vengono sotto gli esempi, nella stessa colonna, r
 			'<section class="casa__progetti" style="display:block;height:100px">I tuoi progetti</section>'
 		);
 	campoA(fondo(0) + 5);
+	expect(esempiCheStanno()).toBe(1);
+	expect(lis().map((li) => li.hidden)).toEqual([false, true, true]);
+	// «I tuoi progetti» vengono dopo, e il campo li taglierebbe: cominciano sotto il campo, si raggiungono scorrendo
+	const progetti = scena.querySelector<HTMLElement>('.casa__progetti')!;
+	expect(progetti.style.marginTop).not.toBe('');
+	expect(progetti.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+		campo().getBoundingClientRect().top
+	);
+});
+
+test('se «Per cominciare» non sta insieme al primo esempio intero, l’etichetta sparisce e il primo esempio si vede intero (#436, punto 11)', () => {
+	const etichetta = scena.querySelector<HTMLElement>('.casa__etichetta')!;
+	// il campo lascia posto al primo esempio ma non all'etichetta più il primo esempio
+	campoA(fondo(0) - 10);
+	expect(esempiCheStanno()).toBe(1);
+	expect(etichetta.hidden).toBe(true);
+	expect(lis().map((li) => li.hidden)).toEqual([false, true, true]);
+	expect(fondo(0)).toBeLessThanOrEqual(campo().getBoundingClientRect().top + 0.5);
+	// con posto per tutti e due, l'etichetta resta
+	campoA(fondo(2) + 4);
 	expect(esempiCheStanno()).toBe(3);
+	expect(etichetta.hidden).toBe(false);
+});
+
+test('il taglio non cade dentro la tessera del progetto, che al telefono sta sopra il saluto (#436, punto 9)', () => {
+	const casa = scena.querySelector<HTMLElement>('#casa-inizio')!;
+	casa.insertAdjacentHTML(
+		'afterbegin',
+		'<button class="tessera tessera--progetto" style="display:block;height:140px">Ciclofficina</button>'
+	);
+	const tessera = casa.querySelector<HTMLElement>('.tessera--progetto')!;
+	// il campo taglierebbe la tessera a metà: nessun esempio sta sopra, tutti restano e la tessera comincia sotto il campo
+	campoA(tessera.getBoundingClientRect().top + 70);
+	esempiCheStanno();
+	expect(tessera.style.marginTop).not.toBe('');
+	expect(tessera.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+		campo().getBoundingClientRect().top
+	);
+});
+
+test('gli esempi che non stanno più escono sfumando, non spariscono di colpo (#436, I2)', async () => {
+	const [b2, b3] = [fondo(1), fondo(2)] as [number, number];
+	campoA(b3 + 3);
+	aggiornaGliEsempi();
 	expect(visibili()).toBe(3);
+	campoA((b2 + b3) / 2);
+	aggiornaGliEsempi();
+	const terzo = lis()[2]!;
+	// l'esempio che non sta più c'è ancora, fermo al suo posto e spento per la tastiera, mentre sfuma
+	expect(terzo.hidden).toBe(false);
+	expect(terzo.hasAttribute('data-esce')).toBe(true);
+	expect(terzo.inert).toBe(true);
+	expect(terzo.getAnimations().length).toBe(1);
+	// finita l'uscita non c'è più
+	await Promise.all(terzo.getAnimations().map((a) => a.finished.catch(() => undefined)));
+	await new Promise((r) => setTimeout(r, 30));
+	expect(terzo.hidden).toBe(true);
+	expect(terzo.hasAttribute('data-esce')).toBe(false);
+	expect(terzo.inert).toBe(false);
+	// se torna a starci prima di finire, torna com'era: niente resta a metà
+	campoA(b3 + 3);
+	aggiornaGliEsempi();
+	expect(visibili()).toBe(3);
+	expect(lis().every((li) => !li.inert && !li.hasAttribute('data-esce'))).toBe(true);
 });
 
 test('l’azione li rifà quando cambia il suo parametro, e quando la finestra cambia misura', async () => {
@@ -101,6 +163,11 @@ test('l’azione li rifà quando cambia il suo parametro, e quando la finestra c
 	campoA((b2 + b3) / 2);
 	dispatchEvent(new Event('resize'));
 	await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+	// quello che non sta più sfuma e poi non c'è (`aggiornaGliEsempi`)
+	await Promise.all(
+		lis().flatMap((li) => li.getAnimations().map((a) => a.finished.catch(() => 0)))
+	);
+	await new Promise((r) => setTimeout(r, 30));
 	expect(visibili(), 'quando la finestra cambia misura').toBe(2);
 	azione.destroy();
 });
