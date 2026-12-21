@@ -1,0 +1,218 @@
+import { $, $$, browser, expect } from '@wdio/globals';
+import { existsSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join, resolve } from 'node:path';
+import { campo, conClaude, log, perTesto } from '../aiuti.js';
+import { avviaFinto } from '../finti.mjs';
+
+// La giornata tipo in una cartella di documenti (#426, regola 9 di CLAUDE.md): chi non fa siti apre Reasonance dove tiene le sue
+// carte (`cd ~/Documenti/pratiche-di-casa && reasonance .`): un curriculum in Word, un PDF vecchio, il CSV della banca, un foglio dei
+// mesi. Prima della prima domanda a destra c'è la cartella e non un errore; i documenti si guardano dall'app; l'agente scrive un
+// foglio, il suo nome nella risposta lo passa al programma del computer (D13: documenti e fogli si aprono lì), in «La cartella» si
+// guarda.
+//
+// Gruppo «la giornata tipo in una cartella di documenti» di `senza-account.mjs` (i documenti li fabbrica `documentiDiCasa`); Claude
+// vera col finto modello: `PROVA-DOCUMENTO` fa scrivere all'agente `spese-dicembre.csv` con lo strumento dei comandi.
+
+const PROGETTO = process.env.REASONANCE_E2E_GIORNATA;
+const APRI = process.env.REASONANCE_E2E_APRI;
+const FOTO = resolve(
+	import.meta.dirname,
+	'../../../../screenshot-app-test/giornata-tipo-documenti'
+);
+const GERGO =
+	/os error|No such file|ENOENT|Could not connect|Connection refused|undefined|\[object|NaN/;
+
+const pausa = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const testo = (el) =>
+	el.getProperty('textContent').then((t) => String(t).replace(/\s+/g, ' ').trim());
+const aperti = () => (APRI && existsSync(APRI) ? readFileSync(APRI, 'utf8') : '');
+
+let n = 0;
+async function foto(nome) {
+	await pausa(400);
+	n++;
+	await browser.saveScreenshot(resolve(FOTO, `${String(n).padStart(2, '0')}-${nome}.png`));
+}
+
+const risposte = () => $$('#turni > li.turno[data-risposta]');
+async function aspettaRisposte(k) {
+	await browser.waitUntil(
+		async () =>
+			(await risposte()).length >= k && (await (await log()).getAttribute('aria-busy')) === 'false',
+		{ timeout: 120_000, interval: 500, timeoutMsg: `le risposte non sono arrivate a ${k}` }
+	);
+}
+async function invia(domanda) {
+	const c = await campo();
+	await c.setValue(domanda);
+	await (await $('button[aria-label="Invia"]')).click();
+}
+const scheda = async (nome) =>
+	(await perTesto('#palco [role="tab"]', nome, { timeout: 15_000 })).click();
+
+/** Un documento della cartella, aperto dalla scheda «La cartella» del risultato. */
+async function apriDallaCartella(nome) {
+	await scheda('La cartella');
+	const voce = await $(`#palco [data-percorso="${nome}"]`);
+	await voce.waitForClickable({
+		timeout: 15_000,
+		timeoutMsg: `«${nome}» non c’è in «La cartella»`
+	});
+	await voce.click();
+}
+
+/** Le righe della tabella che l'anteprima di un foglio mostra. */
+const righe = () =>
+	browser.execute(() =>
+		[...document.querySelectorAll('figure.fuori__anteprima tbody tr')].map((r) =>
+			[...r.children].map((c) => c.textContent?.trim())
+		)
+	);
+
+describe('La giornata tipo in una cartella di documenti (#426)', () => {
+	let finto;
+
+	before(async function () {
+		if (!PROGETTO) this.skip();
+		rmSync(FOTO, { recursive: true, force: true });
+		finto = await avviaFinto('modello');
+	});
+
+	after(async () => {
+		await finto?.ferma();
+	});
+
+	it('prima della prima domanda a destra c’è la cartella dei documenti, senza un errore', async () => {
+		const pid = Number(
+			execFileSync('pgrep', ['-n', '-f', 'target/debug/reasonance'], { encoding: 'utf8' }).trim()
+		);
+		expect(readlinkSync(`/proc/${pid}/cwd`)).toBe(PROGETTO);
+		await campo();
+		await browser.waitUntil(async () => await (await $('#palco')).isDisplayed(), {
+			timeout: 20_000,
+			timeoutMsg: 'aperta nella cartella dei documenti, la destra non mostra la cartella'
+		});
+		await expect($('#progetti-titolo')).not.toBeDisplayed();
+		await browser.waitUntil(
+			async () => (await testo(await $('#palco'))).includes('Questa cartella non ha una pagina'),
+			{ timeout: 20_000, timeoutMsg: 'la cartella dei documenti non dice che non ha una pagina' }
+		);
+		expect(await testo(await $('#palco'))).not.toMatch(GERGO);
+		expect(await testo(await $('.conversazione__testa'))).toContain('pratiche-di-casa');
+		await foto('apertura');
+	});
+
+	it('i documenti si guardano dall’app: Word, PDF, il foglio dei mesi e il CSV della banca', async function () {
+		this.timeout(180_000);
+		await apriDallaCartella('curriculum.docx');
+		const cornice = await $('figure.fuori__anteprima iframe');
+		await cornice.waitForExist({ timeout: 30_000, timeoutMsg: 'il Word non si vede' });
+		await browser.switchFrame(cornice);
+		await browser.waitUntil(
+			async () =>
+				String(await browser.execute(() => document.body?.textContent ?? '')).includes(
+					'Maria Rossi'
+				),
+			{ timeout: 20_000, timeoutMsg: 'il testo del curriculum non c’è' }
+		);
+		await browser.switchFrame(null);
+		await foto('il-curriculum');
+
+		await apriDallaCartella('curriculum-2019.pdf');
+		await browser.waitUntil(
+			() =>
+				browser.execute(
+					() => document.querySelectorAll('figure.fuori__anteprima .pagina').length === 2
+				),
+			{ timeout: 30_000, timeoutMsg: 'le due pagine del PDF non ci sono' }
+		);
+		await foto('il-pdf');
+
+		await apriDallaCartella('totali-per-mese.xlsx');
+		await browser.waitUntil(async () => (await righe()).length === 5, {
+			timeout: 30_000,
+			timeoutMsg: 'la tabella dei mesi non c’è'
+		});
+		expect((await righe())[0][0]).toBe('gennaio');
+		await foto('il-foglio');
+
+		await apriDallaCartella('movimenti-2026.csv');
+		await browser.waitUntil(async () => (await righe()).length === 3, {
+			timeout: 30_000,
+			timeoutMsg: 'la tabella della banca non c’è'
+		});
+		expect((await righe()).flat().join(' ')).toContain('Supermercato');
+		expect(await testo(await $('#palco'))).not.toMatch(GERGO);
+		await foto('il-csv-della-banca');
+	});
+
+	it('la prima domanda lavora nella cartella dei documenti, senza chiederne una nuova', async () => {
+		await conClaude();
+		await invia('Che cosa c’è in questa cartella?');
+		await pausa(1500);
+		const finestra = await browser.execute(
+			() => document.querySelector('dialog[open]')?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
+		);
+		expect(finestra).toBe('');
+		await aspettaRisposte(1);
+		expect(await testo(await $('.conversazione__testa'))).toContain('pratiche-di-casa');
+	});
+
+	it('l’agente scrive un foglio: il suo nome nella risposta dice dove si apre e lo passa al programma del computer; in «La cartella» si guarda', async function () {
+		this.timeout(180_000);
+		await invia('PROVA-DOCUMENTO mettimi in un foglio le spese di dicembre');
+		await aspettaRisposte(2);
+		expect(existsSync(join(PROGETTO, 'spese-dicembre.csv'))).toBe(true);
+		let link;
+		await browser.waitUntil(
+			async () => {
+				for (const a of await $$('#turni > li.turno[data-risposta]:last-of-type .md a'))
+					if ((await testo(a)).includes('spese-dicembre.csv')) link = a;
+				return !!link;
+			},
+			{ timeout: 15_000, timeoutMsg: '«spese-dicembre.csv» nella risposta non è un link' }
+		);
+		// un foglio si apre nel programma del computer (D13, D11 del design system), e il nome lo dice prima di cliccarlo
+		expect(await testo(await $('#turni > li.turno[data-risposta]:last-of-type'))).toContain(
+			'con il programma del computer'
+		);
+		await link.click();
+		await browser.waitUntil(() => aperti().includes(join(PROGETTO, 'spese-dicembre.csv')), {
+			timeout: 10_000,
+			timeoutMsg: `dalla risposta il foglio non è arrivato al programma del computer (registro: «${aperti()}»)`
+		});
+		await foto('il-foglio-dell-agente-al-programma');
+		// è nella cartella, con gli altri
+		await scheda('La cartella');
+		await (
+			await $('#palco [data-percorso="spese-dicembre.csv"]')
+		).waitForExist({
+			timeout: 15_000,
+			timeoutMsg: 'il foglio nuovo non c’è in «La cartella»'
+		});
+		// lì si guarda (la tabella di prima, della banca, ha anche lei tre righe: si aspetta il contenuto del foglio nuovo)
+		await apriDallaCartella('spese-dicembre.csv');
+		await browser
+			.waitUntil(async () => (await righe()).flat().includes('regali'), {
+				timeout: 30_000,
+				timeoutMsg: 'il foglio scritto dall’agente non si vede in «La cartella»'
+			})
+			.catch(async (e) => {
+				await foto('il-foglio-dell-agente-non-si-vede');
+				throw e;
+			});
+		expect(await righe()).toHaveLength(3);
+		await foto('il-foglio-dell-agente');
+		// e da lì, di nuovo, al programma del computer
+		const prima = aperti().split('\n').filter(Boolean).length;
+		await (await $('#palco .fuori button.comando--pieno')).waitForClickable({ timeout: 15_000 });
+		await (await $('#palco .fuori button.comando--pieno')).click();
+		await browser.waitUntil(() => aperti().split('\n').filter(Boolean).length > prima, {
+			timeout: 10_000,
+			timeoutMsg: `da «La cartella» il foglio non è arrivato al programma del computer (registro: «${aperti()}»)`
+		});
+		expect(await testo(await $('#palco'))).not.toMatch(GERGO);
+		await foto('aperto-col-programma-del-computer');
+	});
+});

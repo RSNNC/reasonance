@@ -33,8 +33,8 @@ function giornataDalTerminale(nome = 'sito-statico') {
 	// una copia fresca del progetto, com'è sul computer di una persona: nessun file di prova dentro
 	const radice = casa('giornata');
 	const progetto = join(radice, nome);
-	// `orto` è una cartella vuota: chi comincia un progetto da zero
-	if (nome === 'orto') mkdirSync(progetto);
+	// `orto` è una cartella vuota (chi comincia da zero); `pratiche-di-casa` si riempie dei documenti fabbricati (`documentiDiCasa`)
+	if (nome === 'orto' || nome === 'pratiche-di-casa') mkdirSync(progetto);
 	else cpSync(join(import.meta.dirname, 'progetti', nome), progetto, { recursive: true });
 	// il «browser del sistema»: un `xdg-open` finto, primo nel PATH, che annota che cosa gli si chiede di aprire
 	const d = casa('apri');
@@ -58,6 +58,19 @@ function giornataDalTerminale(nome = 'sito-statico') {
 		REASONANCE_E2E_APRI: join(d, 'aperti.log'),
 		PATH: `${d}:${process.env.PATH}`
 	};
+}
+
+/**
+ * La cartella dei documenti di casa (`cd ~/Documenti/pratiche-di-casa && reasonance .`): ciò che ha sul computer chi non fa siti,
+ * un curriculum in Word, un PDF vecchio, il CSV della banca e un foglio dei mesi. Fabbricati a ogni giro (`e2e/fixtures/documenti.ts`,
+ * gli stessi del percorso del design system), così nella repo non ci sono file binari.
+ */
+async function documentiDiCasa(cartella) {
+	const d = await import('../e2e/fixtures/documenti.ts');
+	writeFileSync(join(cartella, 'curriculum.docx'), await d.curriculum());
+	writeFileSync(join(cartella, 'curriculum-2019.pdf'), d.curriculumVecchio());
+	writeFileSync(join(cartella, 'movimenti-2026.csv'), d.movimenti());
+	writeFileSync(join(cartella, 'totali-per-mese.xlsx'), await d.totaliPerMese());
 }
 
 const GRUPPI = [
@@ -158,6 +171,30 @@ const GRUPPI = [
 		env: () => giornataDalTerminale('orto')
 	},
 	{
+		nome: 'la giornata tipo in una cartella di documenti: Word, PDF, fogli; l’agente scrive un foglio e lo si apre dalla risposta (#426, D-Bus privato)',
+		specs: ['giornata-tipo-documenti'],
+		prima: ['dbus-run-session', '--'],
+		env: async () => {
+			const env = giornataDalTerminale('pratiche-di-casa');
+			await documentiDiCasa(env.REASONANCE_E2E_GIORNATA);
+			return env;
+		}
+	},
+	{
+		nome: 'la giornata tipo con due progetti: `reasonance .` nel secondo da un altro terminale, il ritorno al primo, il lavoro in corso (#426, D-Bus privato)',
+		specs: ['giornata-tipo-due-progetti'],
+		prima: ['dbus-run-session', '--'],
+		env: () => {
+			const env = giornataDalTerminale('sito-statico');
+			const altro = giornataDalTerminale('bottega-npm');
+			return {
+				...env,
+				REASONANCE_E2E_ALTRO_PROGETTO: altro.REASONANCE_E2E_GIORNATA,
+				REASONANCE_E2E_BINARIO_ALTRO: altro.REASONANCE_E2E_BINARIO
+			};
+		}
+	},
+	{
 		nome: 'la giornata tipo dal menu: l’app aperta senza cartella, il progetto nasce dalla prima domanda (#426, D-Bus privato)',
 		specs: ['giornata-tipo-dal-menu'],
 		prima: ['dbus-run-session', '--'],
@@ -229,7 +266,7 @@ const saltatePerCli = [];
 for (const g of GRUPPI) {
 	const quali = g.specs.filter(gira);
 	if (quali.length === 0) continue;
-	const env = { ...process.env, ...g.env() };
+	const env = { ...process.env, ...(await g.env()) };
 	const specs = quali.flatMap((s) => ['--spec', `e2e-tauri/specs/${s}.e2e.js`]);
 	console.log(`\n▶ ${g.nome}`);
 	const comando = [

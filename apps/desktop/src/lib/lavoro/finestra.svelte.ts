@@ -916,6 +916,10 @@ export class Finestra {
 	/**
 	 * Una cartella arrivata da fuori (#404, `reasonance <cartella>`): una chat nuova in quella cartella, come «una chat nuova
 	 * qui» (riusa la chat vuota se ce n'è una). Se non si apre, la persona legge quale percorso e perché.
+	 *
+	 * Se l'AI sta lavorando nella chat aperta e la cartella è un'altra, non si cambia chat da soli: cambiarla fermerebbe il lavoro
+	 * (#99, #308), e chi ha scritto `reasonance .` in un altro terminale non lo sa (la giornata tipo con due progetti, #426). Lo si
+	 * dice, come quando si cambia chat dall'elenco (E6 del disegno), e la cartella nuova si apre solo se la persona lo chiede.
 	 */
 	apriDaFuori = (arrivo: ArrivoDaFuori): void => {
 		if (!arrivo.cartella) {
@@ -925,13 +929,35 @@ export class Finestra {
 			);
 			return;
 		}
+		const qui = this.store.current?.projectDir;
+		if (ui.agenteLavora && qui !== arrivo.cartella) {
+			const altra = nomeCartella(arrivo.cartella);
+			avvisa(
+				m.lavoro_da_fuori_lavora({
+					nome: this.ai.nome,
+					cartella: qui ? nomeCartella(qui) : m.lavoro_da_fuori_questa_chat()
+				}),
+				m.lavoro_da_fuori_lavora_frase({ altra }),
+				{
+					dura: 12_000,
+					azione: {
+						nome: m.lavoro_da_fuori_apri_lo_stesso({ altra }),
+						fa: () => this.#apriLaCartella(arrivo.cartella!)
+					}
+				}
+			);
+			return;
+		}
+		this.#apriLaCartella(arrivo.cartella);
+	};
+	#apriLaCartella = (cartella: string): void => {
 		const store = this.store;
 		const prima = store.current?.projectDir;
 		const chat = store.chats.find((c) => c.messages.length === 0) ?? store.newChat();
 		store.select(chat.id);
-		store.setProjectDir(chat.id, arrivo.cartella);
+		store.setProjectDir(chat.id, cartella);
 		// la stessa cartella di prima (una seconda chiamata dal terminale, nel progetto che già si guarda): il sito resta
-		if (prima === arrivo.cartella) return;
+		if (prima === cartella) return;
 		this.previewStore.setSource(null);
 	};
 	/** La cartella chiesta all'avvio (#404), se c'era. Se il lato Rust non risponde la persona lo legge, non resta il silenzio. */

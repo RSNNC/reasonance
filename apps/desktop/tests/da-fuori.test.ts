@@ -9,6 +9,7 @@ import { Finestra } from '../src/lib/lavoro/finestra.svelte';
 import { cartellaDellAvvio } from '../src/lib/lavoro/daFuori';
 import { avvisi, togli } from '../src/lib/avvisi.svelte';
 import type { UiMessage } from '../src/lib/chat/types';
+import { ui } from '../src/lib/lavoro/stato.svelte';
 
 type Interni = { __TAURI_INTERNALS__?: unknown };
 const w = window as unknown as Interni;
@@ -18,6 +19,7 @@ beforeEach(() => {
 	for (const a of [...avvisi]) togli(a.id);
 });
 afterEach(() => {
+	ui.agenteLavora = false;
 	delete w.__TAURI_INTERNALS__;
 	for (const a of [...avvisi]) togli(a.id);
 });
@@ -46,6 +48,36 @@ test('#404 con una chat già cominciata se ne apre una nuova, e quella di prima 
 	expect(finestra.store.currentId).not.toBe(prima);
 	expect(finestra.store.current?.projectDir).toBe('/workspace/negozio');
 	expect(finestra.store.chats.find((c) => c.id === prima)?.projectDir).toBe('/workspace/vecchio');
+});
+
+test('#426 mentre l’AI lavora in un’altra cartella non si cambia chat: lo si dice, e la cartella si apre solo se la persona lo chiede', () => {
+	const finestra = new Finestra();
+	const prima = finestra.store.currentId ?? '';
+	finestra.store.setMessages(prima, unMessaggio);
+	finestra.store.setProjectDir(prima, '/workspace/sito-statico');
+	ui.agenteLavora = true;
+	finestra.apriDaFuori({ cartella: '/workspace/bottega-npm', chiesto: '.', problema: null });
+	expect(finestra.store.currentId, 'il lavoro non si ferma').toBe(prima);
+	expect(avvisi).toHaveLength(1);
+	expect(avvisi[0]!.titolo).toBe(`${finestra.ai.nome} sta lavorando in sito-statico`);
+	expect(avvisi[0]!.dettaglio).toContain(
+		'Se apri bottega-npm adesso, il lavoro in questa chat si ferma'
+	);
+	expect(avvisi[0]!.azione?.nome).toBe('Apri bottega-npm lo stesso');
+	avvisi[0]!.azione!.fa();
+	expect(finestra.store.currentId).not.toBe(prima);
+	expect(finestra.store.current?.projectDir).toBe('/workspace/bottega-npm');
+});
+
+test('#426 mentre l’AI lavora, la stessa cartella di nuovo (`reasonance .` nel progetto che si guarda) non disturba', () => {
+	const finestra = new Finestra();
+	const prima = finestra.store.currentId ?? '';
+	finestra.store.setMessages(prima, unMessaggio);
+	finestra.store.setProjectDir(prima, '/workspace/sito-statico');
+	ui.agenteLavora = true;
+	finestra.apriDaFuori({ cartella: '/workspace/sito-statico', chiesto: '.', problema: null });
+	expect(avvisi).toHaveLength(0);
+	expect(finestra.store.current?.projectDir).toBe('/workspace/sito-statico');
 });
 
 test('#404 la cartella non si apre: avviso con il percorso e il perché, le chat restano come sono', () => {

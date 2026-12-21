@@ -127,6 +127,29 @@ const chiedePagina = (messaggi) => {
 	return u?.role === 'user' && senzaNota(c).includes(PAGINA) && !c.includes('"tool_result"');
 };
 
+// La frase-spia PROVA-DOCUMENTO (la giornata tipo con i documenti, #426): il «modello» scrive un foglio, `spese-dicembre.csv`, nella
+// cartella della persona con lo strumento dei comandi (come un agente a cui si chiede «mettimi in un foglio le spese»), poi risponde
+// nominandolo come fa Claude, in codice inline: la prova clicca il nome e guarda dove si apre.
+const DOCUMENTO = 'PROVA-DOCUMENTO';
+const COMANDO_DOCUMENTO =
+	"printf 'giorno;voce;euro\\n03/12;luce;61,40\\n11/12;spesa;84,15\\n20/12;regali;120,00\\n' > spese-dicembre.csv";
+const TESTO_DOCUMENTO = 'Ho messo le spese di dicembre in `spese-dicembre.csv`.';
+const chiedeDocumento = (messaggi) => {
+	const u = ultimoDellaConversazione(messaggi);
+	const c = JSON.stringify(u?.content ?? '');
+	return u?.role === 'user' && senzaNota(c).includes(DOCUMENTO) && !c.includes('"tool_result"');
+};
+/** Il documento è scritto: l'ultima domanda della persona lo chiedeva e lo strumento ha già risposto. */
+const documentoScritto = (messaggi) => {
+	const persona = [...messaggi]
+		.reverse()
+		.find((m) => m.role === 'user' && !JSON.stringify(m.content ?? '').includes('"tool_result"'));
+	return (
+		senzaNota(JSON.stringify(persona?.content ?? '')).includes(DOCUMENTO) &&
+		JSON.stringify(ultimoDellaConversazione(messaggi)?.content ?? '').includes('"tool_result"')
+	);
+};
+
 // La frase-spia PROVA-SITO <porta> (la giornata tipo, #426): il «modello» fa ciò che fa un agente vero quando la persona chiede
 // «fammi vedere il sito» (il caso di #425, 17/12/2026): avvia `python3 -m http.server <porta>` nella cartella del progetto con lo
 // strumento dei comandi, in sottofondo, e poi risponde con il link `http://localhost:<porta>/`. Il server lo tiene acceso la CLI,
@@ -367,30 +390,40 @@ function anthropic(res, j) {
 	const commit = j.stream && chiedeCommit(messaggi);
 	const sito = j.stream ? portaDelSito(messaggi) : null;
 	const pagina = j.stream && chiedePagina(messaggi);
-	if ((j.stream && chiedeAzioni(messaggi) && !giaFatto) || ripristino || commit || sito || pagina) {
-		const azioni = pagina
-			? [{ nome: 'Bash', args: { command: COMANDO_PAGINA, description: 'Write the page' } }]
-			: sito
-				? [
-						{
-							nome: 'Bash',
-							args: {
-								command: `python3 -m http.server ${sito}`,
-								description: 'Start a local server for the site',
-								run_in_background: true
-							}
-						}
-					]
-				: commit
-					? [{ nome: 'Bash', args: { command: COMANDO_COMMIT, description: 'Commit the work' } }]
-					: ripristino
-						? [
-								{
-									nome: 'Bash',
-									args: { command: COMANDO_RIPRISTINO, description: 'Rewrite the page' }
+	const documento = j.stream && chiedeDocumento(messaggi);
+	if (
+		(j.stream && chiedeAzioni(messaggi) && !giaFatto) ||
+		ripristino ||
+		commit ||
+		sito ||
+		pagina ||
+		documento
+	) {
+		const azioni = documento
+			? [{ nome: 'Bash', args: { command: COMANDO_DOCUMENTO, description: 'Write the sheet' } }]
+			: pagina
+				? [{ nome: 'Bash', args: { command: COMANDO_PAGINA, description: 'Write the page' } }]
+				: sito
+					? [
+							{
+								nome: 'Bash',
+								args: {
+									command: `python3 -m http.server ${sito}`,
+									description: 'Start a local server for the site',
+									run_in_background: true
 								}
-							]
-						: azioniPer(j);
+							}
+						]
+					: commit
+						? [{ nome: 'Bash', args: { command: COMANDO_COMMIT, description: 'Commit the work' } }]
+						: ripristino
+							? [
+									{
+										nome: 'Bash',
+										args: { command: COMANDO_RIPRISTINO, description: 'Rewrite the page' }
+									}
+								]
+							: azioniPer(j);
 		const eventi = [
 			{
 				type: 'message_start',
@@ -459,7 +492,11 @@ function anthropic(res, j) {
 					type: 'text_delta',
 					text:
 						parole ??
-						(sitoAvviato(messaggi) ? testoDelSito(sitoAvviato(messaggi)) : testoPer(messaggi))
+						(sitoAvviato(messaggi)
+							? testoDelSito(sitoAvviato(messaggi))
+							: documentoScritto(messaggi)
+								? TESTO_DOCUMENTO
+								: testoPer(messaggi))
 				}
 			},
 			{ type: 'content_block_stop', index: 0 },
