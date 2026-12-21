@@ -227,10 +227,18 @@ export function postoDegliAvvisi(radice: HTMLElement = document.documentElement)
 		}
 		if (rf && cima > innerHeight / 3) {
 			larghezzaMassima(rf.left, rf.right);
-			// mai sopra la testata della chat: l'avviso è alto al massimo quanto lo spazio fra la testata (se è in vista) e il campo
+			// mai sopra la testata della chat: l'avviso è alto al massimo quanto lo spazio fra la testata (se è in vista) e il campo. Ma una carta che
+			// non ci sta intera non si schiaccia (#436, giudizio dell'app B-app1: a 360×640 col testo al 200% restava alta 48 px di 222, il titolo e la ×
+			// tagliati, scorrendo dentro di sé): se la pila intera non sta fra la testata e il campo, parte dalla cima della finestra e sale sopra la testata,
+			// che è meno di una carta che non si legge. Se nemmeno così ci sta, scorre dentro di sé (la regola del disegno).
+			const naturale = carteDellaPila().reduce(
+				(h, x, i) => h + Math.max(x.offsetHeight, x.scrollHeight) + (i ? px('--s-2', radice) : 0),
+				0
+			);
+			const spazio = cima - (testaInVista ? rc!.bottom : 0) - 2 * px('--s-3', radice);
 			return metti('basso', {
 				'--avvisi-fondo': innerHeight - cima,
-				'--avvisi-da': testaInVista ? rc!.bottom : 0,
+				'--avvisi-da': testaInVista && spazio >= naturale ? rc!.bottom : 0,
 				'--avvisi-sinistra': rf.left,
 				'--avvisi-destra': larghezza - rf.right
 			});

@@ -159,7 +159,7 @@ test('al telefono, se la pila sta fra la testata e il campo, sta sotto la testat
 		expect(quanto('--avvisi-da')).toBe(60);
 	}));
 
-test('#436 M3: se la pila non sta fra la testata e il campo (il testo grande), sta in basso, sopra il campo, e non copre né la testata né il campo', () =>
+test('#436 M3: se la pila non sta fra la testata e il campo (il testo grande), sta in basso, sopra il campo, e non copre il campo; la carta che non ci sta intera sale sopra la testata invece di schiacciarsi', () =>
 	conMovimentoPieno(() => {
 		radice.setAttribute('data-stretta', '');
 		costruisci(STRETTA(300, 280));
@@ -168,10 +168,21 @@ test('#436 M3: se la pila non sta fra la testata e il campo (il testo grande), s
 		expect(radice.hasAttribute('data-avvisi-sotto')).toBe(false);
 		// il fondo della pila è la cima del campo (un passo sopra lo mette il foglio): `--avvisi-fondo` è quanto il campo è alto dal fondo della finestra
 		expect(quanto('--avvisi-fondo')).toBe(Math.round(innerHeight - 300));
-		// la pila non esce mai sopra la testata della chat: lo spazio che ha comincia dove finisce la testata
-		expect(quanto('--avvisi-da')).toBe(60);
+		// una carta che non sta intera fra la testata e il campo (216 px di spazio, 280 di carta) non si schiaccia: parte dalla cima della finestra, sopra la
+		// testata (#436, giudizio dell'app B-app1); la regola del disegno la stringeva a 48 px
+		expect(quanto('--avvisi-da')).toBe(0);
 		expect(quanto('--avvisi-sinistra')).toBe(0);
 		expect(quanto('--avvisi-destra')).toBe(Math.round(largo() - 360));
+	}));
+
+test('#436 M3: se la pila sta intera fra la testata e il campo ma non sotto la testata con il suo passo, sta in basso e non copre la testata', () =>
+	conMovimentoPieno(() => {
+		radice.setAttribute('data-stretta', '');
+		// 216 px di spazio fra la testata (60) e il campo (300), meno i due passi di 12: la carta da 214 ci sta, ma non con il passo di 16 sotto la testata
+		costruisci(STRETTA(300, 214));
+		postoDegliAvvisi();
+		expect(radice.hasAttribute('data-avvisi-in-basso')).toBe(true);
+		expect(quanto('--avvisi-da')).toBe(60);
 	}));
 
 test('#436 M3: se la testata non si vede (scorre via col corpo) la pila sta in basso, e lo spazio che ha non ha un tetto', () =>

@@ -23,6 +23,7 @@
 		currentId = null,
 		agenteLavora = false,
 		nomeAi = '',
+		archivioNonSalva = false,
 		onNuova,
 		onScegli,
 		onRinomina,
@@ -35,6 +36,11 @@
 		agenteLavora?: boolean;
 		/** Chi lavora nella chat aperta: «Claude sta lavorando». */
 		nomeAi?: string;
+		/**
+		 * Le chat non si salvano sul disco (#436): la riga lo dice finché un salvataggio non riesce, anche se la persona ha chiuso l'avviso con la ×
+		 * (chiuso, non torna fino al prossimo avvio: qui resta detto, come nel disegno, `.elenco__archivio`).
+		 */
+		archivioNonSalva?: boolean;
 		onNuova?: () => void;
 		onScegli?: (id: string) => void;
 		onRinomina?: (id: string, titolo: string) => void | Promise<void>;
@@ -278,6 +284,12 @@
 				onNuova?.();
 			}}><Icona nome="piu" /><span>{m.elenco_nuova_chat()}</span><kbd>Ctrl N</kbd></a
 		>
+		{#if archivioNonSalva}
+			<p class="elenco__archivio" role="alert">
+				<b>{m.app_archivio_errore_registro()}</b>
+				{m.app_archivio_errore_frase()}
+			</p>
+		{/if}
 		<div class="elenco__lista">
 			{#each progetti as p (p.cartella)}
 				<section class="elenco__progetto">

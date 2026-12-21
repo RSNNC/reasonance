@@ -756,3 +756,57 @@ test.describe('su uno schermo basso la figurina resta la riga, anche con la foto
 		expect((await fig.boundingBox())!.height).toBeLessThan(80);
 	});
 });
+
+// Giudizio dell'app #436 (m-app1): «all'avvio gli esempi possono cambiare sotto gli occhi». Il campionatore del giudizio contava anche la lista nascosta (finché non si sa che
+// cosa c'è nella cartella la lista tiene le parole di sempre, ma è `visibility: hidden` e `inert`): visibile, la persona vede soltanto quelli del progetto. Si guarda ciò che si
+// vede, a ogni fotogramma dalla nascita della pagina, con meno movimento, al telefono e al computer. È lo stesso nella 2.2.5 (`e452754`): non c'è un lampo, né nuovo né vecchio.
+for (const [nome, viewport, tocco] of [
+	['390×844', { width: 390, height: 844 }, true],
+	['1440×900', { width: 1440, height: 900 }, false]
+] as const)
+	test(`all’avvio dentro un progetto la lista mostra solo gli esempi del progetto, mai quelli di sempre, nemmeno per un fotogramma (${nome}, meno movimento)`, async ({
+		browser
+	}) => {
+		const contesto = await browser.newContext({
+			viewport,
+			hasTouch: tocco,
+			isMobile: tocco,
+			reducedMotion: 'reduce'
+		});
+		const page = await contesto.newPage();
+		await page.addInitScript(() => {
+			const w = window as unknown as { __visti: string[] };
+			w.__visti = [];
+			const t0 = performance.now();
+			let ultimo = '';
+			const giro = (): void => {
+				const ul = document.querySelector<HTMLElement>('.casa__esempi ul');
+				if (ul) {
+					let o = 1;
+					for (let n: Element | null = ul; n; n = n.parentElement)
+						o *= +getComputedStyle(n).opacity;
+					const si =
+						getComputedStyle(ul).visibility !== 'hidden' && o > 0.05 && ul.offsetParent !== null;
+					const nomi = si
+						? [...ul.querySelectorAll('.esempio__nome')].map((e) => e.textContent).join('|')
+						: '';
+					if (nomi !== ultimo) {
+						w.__visti.push(`${Math.round(performance.now() - t0)} ms: ${nomi || '(niente)'}`);
+						ultimo = nomi;
+					}
+				}
+				requestAnimationFrame(giro);
+			};
+			requestAnimationFrame(giro);
+		});
+		if (tocco) await apriAlTelefono(page, 'sito');
+		else await apri(page, 'sito');
+		await page.waitForTimeout(1500);
+		const visti = await page.evaluate(() => (window as unknown as { __visti: string[] }).__visti);
+		const nomi = visti.filter((v) => !v.endsWith('(niente)'));
+		expect(nomi, `ciò che si è visto: ${visti.join(' → ')}`).toHaveLength(1);
+		expect(nomi[0]).toMatch(
+			/Spiegami il progetto\|Cambia i colori della pagina\|Aggiungi una pagina dei contatti$/
+		);
+		await contesto.close();
+	});

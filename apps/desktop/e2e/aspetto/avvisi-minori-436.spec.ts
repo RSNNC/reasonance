@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { computer, type Computer } from '../personas/computer';
 import { avvisiNonCopronoLeTestate, campo } from '../personas/percorsi';
+import { colonna } from '../aiuti';
 
 // I minori degli avvisi sulla pagina vera (#436, `percorso-v1.8.35`): l'avviso fermo dell'archivio («Le chat non si salvano sul disco») ha la sua ×, nella casa al
 // telefono è una riga della casa che non copre la tessera del progetto (punto 3), nel lavoro è corto (titolo, ×, «Vedi i dettagli»; la frase resta per il lettore di
@@ -242,4 +243,152 @@ test.describe('computer (1440×900)', () => {
 			'dal Tab il fuoco va nel campo, non sul corpo della pagina'
 		).toBe('domanda');
 	});
+});
+
+// Giudizio dell'app (B-app1): a 360×640 col testo al 200% la riga dell'archivio era alta 48 px di 222 (titolo e × tagliati, «Vedi i dettagli» fuori, scorreva dentro di
+// sé) nella casa col progetto, nella cartella di documenti e nel passaggio al lavoro. La riga e la carta non si restringono mai: tutta l'altezza di cui hanno bisogno.
+const DOCUMENTI = { 'lettera.docx': '', 'verbale.pdf': '' };
+const MISURE_B_APP1 = [
+	{ nome: '360x640-200', w: 360, h: 640, testo: 'double' },
+	{ nome: '360x640-175', w: 360, h: 640, testo: 'xxlarge' },
+	{ nome: '390x844-200', w: 390, h: 844, testo: 'double' },
+	{ nome: '800x600-200', w: 800, h: 600, testo: 'double' }
+] as const;
+
+/** L'avviso fermo come lo vede la persona: la sua altezza contro ciò che contiene, e se titolo, × e comando stanno dentro. */
+const intero = (page: Page) =>
+	page.evaluate(() => {
+		const a = document.querySelector<HTMLElement>('.avviso[data-fermo]');
+		if (!a) return null;
+		const r = a.getBoundingClientRect();
+		const dentro = (el: Element | null) => {
+			const q = el?.getBoundingClientRect();
+			return !!q && q.top >= r.top - 1 && q.bottom <= r.bottom + 1 && q.height > 0;
+		};
+		return {
+			alto: Math.round(r.height),
+			contenuto: a.scrollHeight,
+			schiacciato: a.clientHeight < a.scrollHeight - 1,
+			titolo: dentro(a.querySelector('.avviso__titolo')),
+			chiudi: dentro(a.querySelector('.avviso__chiudi')),
+			comando: dentro(a.querySelector('.avviso__comandi button')),
+			riga: a.hasAttribute('data-in-riga')
+		};
+	});
+
+for (const mis of MISURE_B_APP1)
+	for (const scena of ['progetto', 'documenti'] as const)
+		test(`B-app1: la riga dell'archivio non si schiaccia (${scena}, ${mis.nome}, col tocco)`, async ({
+			browser
+		}) => {
+			const contesto = await browser.newContext({
+				viewport: { width: mis.w, height: mis.h },
+				hasTouch: true,
+				isMobile: true,
+				deviceScaleFactor: 2,
+				reducedMotion: 'reduce'
+			});
+			const page = await contesto.newPage();
+			await page.addInitScript((m) => localStorage.setItem('reasonance-font-size', m), mis.testo);
+			await apri(
+				page,
+				scena === 'documenti' ? { apertaDa: { cartella: CARTELLA, file: DOCUMENTI } } : {}
+			);
+			await expect(fermo(page)).toBeVisible({ timeout: 10_000 });
+			await page.waitForTimeout(1200);
+			const dopo = await intero(page);
+			expect(dopo, `la riga di ${scena} a ${mis.nome}`).toMatchObject({
+				riga: scena === 'progetto' || mis.w <= 800 ? true : false,
+				schiacciato: false,
+				titolo: true,
+				chiudi: true,
+				comando: true
+			});
+			await foto(page, `b-app1-${scena}-${mis.nome}`);
+			await contesto.close();
+		});
+
+for (const mis of MISURE_B_APP1)
+	test(`B-app1: passando dalla casa al lavoro la carta non si schiaccia mai, nemmeno per un fotogramma (${mis.nome})`, async ({
+		browser
+	}) => {
+		const contesto = await browser.newContext({
+			viewport: { width: mis.w, height: mis.h },
+			hasTouch: true,
+			isMobile: true,
+			deviceScaleFactor: 2,
+			reducedMotion: 'no-preference'
+		});
+		const page = await contesto.newPage();
+		await page.addInitScript((m) => localStorage.setItem('reasonance-font-size', m), mis.testo);
+		await apri(page);
+		await expect(fermo(page)).toBeVisible({ timeout: 10_000 });
+		await page.waitForTimeout(1200);
+		// a ogni fotogramma, dall'invio in poi: la carta, quando c'è e si vede, ha l'altezza di ciò che contiene
+		await page.evaluate(() => {
+			const w = window as unknown as { __schiacciata: string[]; __fine: boolean };
+			w.__schiacciata = [];
+			w.__fine = false;
+			const t0 = performance.now();
+			const f = (): void => {
+				const a = document.querySelector<HTMLElement>('.avviso[data-fermo]');
+				if (a && !a.hasAttribute('data-in-arrivo') && getComputedStyle(a).visibility !== 'hidden') {
+					const op = +getComputedStyle(a).opacity;
+					if (op > 0.05 && a.clientHeight < a.scrollHeight - 1)
+						w.__schiacciata.push(
+							`${Math.round(performance.now() - t0)} ms: alta ${a.clientHeight} di ${a.scrollHeight}`
+						);
+				}
+				if (!w.__fine) requestAnimationFrame(f);
+			};
+			requestAnimationFrame(f);
+		});
+		await campo(page).fill('Fammi una pagina di benvenuto');
+		await campo(page).press('Enter');
+		await expect(page.locator('#turni > li.turno').last()).toBeVisible();
+		await expect(page.locator('.avvisi .avviso[data-fermo]')).toBeVisible({ timeout: 10_000 });
+		await page.waitForTimeout(2500);
+		const schiacciata = await page.evaluate(() => {
+			const w = window as unknown as { __schiacciata: string[]; __fine: boolean };
+			w.__fine = true;
+			return w.__schiacciata;
+		});
+		expect(schiacciata, 'fotogrammi con la carta schiacciata').toEqual([]);
+		const m = await rettangoli(page);
+		// alla fine: tutta, e non sul campo
+		expect((await intero(page))!.schiacciato).toBe(false);
+		expect(m.avviso!.b, 'non copre la cima del campo').toBeLessThanOrEqual(m.campo!.y + 1);
+		expect(m.avviso!.y, 'non esce sopra la finestra').toBeGreaterThanOrEqual(-1);
+		await foto(page, `b-app1-lavoro-${mis.nome}`);
+		await contesto.close();
+	});
+
+test('I-app1: chiuso l’avviso dell’archivio, «Progetti e chat» lo ricorda, e la riga se ne va quando il disco torna', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await apri(page);
+	await expect(fermo(page)).toBeVisible({ timeout: 10_000 });
+	// l'elenco lo dice anche con l'avviso in vista (il disegno: la riga c'è finché l'archivio non salva)
+	await colonna(page);
+	const riga = page.locator('.elenco .elenco__archivio');
+	await expect(riga).toBeVisible();
+	await expect(riga).toContainText('Le chat non si salvano sul disco.');
+	await expect(riga).toContainText('Riprovo automaticamente');
+	expect(await riga.getAttribute('role')).toBe('alert');
+	await page.keyboard.press('Escape');
+	await expect(page.locator('.elenco')).toHaveCount(0);
+	// chiuso l'avviso con la ×, non torna: ma la cosa resta detta nell'elenco
+	await fermo(page).getByRole('button', { name: "Chiudi l'avviso" }).click();
+	await expect(fermo(page)).toHaveCount(0);
+	await page.waitForTimeout(2500);
+	await expect(fermo(page)).toHaveCount(0);
+	await colonna(page);
+	await expect(riga).toBeVisible();
+	await foto(page, 'i-app1-elenco-1440');
+	// il disco torna: la riga se ne va da sola
+	await page.evaluate(() => {
+		(window as unknown as Record<string, unknown>).__archivioRotto = false;
+	});
+	await expect(riga).toHaveCount(0, { timeout: 40_000 });
 });

@@ -187,6 +187,17 @@
 
 <style>
 	/*
+	 * La riga della casa non si restringe mai (#436, giudizio dell'app B-app1). Sta nella colonna della casa (`#casa-inizio`, una colonna flex) e le regole della
+	 * pila in basso valgono per ogni `.avviso` della pagina (`:root[data-avvisi-in-basso] .avviso`: `max-height` fra la testata e il campo, `overflow-y: auto`): a
+	 * 360×640 col testo al 200% la riga era alta 48 px (di 222), il titolo e la × tagliati, «Vedi i dettagli» fuori, e scorreva dentro di sé. La riga è nella
+	 * pagina, non sopra: ha l'altezza che le serve, e la colonna scorre se non sta.
+	 */
+	:global(#casa-inizio > .avviso[data-in-riga]) {
+		flex-shrink: 0;
+		max-height: none;
+		overflow: visible;
+	}
+	/*
 	 * L'avviso corto (#436, giudizio 2, m-n1; decisione della direzione: «correggi il vuoto della frase nascosta»). La frase non si vede, ma la riga
 	 * del titolo era alta quanto la × (il bersaglio del tocco, 44 px): fra il titolo e «Vedi i dettagli» restavano ~20 px vuoti, e col testo grande
 	 * ancora di più sotto il comando: la carta sembrava quella lunga a cui manca un pezzo. Come già nel foglio per l'avviso in basso col testo

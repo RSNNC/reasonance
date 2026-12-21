@@ -559,6 +559,7 @@
 		currentId={store.currentId}
 		agenteLavora={ui.agenteLavora}
 		nomeAi={finestra.ai.nome}
+		archivioNonSalva={store.erroreSalvataggio !== null}
 		onNuova={nuova}
 		onScegli={scegli}
 		onRinomina={finestra.rinomina}
