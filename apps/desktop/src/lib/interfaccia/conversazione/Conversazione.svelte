@@ -80,6 +80,7 @@
 		initialDraft,
 		progetti = [],
 		statoProgetto = 'cerca',
+		documenti = 0,
 		avvioInCorso = false,
 		esempi = 'generici',
 		parti,
@@ -125,6 +126,8 @@
 		progetti?: readonly Progetto[];
 		/** Che cosa mostra il risultato del progetto prima della prima domanda (#426): la figurina del telefono lo dice. */
 		statoProgetto?: StatoProgetto;
+		/** Quanti documenti ha la cartella, se è una cartella di documenti (#436). */
+		documenti?: number;
 		/** La cartella chiesta all'avvio non si sa ancora: la casa non dice «I tuoi progetti» e non sceglie gli esempi (#426). */
 		avvioInCorso?: boolean;
 		/** Gli esempi «Per cominciare» della casa: quelli di sempre, quelli sul progetto, o ancora nessuno (#426). */
@@ -584,7 +587,16 @@
 	// all'apertura della casa col progetto lo si dice a chi non vede la pagina a destra: dove sta, e che c'è se il progetto la ha (parole.md, 5)
 	$effect(() => {
 		if (ui.cancello || !primaVista) return;
-		const t = setTimeout(() => annuncia(m.casa_progetto_annuncio()), durata('--t-lungo'));
+		// una cartella di documenti dice dov'è la cartella, non una pagina che forse c'è (#436, parole definitive); finché non si sa si dice di sempre
+		const t = setTimeout(
+			() =>
+				annuncia(
+					statoProgetto === 'documenti'
+						? m.casa_progetto_annuncio_documenti()
+						: m.casa_progetto_annuncio()
+				),
+			durata('--t-lungo')
+		);
 		return () => clearTimeout(t);
 	});
 	let eraInSospeso = false;
@@ -839,6 +851,7 @@
 	{menuCartella}
 	{menuAi}
 	anteprima={!inCasa || primaVista}
+	soloCartella={statoProgetto === 'documenti'}
 	nascosto={colonne.nascostoVisto}
 	novita={ui.novitaRisultato}
 	bind:ancoraProgetto
@@ -855,7 +868,7 @@
 		ai={turno.ai.nome}
 		esempi={esempiVisti}
 		progetto={primaVista
-			? { nome: cartellaNome, cartella: turno.cartellaChat ?? '', stato: statoProgetto }
+			? { nome: cartellaNome, cartella: turno.cartellaChat ?? '', stato: statoProgetto, documenti }
 			: undefined}
 		onApriPagina={onAnteprima}
 	/>
@@ -898,6 +911,7 @@
 				modello={t.risposta ? turno.modelloDellaRisposta(t.risposta) : ''}
 				frase={turno.workingPhrase}
 				anteprima={anteprima && !!t.risposta && t.risposta.id === rispostaConGuarda}
+				soloCartella={statoProgetto === 'documenti'}
 				copiato={!!t.risposta && turno.copiedId === t.risposta.id}
 				leggendo={!!t.risposta && turno.readingId === t.risposta.id}
 				ultimo={!!t.risposta && t.risposta.id === turno.ultimaRisposta && !turno.streaming}
@@ -1089,6 +1103,7 @@
 	<CampoDomanda
 		bind:this={campoEl}
 		{inCasa}
+		soloCartella={statoProgetto === 'documenti'}
 		attesa={turno.attesa}
 		lavora={turno.streaming}
 		rispondeA={turno.domandaInSospeso ? turno.ai.nome : ''}

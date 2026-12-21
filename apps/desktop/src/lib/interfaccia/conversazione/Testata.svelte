@@ -20,6 +20,7 @@
 		menuCartella = false,
 		menuAi = false,
 		anteprima = false,
+		soloCartella = false,
 		nascosto = false,
 		novita = false,
 		ancoraProgetto = $bindable(),
@@ -42,6 +43,8 @@
 		menuAi?: boolean;
 		/** C'è un risultato da aprire (al telefono). */
 		anteprima?: boolean;
+		/** La cartella è fatta di documenti e non ha una pagina (#436): il comando dice «La cartella», che è ciò che apre. */
+		soloCartella?: boolean;
 		/** Il risultato è nascosto (al computer, #418): «La pagina» è il comando che lo riapre. */
 		nascosto?: boolean;
 		/** Col risultato nascosto c'è qualcosa di nuovo da guardare: il segno su «La pagina» (#418). */
@@ -91,7 +94,9 @@
 				onclick={onAnteprima}
 				>{#if novita}<span class="novita" use:segnoNovita></span>{/if}<Icona
 					nome="occhio"
-				/>{m.conversazione_testata_la_pagina()}</button
+				/>{soloCartella
+					? m.app_palco_vista_cartella()
+					: m.conversazione_testata_la_pagina()}</button
 			>
 		{/if}
 	</div>

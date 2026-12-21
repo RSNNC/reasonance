@@ -47,6 +47,7 @@
 		passato,
 		storiaSpenta = false,
 		senzaPagina = false,
+		soloCartella = false,
 		anteprima,
 		attivita,
 		codice
@@ -79,17 +80,23 @@
 		storiaSpenta?: boolean;
 		/** La cartella non ha una pagina né un sito da accendere (#426): «Indica una parte» dice che serve una pagina, non un sito acceso. */
 		senzaPagina?: boolean;
+		/** Una cartella di documenti, senza pagina né sito (#436): «La cartella» è la prima vista e «La pagina» va in fondo, come in un progetto senza sito. */
+		soloCartella?: boolean;
 		anteprima: Snippet;
 		attivita: Snippet;
 		codice: Snippet;
 	} = $props();
 
-	const VISTE: { valore: PanelTab; nome: () => string; dallaPrimaRichiesta?: boolean }[] = [
-		{ valore: 'preview', nome: m.app_palco_vista_pagina },
-		{ valore: 'code', nome: m.app_palco_vista_cartella },
-		// la storia racconta le richieste: prima della prima (la casa col progetto, #426) non c'è
-		{ valore: 'activity', nome: m.app_palco_vista_storia, dallaPrimaRichiesta: true }
-	];
+	type Vista = { valore: PanelTab; nome: () => string; dallaPrimaRichiesta?: boolean };
+	const PAGINA: Vista = { valore: 'preview', nome: m.app_palco_vista_pagina };
+	const CARTELLA: Vista = { valore: 'code', nome: m.app_palco_vista_cartella };
+	// la storia racconta le richieste: prima della prima (la casa col progetto, #426) non c'è
+	const STORIA: Vista = {
+		valore: 'activity',
+		nome: m.app_palco_vista_storia,
+		dallaPrimaRichiesta: true
+	};
+	const VISTE = $derived(soloCartella ? [CARTELLA, STORIA, PAGINA] : [PAGINA, CARTELLA, STORIA]);
 
 	/** Esc torna ad adesso, dopo ciò che ha la precedenza: le finestre con il velo, i menu, la scheda del punto. */
 	function tasti(e: KeyboardEvent): void {

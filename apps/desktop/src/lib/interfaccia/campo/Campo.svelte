@@ -19,6 +19,7 @@
 
 	let {
 		inCasa = false,
+		soloCartella = false,
 		attesa = '',
 		lavora = false,
 		rispondeA = '',
@@ -31,6 +32,8 @@
 		onBozza
 	}: {
 		inCasa?: boolean;
+		/** La cartella è fatta di documenti (#436): non c'è una pagina di cui indicare una parte. */
+		soloCartella?: boolean;
 		/** La sonda dell'AI scelta non ha ancora risposto (#351): «Controllo Claude…», e Invia aspetta. */
 		attesa?: string;
 		lavora?: boolean;
@@ -150,7 +153,9 @@
 						? m.campo_segnaposto_parti({ n: parti.length })
 						: inCasa
 							? m.campo_segnaposto_casa()
-							: m.campo_segnaposto_chat()
+							: soloCartella
+								? m.campo_segnaposto_chat_cartella()
+								: m.campo_segnaposto_chat()
 	);
 	const allegati = $derived(domanda.immagini.length + domanda.documenti.length);
 	/** Le immagini allegate che il motore non sa disegnare. */

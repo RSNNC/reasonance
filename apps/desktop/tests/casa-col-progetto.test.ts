@@ -7,6 +7,8 @@ import { test, expect, beforeEach, afterEach } from 'vitest';
  */
 import { cadenzaServer, Finestra } from '../src/lib/lavoro/finestra.svelte';
 import {
+	documentiDellaCartella,
+	eUnDocumento,
 	esempiDellaCasa,
 	haLaPagina,
 	statoDelProgetto,
@@ -14,6 +16,7 @@ import {
 } from '../src/lib/lavoro/progetto';
 import type { UiMessage } from '../src/lib/chat/types';
 import { ui } from '../src/lib/lavoro/stato.svelte';
+import { preferences } from '../src/lib/preferences.svelte';
 import { inUnaRadice } from './radice-effetti.svelte';
 
 type Interni = { __TAURI_INTERNALS__?: unknown; __TAURI_EVENT_PLUGIN_INTERNALS__?: unknown };
@@ -85,7 +88,8 @@ test('lo stato del progetto: un sito in vista vince, poi la ricerca, poi il coma
 		sito: false,
 		cercato: true,
 		avviabile: false,
-		conPagina: false
+		conPagina: false,
+		documenti: 0
 	};
 	expect(statoDelProgetto({ ...tutto, sito: true, cercato: false })).toBe('sito');
 	expect(statoDelProgetto({ ...tutto, cercato: false, avviabile: true })).toBe('cerca');
@@ -94,12 +98,84 @@ test('lo stato del progetto: un sito in vista vince, poi la ricerca, poi il coma
 	expect(statoDelProgetto(tutto)).toBe('vuota');
 });
 
+test('una cartella di documenti viene dopo la pagina e il sito: con una pagina o un comando il progetto è quello (#436)', () => {
+	const tutto: FattiDelProgetto = {
+		sito: false,
+		cercato: true,
+		avviabile: false,
+		conPagina: false,
+		documenti: 4
+	};
+	expect(statoDelProgetto(tutto)).toBe('documenti');
+	expect(statoDelProgetto({ ...tutto, cercato: false })).toBe('cerca');
+	expect(statoDelProgetto({ ...tutto, sito: true })).toBe('sito');
+	expect(statoDelProgetto({ ...tutto, avviabile: true })).toBe('avviabile');
+	expect(statoDelProgetto({ ...tutto, conPagina: true })).toBe('pagina');
+});
+
+test('che cosa conta come documento, e quando una cartella è «di documenti» (#436)', () => {
+	for (const n of [
+		'a.docx',
+		'A.DOC',
+		'b.odt',
+		'c.rtf',
+		'd.pdf',
+		'e.xlsx',
+		'f.ods',
+		'g.pptx',
+		'h.odp'
+	])
+		expect(eUnDocumento(n), n).toBe(true);
+	// il testo semplice e i dati non sono documenti: un README ce l'ha ogni progetto di codice, un CSV ha i suoi esempi (i conti dalla banca)
+	for (const n of [
+		'README.md',
+		'note.txt',
+		'banca.csv',
+		'dati.tsv',
+		'foto.png',
+		'docx',
+		'a.docx.bak'
+	])
+		expect(eUnDocumento(n), n).toBe(false);
+	const f = (name: string) => ({ name, is_dir: false });
+	// tutti documenti: il primo dell'elenco è quello che «La cartella» apre
+	expect(documentiDellaCartella([f('lettera.docx'), f('verbale.pdf')])).toEqual({
+		documenti: 2,
+		primo: 'lettera.docx'
+	});
+	// la casa di carte (Word, PDF, un foglio e il CSV della banca): tre documenti su quattro file
+	expect(
+		documentiDellaCartella([
+			f('curriculum-2019.pdf'),
+			f('curriculum.docx'),
+			f('movimenti-2026.csv'),
+			f('totali-per-mese.xlsx')
+		])
+	).toEqual({ documenti: 3, primo: 'curriculum-2019.pdf' });
+	// meno della metà: una cartella di foto con un biglietto in PDF resta una cartella di foto
+	expect(documentiDellaCartella([f('a.jpg'), f('b.jpg'), f('c.jpg'), f('biglietto.pdf')])).toEqual({
+		documenti: 0,
+		primo: null
+	});
+	// le cartelle e i file nascosti non contano; un progetto di codice non è una cartella di documenti
+	expect(
+		documentiDellaCartella([{ name: 'src', is_dir: true }, f('.DS_Store'), f('relazione.docx')])
+	).toEqual({ documenti: 1, primo: 'relazione.docx' });
+	expect(documentiDellaCartella([f('README.md'), f('package.json'), f('Cargo.toml')])).toEqual({
+		documenti: 0,
+		primo: null
+	});
+	expect(documentiDellaCartella([])).toEqual({ documenti: 0, primo: null });
+});
+
 test('gli esempi della casa: sul progetto se ha una pagina o un sito, di sempre se no, nessuno finché non si sa', () => {
 	expect(esempiDellaCasa(null), 'senza cartella').toBe('generici');
 	expect(esempiDellaCasa('vuota'), 'cartella vuota').toBe('generici');
 	expect(esempiDellaCasa('cerca')).toBe('attesa');
 	for (const s of ['sito', 'avviabile', 'pagina'] as const)
 		expect(esempiDellaCasa(s), s).toBe('progetto');
+	// una cartella di documenti ha i suoi, sui documenti (#436)
+	expect(esempiDellaCasa('documenti')).toBe('documenti');
 });
 
 test('la pagina della cartella è un file index.html, non una cartella con quel nome', () => {
@@ -167,6 +243,64 @@ test('una cartella vuota: «vuota», con gli esempi di sempre', async () => {
 	const { f, ferma } = await aperta('/progetti/orto');
 	expect(f.statoProgetto).toBe('vuota');
 	expect(f.esempi).toBe('generici');
+	ferma();
+});
+
+test('una cartella di soli documenti, senza pagina né sito: «documenti», con i suoi esempi, e a destra si apre «La cartella» col primo documento (#436)', async () => {
+	rust.voci = [
+		{ name: 'lettera-amministratore.docx', is_dir: false },
+		{ name: 'preventivo-bianchi.pdf', is_dir: false },
+		{ name: 'verbale-assemblea-marzo.pdf', is_dir: false }
+	];
+	ui.fileScelto = null;
+	const { f, ferma } = await aperta('/progetti/condominio');
+	expect(f.statoProgetto).toBe('documenti');
+	expect(f.documentiNellaCartella).toBe(3);
+	expect(f.esempi).toBe('documenti');
+	// «La cartella» è la vista aperta, senza scrivere la scelta ricordata della persona, e il primo documento è quello scelto
+	expect(preferences.panelTab).toBe('code');
+	expect(
+		localStorage.getItem('reasonance-panel-tab'),
+		'la scelta della persona non si tocca'
+	).toBeNull();
+	expect(ui.fileScelto).toEqual({ percorso: 'lettera-amministratore.docx' });
+	ferma();
+});
+
+test('una cartella di documenti con una pagina, o col comando per avviarla, è il suo progetto: non «documenti» (#436)', async () => {
+	rust.voci = [
+		{ name: 'index.html', is_dir: false },
+		{ name: 'relazione.docx', is_dir: false }
+	];
+	const a = await aperta('/progetti/relazione-e-pagina');
+	expect(a.f.statoProgetto).toBe('pagina');
+	expect(a.f.esempi).toBe('progetto');
+	a.ferma();
+	rust.voci = [{ name: 'relazione.docx', is_dir: false }];
+	rust.comando = { manager: 'npm', script: 'dev', commandLine: 'npm run dev' };
+	const b = await aperta('/progetti/relazione-e-comando');
+	expect(b.f.statoProgetto).toBe('avviabile');
+	b.ferma();
+});
+
+test('la cartella di documenti resta tale dopo la prima domanda, anche se l’agente ci scrive altri file (#436)', async () => {
+	rust.voci = [
+		{ name: 'a.docx', is_dir: false },
+		{ name: 'b.pdf', is_dir: false }
+	];
+	const { f, ferma } = await aperta('/progetti/pratiche');
+	expect(f.statoProgetto).toBe('documenti');
+	f.store.setMessages(f.store.currentId ?? '', unMessaggio);
+	// l'agente scrive tre CSV: i documenti non sono più la metà dei file, ma le viste e le parole non cambiano sotto le mani della persona
+	rust.voci = [
+		...rust.voci,
+		{ name: 'x.csv', is_dir: false },
+		{ name: 'y.csv', is_dir: false },
+		{ name: 'z.csv', is_dir: false }
+	];
+	await f.fermaServer();
+	await finito();
+	expect(f.statoProgetto).toBe('documenti');
 	ferma();
 });
 

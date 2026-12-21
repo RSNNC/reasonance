@@ -5,7 +5,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { inTauri } from '../transport/cli';
-import { haLaPagina } from '../lavoro/progetto';
+import { documentiDellaCartella, haLaPagina } from '../lavoro/progetto';
 
 /** Il codice dell'errore di una chat la cui cartella non c'è più: un valore stabile, mai il testo mostrato. */
 export const CARTELLA_SPARITA = 'folder_missing';
@@ -40,5 +40,26 @@ export async function cartellaHaUnaPagina(percorso: string): Promise<boolean> {
 		);
 	} catch {
 		return false;
+	}
+}
+
+/**
+ * Che cosa c'è nella cartella del progetto, prima che sia acceso o scritto qualcosa (#426, #436): se ha una pagina e se è una cartella di
+ * documenti (quanti, e qual è il primo). Un solo elenco della cartella per tutte e due le domande. Nel dubbio (fuori da Tauri, un
+ * errore) niente: né pagina né documenti.
+ */
+export async function contenutoDellaCartella(
+	percorso: string
+): Promise<{ conPagina: boolean; documenti: number; primo: string | null }> {
+	const niente = { conPagina: false, documenti: 0, primo: null };
+	if (!inTauri()) return niente;
+	try {
+		const voci = await invoke<{ name: string; is_dir: boolean }[]>('files_list', {
+			base: percorso,
+			rel: ''
+		});
+		return { conPagina: haLaPagina(voci), ...documentiDellaCartella(voci) };
+	} catch {
+		return niente;
 	}
 }

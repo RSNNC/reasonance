@@ -60,6 +60,7 @@
 		modello = '',
 		frase = '',
 		anteprima = false,
+		soloCartella = false,
 		copiato = false,
 		leggendo = false,
 		ultimo = false,
@@ -107,6 +108,8 @@
 		frase?: string;
 		/** C'è una pagina pronta da guardare (al telefono, «Guarda la pagina»). */
 		anteprima?: boolean;
+		/** La cartella è fatta di documenti e non ha una pagina (#436): il comando dice «Guarda la cartella». */
+		soloCartella?: boolean;
 		copiato?: boolean;
 		leggendo?: boolean;
 		/** È l'ultima risposta: lei sola si può rifare. */
@@ -709,7 +712,9 @@
 					class="comando solo-telefono"
 					data-apri-anteprima
 					onclick={onAnteprima}
-					><Icona nome="occhio" />{m.conversazione_turno_guarda_la_pagina()}</button
+					><Icona nome="occhio" />{soloCartella
+						? m.conversazione_turno_guarda_la_cartella()
+						: m.conversazione_turno_guarda_la_pagina()}</button
 				>
 			{/if}
 			<span class="turno__azioni" hidden={!!sospesa}>

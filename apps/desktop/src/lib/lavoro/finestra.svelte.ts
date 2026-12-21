@@ -49,7 +49,7 @@ import { ui } from './stato.svelte';
 import { ricordaPagina, ultimaPagina } from './contesto';
 import { cartellaDellAvvio, type ArrivoDaFuori } from './daFuori';
 import { esempiDellaCasa, statoDelProgetto, type StatoProgetto } from './progetto';
-import { cartellaHaUnaPagina } from '../file/cartella';
+import { contenutoDellaCartella } from '../file/cartella';
 import { sitoDelComputer } from '../file/link';
 import { apriNelBrowser } from '../chat/markdown';
 import { m } from '../paraglide/messages.js';
@@ -116,13 +116,20 @@ export class Finestra {
 	sitoVisto = $state(false);
 	/** La cartella ha un `index.html`, e nessun sito è acceso: «Mostra il sito della cartella» ha una pagina da mostrare (#426). */
 	paginaNellaCartella = $state(false);
+	/**
+	 * Quanti documenti ha la cartella, se è una cartella di documenti (Word, PDF, fogli: `documentiDellaCartella`), e il primo: senza pagina
+	 * né sito a destra si apre «La cartella» con quello (#436). 0 e `null` dove non lo è.
+	 */
+	documentiNellaCartella = $state(0);
+	primoDocumento = $state<string | null>(null);
 	/** Che cosa mostra il risultato del progetto prima della prima domanda: valore stabile, mai il testo mostrato (#426). */
 	statoProgetto: StatoProgetto = $derived.by(() =>
 		statoDelProgetto({
 			sito: !!this.previewStore.source,
 			cercato: this.cercato,
 			avviabile: !!this.devSuggestion,
-			conPagina: this.paginaNellaCartella
+			conPagina: this.paginaNellaCartella,
+			documenti: this.documentiNellaCartella
 		})
 	);
 	/** Quali esempi «Per cominciare» mostra la casa: sul progetto, di sempre, o ancora nessuno finché non si sa che cosa c'è. */
@@ -223,6 +230,8 @@ export class Finestra {
 			this.devError = '';
 			this.#dalProgetto = null;
 			this.paginaNellaCartella = false;
+			this.documentiNellaCartella = 0;
+			this.primoDocumento = null;
 			this.sitoVisto = !!untrack(() => this.previewStore.source);
 			if (!dir || !this.previewServer) {
 				this.#avviata = true;
@@ -258,6 +267,8 @@ export class Finestra {
 				this.devError = '';
 				this.#dalProgetto = null;
 				this.paginaNellaCartella = false;
+				this.documentiNellaCartella = 0;
+				this.primoDocumento = null;
 				this.sitoVisto = false;
 				this.#avviata = true;
 				this.cercato = true;
@@ -266,6 +277,21 @@ export class Finestra {
 		// un sito in vista c'è stato: se poi si spegne, «riaccenderlo» (e non «avviarlo», come la prima volta)
 		$effect(() => {
 			if (this.previewStore.source) this.sitoVisto = true;
+		});
+		// Una cartella di documenti (#436): prima della prima domanda a destra si apre subito «La cartella», col primo documento aperto e
+		// segnato nell'elenco, non «La pagina» con «Questa cartella non ha una pagina». Una volta per chat e cartella: poi la vista è della
+		// persona. Si cambia la vista in memoria e non la scelta ricordata (`setPanelTab` la scriverebbe): «La pagina» di un progetto che
+		// la ha, al prossimo avvio, è ancora «La pagina». Il foglio del telefono non si apre: lì c'è la casa, con la figurina.
+		let documentiVisti = '';
+		$effect(() => {
+			if (!this.primaDomanda || this.statoProgetto !== 'documenti') return;
+			const chiave = `${this.store.currentId}\u0000${this.cartellaAperta}`;
+			untrack(() => {
+				if (documentiVisti === chiave) return;
+				documentiVisti = chiave;
+				preferences.panelTab = 'code';
+				if (this.primoDocumento) ui.fileScelto = { percorso: this.primoDocumento };
+			});
 		});
 		$effect(() => {
 			if (!inTauri()) return;
@@ -581,11 +607,22 @@ export class Finestra {
 		await this.#rimostraLaPaginaDiPrima(dir);
 		this.devServer = null;
 		const suggerito = await server.suggestDevCommand(dir).catch(() => null);
-		const conPagina = await cartellaHaUnaPagina(dir);
+		const dentro = await contenutoDellaCartella(dir);
 		// nel frattempo la persona può aver cambiato chat: ciò che si è trovato è di un'altra cartella
 		if (this.store.current?.projectDir !== dir) return;
 		this.devSuggestion = suggerito;
-		this.paginaNellaCartella = conPagina;
+		this.#segnaIlContenuto(dentro);
+	}
+	/**
+	 * Ciò che la ricerca ha trovato nella cartella (la pagina, i documenti). Prima della prima domanda la cartella dice com'è; dopo, una cartella
+	 * che era di documenti lo resta (#436): l'agente ci scrive dei file, e le viste e le parole non cambiano sotto le mani della persona.
+	 */
+	#segnaIlContenuto(dentro: { conPagina: boolean; documenti: number; primo: string | null }): void {
+		this.paginaNellaCartella = dentro.conPagina;
+		if (this.primaDomanda || dentro.documenti > 0) {
+			this.documentiNellaCartella = dentro.documenti;
+			this.primoDocumento = dentro.primo;
+		}
 	}
 	/**
 	 * La cartella che il risultato mostrava prima dell'ultima chiusura, di questa chat, si serve di nuovo (la porta del
@@ -675,8 +712,8 @@ export class Finestra {
 		if (!dir) return;
 		this.devSuggestion = await server.suggestDevCommand(dir).catch(() => null);
 		// la cartella può avere ora una pagina che alla prima ricerca non c'era (l'agente l'ha scritta): il sito spento la offre
-		const conPagina = await cartellaHaUnaPagina(dir);
-		if (this.store.current?.projectDir === dir) this.paginaNellaCartella = conPagina;
+		const dentro = await contenutoDellaCartella(dir);
+		if (this.store.current?.projectDir === dir) this.#segnaIlContenuto(dentro);
 	};
 	/**
 	 * Un link a un sito di questo computer (`http://localhost:8765/`) toccato in una risposta (#425): il sito del progetto si

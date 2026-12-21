@@ -316,12 +316,14 @@
 		// col risultato nascosto, al computer, «La pagina» (e «Guarda la pagina») lo riapre al suo posto (#418); da «La pagina»
 		// nella testata il fuoco va a «Mostra solo la chat», da dove si è partiti per nascondere
 		if (!stretta && colonne.nascostoVisto) {
-			preferences.setPanelTab('preview');
+			preferences.setPanelTab(finestra.statoProgetto === 'documenti' ? 'code' : 'preview');
 			const dallaTestata = !!(e?.target as Element | null)?.closest?.('.conversazione__testa');
 			colonne.mostra({ fuoco: dallaTestata ? 'comando' : null });
 			return;
 		}
-		finestra.mostraAnteprima();
+		// una cartella di documenti non ha una pagina da mostrare: il comando dice «La cartella» e apre quella (#436)
+		if (finestra.statoProgetto === 'documenti') finestra.modo('code');
+		else finestra.mostraAnteprima();
 		if (!stretta) return;
 		await tick();
 		document.querySelector<HTMLElement>('#palco .anteprima__chiudi')?.focus();
@@ -449,6 +451,7 @@
 					initialDraft={store.current?.draft}
 					progetti={finestra.progetti}
 					statoProgetto={finestra.statoProgetto}
+					documenti={finestra.documentiNellaCartella}
 					avvioInCorso={finestra.avvioInCorso}
 					esempi={finestra.esempi}
 					anteprima={!!previewStore.source}
@@ -489,6 +492,7 @@
 					: preferences.panelTab}
 				storiaSpenta={primaDomanda}
 				senzaPagina={finestra.statoProgetto === 'vuota'}
+				soloCartella={finestra.statoProgetto === 'documenti'}
 				indirizzo={previewStore.source?.label?.startsWith('http')
 					? previewStore.source.label
 					: previewStore.source?.kind === 'folder'

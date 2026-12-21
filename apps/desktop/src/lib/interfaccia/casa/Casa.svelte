@@ -29,8 +29,12 @@
 		ai: string;
 		/** Quali esempi: quelli di sempre, quelli sul progetto, o ancora nessuno (si sta cercando che cosa c'è nella cartella). */
 		esempi?: EsempiDellaCasa;
-		/** La casa col progetto (#426): il nome della cartella, la sua cartella (per la foto) e che cosa c'è da mostrare. */
-		progetto?: { nome: string; cartella: string; stato: StatoProgetto } | undefined;
+		/**
+		 * La casa col progetto (#426): il nome della cartella, la sua cartella (per la foto) e che cosa c'è da mostrare; con una cartella di
+		 * documenti (#436) anche quanti ne ha.
+		 */
+		progetto?:
+			{ nome: string; cartella: string; stato: StatoProgetto; documenti?: number } | undefined;
 		/** Il tocco sulla figurina apre «La pagina» (al telefono e nella finestra stretta). */
 		onApriPagina?: ((e: Event) => void) | undefined;
 	} = $props();
@@ -71,7 +75,24 @@
 			testo: m.casa_esempio_progetto_contatti_testo
 		}
 	];
-	const ESEMPI = $derived(esempi === 'progetto' ? DEL_PROGETTO : GENERICI);
+	/** Sui documenti (#436, parole-definitive.md): riassumere, confrontare, rispondere. Il riquadro dice l'azione, il campo la richiesta intera. */
+	const DEI_DOCUMENTI = [
+		{
+			nome: m.casa_esempio_documenti_riassumi_nome,
+			testo: m.casa_esempio_documenti_riassumi_testo
+		},
+		{
+			nome: m.casa_esempio_documenti_confronta_nome,
+			testo: m.casa_esempio_documenti_confronta_testo
+		},
+		{
+			nome: m.casa_esempio_documenti_risposta_nome,
+			testo: m.casa_esempio_documenti_risposta_testo
+		}
+	];
+	const ESEMPI = $derived(
+		esempi === 'progetto' ? DEL_PROGETTO : esempi === 'documenti' ? DEI_DOCUMENTI : GENERICI
+	);
 	function esempio(testo: string): void {
 		composerDraft.set(testo);
 		annuncia(m.casa_esempio_annuncio());
@@ -97,6 +118,10 @@
 	const STATO: Record<StatoProgetto, () => string> = {
 		cerca: () => '',
 		sito: m.casa_progetto_stato_sito,
+		documenti: () =>
+			progetto?.documenti === 1
+				? m.casa_progetto_stato_documenti_uno()
+				: m.casa_progetto_stato_documenti_altri({ n: progetto?.documenti ?? 0 }),
 		avviabile: m.casa_progetto_stato_avviabile,
 		pagina: m.casa_progetto_stato_pagina,
 		vuota: m.casa_progetto_stato_vuota
@@ -107,6 +132,7 @@
 		sito: 'occhio',
 		avviabile: 'spegni',
 		pagina: 'spegni',
+		documenti: 'cartella',
 		vuota: 'cartella'
 	};
 	const foto = $derived(
@@ -191,7 +217,12 @@
 			bind:this={figurinaEl}
 			style:visibility={progetto.stato === 'cerca' ? 'hidden' : undefined}
 			inert={progetto.stato === 'cerca' || undefined}
-			aria-label={m.casa_progetto_apri({ cartella: progetto.nome, stato: detto })}
+			aria-label={(progetto.stato === 'documenti'
+				? m.casa_progetto_apri_cartella
+				: m.casa_progetto_apri)({
+				cartella: progetto.nome,
+				stato: detto
+			})}
 			onclick={(e) => onApriPagina?.(e)}
 		>
 			{#if foto}
