@@ -227,18 +227,21 @@ export function postoDegliAvvisi(radice: HTMLElement = document.documentElement)
 		}
 		if (rf && cima > innerHeight / 3) {
 			larghezzaMassima(rf.left, rf.right);
-			// mai sopra la testata della chat: l'avviso è alto al massimo quanto lo spazio fra la testata (se è in vista) e il campo. Ma una carta che
-			// non ci sta intera non si schiaccia (#436, giudizio dell'app B-app1: a 360×640 col testo al 200% restava alta 48 px di 222, il titolo e la ×
-			// tagliati, scorrendo dentro di sé): se la pila intera non sta fra la testata e il campo, parte dalla cima della finestra e sale sopra la testata,
-			// che è meno di una carta che non si legge. Se nemmeno così ci sta, scorre dentro di sé (la regola del disegno).
+			// mai sopra la testata della chat: l'avviso è alto al massimo quanto lo spazio fra la testata (se è in vista) e il campo (la regola del disegno, che
+			// scorre dentro di sé quando non ci sta). Ma un avviso fermo (l'archivio che non salva, l'aggiornamento) resta finché la persona non lo legge e non
+			// si schiaccia (#436, giudizio dell'app B-app1: a 360×640 col testo al 200% restava alto 48 px di 222, il titolo e la × tagliati): se la pila con un
+			// avviso fermo non sta intera fra la testata e il campo, parte dalla cima della finestra e sale sopra la testata, che è meno di una carta che non si
+			// legge. Un avviso che passa non ha fretta: tiene la regola del disegno. Se nemmeno così ci sta, scorre dentro di sé.
+			const conFermo = carteDellaPila().some((x) => x.hasAttribute('data-fermo'));
 			const naturale = carteDellaPila().reduce(
 				(h, x, i) => h + Math.max(x.offsetHeight, x.scrollHeight) + (i ? px('--s-2', radice) : 0),
 				0
 			);
 			const spazio = cima - (testaInVista ? rc!.bottom : 0) - 2 * px('--s-3', radice);
+			const nonCiSta = conFermo && spazio < naturale;
 			return metti('basso', {
 				'--avvisi-fondo': innerHeight - cima,
-				'--avvisi-da': testaInVista && spazio >= naturale ? rc!.bottom : 0,
+				'--avvisi-da': testaInVista && !nonCiSta ? rc!.bottom : 0,
 				'--avvisi-sinistra': rf.left,
 				'--avvisi-destra': larghezza - rf.right
 			});
