@@ -278,9 +278,26 @@
 			}
 		};
 	}
+	// Chi scorre davvero: il riquadro delle pagine, o (sotto l'altezza utile del disegno, dove il riquadro è alto quanto le sue pagine) il pannello (#436, punto 14).
+	// L'osservatore delle pagine guarda quello: con la radice sbagliata tutte e 30 le pagine sarebbero «in vista» dentro un riquadro che non scorre.
+	let scorrePerDavvero = $state<HTMLElement | null>(null);
 	$effect(() => {
-		if (!pdf || !scorre) return;
-		const radice = scorre;
+		const riquadro = scorre;
+		if (!riquadro) return;
+		const pannello = riquadro.closest<HTMLElement>('.lettore__corpo');
+		const decidi = (): void => {
+			scorrePerDavvero =
+				pannello && getComputedStyle(riquadro).overflowY === 'visible' ? pannello : riquadro;
+		};
+		const o = new ResizeObserver(decidi);
+		o.observe(riquadro);
+		if (pannello) o.observe(pannello);
+		decidi();
+		return () => o.disconnect();
+	});
+	$effect(() => {
+		if (!pdf || !scorre || !scorrePerDavvero) return;
+		const radice = scorrePerDavvero;
 		const o = new IntersectionObserver(
 			(voci) => {
 				for (const v of voci) {
@@ -293,7 +310,7 @@
 			{ root: radice, rootMargin: '100% 0px' }
 		);
 		osservatore = o;
-		for (const el of radice.querySelectorAll<HTMLElement>('[data-n]')) o.observe(el);
+		for (const el of scorre.querySelectorAll<HTMLElement>('[data-n]')) o.observe(el);
 		return () => {
 			o.disconnect();
 			if (osservatore === o) osservatore = undefined;

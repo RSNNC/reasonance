@@ -152,9 +152,15 @@ test('la finestra dell’anteprima si raggiunge e si scorre da tastiera, ed è n
 	await expect(finestra).toBeVisible();
 	await finestra.focus();
 	await expect(finestra).toBeFocused();
-	const prima = await finestra.evaluate((e) => e.scrollTop);
+	// scorre una cosa sola (#436, punto 14): il riquadro, o (sotto l'altezza utile del disegno, a 1280×800) il pannello che lo contiene
+	const scorre = () =>
+		finestra.evaluate((e) => {
+			const chi = getComputedStyle(e).overflowY === 'visible' ? e.closest('.lettore__corpo')! : e;
+			return chi.scrollTop;
+		});
+	const prima = await scorre();
 	await page.keyboard.press('PageDown');
-	await expect.poll(() => finestra.evaluate((e) => e.scrollTop)).toBeGreaterThan(prima);
+	await expect.poll(scorre).toBeGreaterThan(prima);
 	// l'intestazione resta in alto mentre si scorre
 	await expect(anteprima(page).getByRole('columnheader', { name: 'voce' })).toBeInViewport();
 	await foto(page, 'csv-scorre');
@@ -296,9 +302,16 @@ test('un PDF con migliaia di pagine mostra le prime 30 e lo dice', async ({ page
 	);
 	// scorrendo tutte le 30 pagine una dopo l'altra, quelle già passate si liberano: alla fine non restano più di una manciata di tele
 	// con dentro qualcosa (senza la liberazione resterebbero tutte e 30)
-	const alto = await finestra.evaluate((f) => f.scrollHeight);
+	// (scorre il riquadro, o il pannello che lo contiene dove il riquadro non scorre: #436, punto 14)
+	const alto = await finestra.evaluate((f) => {
+		const chi = getComputedStyle(f).overflowY === 'visible' ? f.closest('.lettore__corpo')! : f;
+		return chi.scrollHeight;
+	});
 	for (let y = 0; y < alto; y += 250) {
-		await finestra.evaluate((f, dy) => f.scrollTo(0, dy), y);
+		await finestra.evaluate((f, dy) => {
+			const chi = getComputedStyle(f).overflowY === 'visible' ? f.closest('.lettore__corpo')! : f;
+			chi.scrollTo(0, dy);
+		}, y);
 		await page.waitForTimeout(40);
 	}
 	await page.waitForTimeout(800);
