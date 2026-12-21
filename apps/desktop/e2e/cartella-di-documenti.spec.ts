@@ -110,7 +110,8 @@ test.describe('al computer (1440×900)', () => {
 
 	test('il campo non invita a indicare una parte di una pagina che non c’è', async ({ page }) => {
 		await apri(page);
-		await campo(page).fill('Fammi un riassunto');
+		// la richiesta che fa scrivere all'agente dei documenti e nessuna pagina (con una pagina la cartella sarebbe un sito)
+		await campo(page).fill('Preparami le anteprime dei documenti');
 		await campo(page).press('Enter');
 		await expect(page.locator('#turni > li.turno').last()).toBeVisible();
 		await expect(campo(page)).toHaveAttribute('placeholder', 'Chiedi una modifica');

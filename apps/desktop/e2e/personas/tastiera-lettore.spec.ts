@@ -762,9 +762,15 @@ test('un documento da guardare: albero, anteprima nominata e scorrevole, senza t
 	await expectNoPageA11yViolations(page);
 	// le frecce scorrono la finestra, e le pagine si disegnano da sole
 	const finestra = palco.getByRole('region', { name: 'Anteprima di curriculum.pdf' });
-	const prima = await finestra.evaluate((e) => e.scrollTop);
+	// scorre una cosa sola (#436, punto 14): il riquadro, o (sotto l'altezza utile del disegno) il pannello che lo contiene
+	const scorre = () =>
+		finestra.evaluate((e) => {
+			const chi = getComputedStyle(e).overflowY === 'visible' ? e.closest('.lettore__corpo')! : e;
+			return chi.scrollTop;
+		});
+	const prima = await scorre();
 	for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowDown');
-	await expect.poll(() => finestra.evaluate((e) => e.scrollTop)).toBeGreaterThan(prima);
+	await expect.poll(scorre).toBeGreaterThan(prima);
 	await foto(page, PERSONA, '13-anteprima-pdf');
 	// non è una trappola: Tab esce dalla finestra, e Maiusc+Tab ci torna
 	await page.keyboard.press('Tab');

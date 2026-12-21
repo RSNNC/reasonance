@@ -273,9 +273,9 @@ function controllaLaPila(
 		mentreEsce.filter((r) => Math.abs(del(r, sotto)!.top - partenza) > 0.5).map((r) => r.t),
 		`fotogrammi in cui «${sotto}» si è mosso mentre «${VECCHIO}» esce`
 	).toEqual([]);
-	// nessun avviso passa sopra un altro che sfuma: i rettangoli non si toccano
+	// nessun avviso passa sopra un altro che sfuma: i rettangoli non si toccano (la riga della casa sta dietro il foglio aperto: non conta)
 	const alti = f.filter((r) => {
-		const v = r.visti.filter((x) => x.op > 0.02);
+		const v = r.visti.filter((x) => x.op > 0.02 && !(rigaDellaCasa && x.titolo === sotto));
 		return v.some((a, i) => v.slice(i + 1).some((b) => Math.abs(a.top - b.top) < 40));
 	});
 	expect(

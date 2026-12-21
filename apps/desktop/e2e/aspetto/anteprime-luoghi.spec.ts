@@ -74,6 +74,8 @@ interface Misure {
 	pagina: {
 		l: number;
 		a: number | 'auto';
+		/** Il riquadro scorre da sé (`overflow` non `visible`): altrimenti è alto quanto il suo contenuto e scorre il pannello (#436, punto 14). */
+		scorre: boolean;
 		padding: string;
 		radius: string;
 		fondo: string;
@@ -132,6 +134,7 @@ function misura(page: Page): Promise<Misure> {
 				l: r1(rp.width),
 				// il foglio ha l'altezza del suo contenuto, fino al massimo: si confronta il massimo; il documento ha l'altezza fissa
 				a: foglio ? 'auto' : r1(rp.height),
+				scorre: cs(pagina).overflowY !== 'visible',
 				padding: cs(pagina).padding,
 				radius: cs(pagina).borderRadius,
 				fondo: cs(pagina).backgroundColor,
@@ -289,11 +292,18 @@ test("l'anteprima dei documenti ha le stesse misure del percorso", async ({ brow
 					[per.figura.gap, per.pagina.daFraNomeASopra]
 				);
 				confronta('figura: larghezza', app.figura.l, per.figura.l);
+				// #436, punto 14: dove il riquadro scorre da sé riempie ciò che resta del pannello (si confronta con 2 px di tolleranza: i pannelli
+				// differiscono di una frazione); dove è alto quanto il suo contenuto l'altezza è quella del documento, che qui e nel percorso non è lo stesso
+				const altezza = (x: Misure['pagina']) => (x.scorre ? x.a : 'quanto il documento');
+				const aApp = altezza(app.pagina);
+				const aPer = altezza(per.pagina);
+				const stessa =
+					typeof aApp === 'number' && typeof aPer === 'number' && Math.abs(aApp - aPer) <= 2;
 				confronta(
 					'pagina: larghezza, altezza, riempimento, angoli, fondo, ombra, colore',
 					[
 						app.pagina.l,
-						app.pagina.a,
+						stessa ? aPer : aApp,
 						app.pagina.padding,
 						app.pagina.radius,
 						app.pagina.fondo,
@@ -302,7 +312,7 @@ test("l'anteprima dei documenti ha le stesse misure del percorso", async ({ brow
 					],
 					[
 						per.pagina.l,
-						per.pagina.a,
+						aPer,
 						per.pagina.padding,
 						per.pagina.radius,
 						per.pagina.fondo,
