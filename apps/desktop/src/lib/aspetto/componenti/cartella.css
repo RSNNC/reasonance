@@ -147,6 +147,35 @@
 /* Giudizio #432/#434 M1: quando il posto cambia (il foglio del risultato si chiude, la forma cambia) l'avviso scivola al posto nuovo con lo
    stesso tempo e la stessa curva della pila, invece di saltare */
 :root[data-avvisi-sotto] .avviso { transition: translate var(--t-medio) var(--curva-standard), top var(--t-medio) var(--curva-standard), left var(--t-medio) var(--curva-standard), right var(--t-medio) var(--curva-standard); }
+/* #436 punto 5 (M3): nella forma stretta col risultato chiuso, se la pila non sta intera fra la testata della chat e la cima del campo (il testo
+   al 175-200%, la testata fuori vista), la pila sta in basso, un passo sopra il campo (--avvisi-fondo: quanto è alto il campo dal fondo), e
+   sale (cartella.js, sottoLaTesta). Non copre la testata della chat né la cima del campo. Se nemmeno lì ci sta intera (360×640 al 200%),
+   scorre dentro di sé invece di uscire dallo schermo in alto. */
+:root[data-avvisi-in-basso] .avviso { top: auto; bottom: calc(var(--avvisi-fondo) + var(--s-3)); left: calc(var(--avvisi-sinistra) + var(--s-4)); right: calc(var(--avvisi-destra) + var(--s-4)); width: auto; max-height: calc(var(--altezza-finestra-dinamica) - var(--avvisi-fondo) - var(--avvisi-da, 0px) - 2 * var(--s-3)); overflow-y: auto; }
+/* #436 punto 8 (M6): nella forma stretta, dove accanto all'avviso largo come al computer resta almeno --s-16 (il tablet), l'avviso è largo come al
+   computer e sta a destra del suo posto, non una fascia di 712 px; al telefono resta largo quanto il posto (--avvisi-largo-max, cartella.js) */
+:root[data-stretta] .avviso { max-width: var(--avvisi-largo-max, none); margin-inline-start: auto; }
+/* #436 punto 5: in basso col testo al 175-200% la × non prende una colonna: sta nell'angolo in alto (dove stava, assoluta) e solo la prima riga del
+   titolo le fa posto (uno spazio che galleggia a destra, largo quanto la ×). Il titolo va a capo una volta in meno, il comando resta su una riga
+   e l'avviso sta sopra il campo anche a 360×640 al 200% (provato accanto alla × in fondo alla riga dei comandi: lì «Copia l'indirizzo» andava a
+   capo e l'avviso restava alto uguale, foto/m3-compatto.png). */
+:root[data-avvisi-in-basso]:is([data-misura="175"], [data-misura="200"], [data-testo-grande]) .avviso { grid-template-columns: minmax(0, 1fr); }
+:root[data-avvisi-in-basso]:is([data-misura="175"], [data-misura="200"], [data-testo-grande]) .avviso > .avviso__chiudi { position: absolute; grid-area: auto; top: calc(var(--s-3) - var(--s-2)); right: calc(var(--s-4) - var(--s-2)); margin: 0; }
+:root[data-avvisi-in-basso]:is([data-misura="175"], [data-misura="200"], [data-testo-grande]) .avviso:has(> .avviso__chiudi:not([hidden])) .avviso__titolo::before { content: ""; float: right; width: calc(var(--comando-tocco) - var(--s-2)); height: 1lh; }
+/* #436 punti 1 e 6: chi aspetta (che esca un altro, che la pila sia ferma) c'è già, per misurarlo, ma non si vede né si raggiunge */
+.avviso[data-attesa], .avviso[data-in-arrivo] { visibility: hidden; }
+/* #436 punto 2: con meno movimento la pila e il posto non scivolano: cambiano di colpo dentro una sfumatura (cartella.js, dentroSfumatura) */
+:root[data-movimento="ridotto"] .avviso { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root .avviso, :root[data-avvisi-sotto] .avviso { transition: none; } }
+/* #436 punto 3: al telefono e nella finestra stretta, nella casa, un avviso fermo («Le chat non si salvano sul disco») è una riga in cima alla
+   colonna della casa, prima della tessera del progetto: non copre niente e scorre con la casa. È lo stesso avviso, con la sua ×, il suo
+   comando e il suo segno a sinistra; non sta sopra (niente ombra), sta nella pagina (il filetto della linea, come le tessere). */
+#casa-inizio > .avviso[data-in-riga] { position: relative; inset: auto; z-index: auto; width: auto; max-width: none; margin: 0 0 var(--s-4); translate: none; box-shadow: inset var(--filetto-forte) 0 0 var(--c-accento), inset 0 0 0 var(--filetto) var(--c-linea); }
+#casa-inizio > .avviso[data-in-riga][data-errore] { box-shadow: inset var(--filetto-forte) 0 0 var(--c-errore), inset 0 0 0 var(--filetto) var(--c-linea); }
+/* giudizio #436 B2, I1: l'avviso fermo corto (al telefono e nella finestra stretta, nella casa e nel lavoro): il titolo con la × accanto e
+   «Vedi i dettagli» sotto; la frase non si vede ma resta per il lettore di schermo (come .solo-lettore) */
+.avviso[data-corto] .avviso__testo { position: absolute; width: var(--filetto); height: var(--filetto); overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: calc(-1 * var(--filetto)); }
+.avviso[data-corto] { row-gap: var(--s-1); padding-block: var(--s-3); }
 
 /* i nomi di file nella risposta: dicono prima dove si apriranno (D11) */
 .turno__file { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); font-size: var(--testo-piccolo); }
@@ -169,6 +198,25 @@
 .prosa th, .tabella th { color: var(--c-testo); font-weight: var(--peso-medio); }
 .fuori__pagina--foglio { height: auto; max-height: var(--anteprima-documento-altezza); padding: var(--s-4); }
 .fuori__pagina--foglio .tabella th, .fuori__pagina--foglio .tabella td { border-color: var(--sito-linea); color: var(--sito-testo); }
+/* #436 punto 14 (dalla giornata tipo, #426): l'anteprima di un documento ha una barra di scorrimento sola, quella del riquadro della pagina. Nell'app
+   l'anteprima del Word scorreva nella sua cornice e, sotto, scorreva anche il pannello: due barre, una dentro l'altra. Qui il pannello non scorre:
+   la frase e «Apri con il programma del computer» stanno in cima, la didascalia sotto, e il riquadro della pagina prende tutta l'altezza che resta
+   e scorre da sé (si raggiunge col Tab e scorre coi tasti). Dove il pannello è troppo basso per un riquadro utile (meno di --anteprima-documento-
+   altezza di spazio: il telefono girato, il testo al 200%) scorre il pannello e il riquadro torna alla sua altezza, tagliato: ancora una barra sola. */
+.lettore__corpo--anteprima { container-type: size; display: flex; flex-direction: column; gap: var(--s-6); }
+.lettore__corpo--anteprima > .fuori__anteprima { flex: 1 1 auto; min-height: 0; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; width: 100%; }
+.lettore__corpo--anteprima .fuori__pagina { height: auto; max-height: none; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--sito-linea) transparent; }
+/* giudizio #436 I4: sotto un'altezza utile (il pannello più basso di 30rem: 1024×768, 800×600, il telefono piccolo) il riquadro non scorre più:
+   è alto quanto il documento e scorre il pannello, una cosa sola, e il documento si legge tutto */
+@container (height < 30rem) {
+  .lettore__corpo--anteprima > .fuori__anteprima { flex: none; }
+  .lettore__corpo--anteprima .fuori__pagina { height: auto; max-height: none; overflow: visible; }
+}
+/* al telefono, nella finestra stretta e col testo grande il risultato è un foglio fisso sopra la chat: finché il foglio è aperto la chat dietro
+   non scorre (la rotella e il dito, arrivati in fondo al documento, la facevano scorrere): scorre una cosa sola, il pannello del documento */
+:root[data-stretta] .app__corpo:has(> #anteprima[data-aperta]) { overflow: hidden; }
+.lettore__corpo--anteprima { overscroll-behavior: contain; }
+
 .sorgente__riga--citata { background: var(--c-accento-velo); }
 .sorgente__riga--citata .sorgente__n { color: var(--c-accento); }
 /* nel passato: che cosa si guarda se il file aperto adesso allora non c'era (la stessa foto col nome di allora, o il
