@@ -128,51 +128,56 @@ describe('La giornata tipo in una cartella di documenti (#426)', () => {
 		await foto('apertura');
 	});
 
-	it('nella finestra stretta (390×844) il progetto di documenti è una riga col segno della cartella, e un tocco apre «La cartella» (#441)', async function () {
-		this.timeout(60_000);
-		await browser.setWindowSize(390, 844);
-		await pausa(1500);
+	it('col testo al 200% (la forma del telefono, la finestra non scende sotto 800×600) il progetto di documenti è una riga col segno della cartella (#441)', async function () {
+		this.timeout(90_000);
+		// la finestra dell'app non va sotto 800×600 (`minWidth`): la forma stretta si ha col testo grande, come per chi ingrandisce
+		await browser.execute(() => localStorage.setItem('reasonance-font-size', 'double'));
+		await browser.refresh();
+		await campo();
+		await pausa(2000);
 		const riga = await browser.execute(() => {
 			const t = document.querySelector('[data-tessera-progetto]');
 			const segno = t?.querySelector('.tessera__segno');
 			const figura = t?.querySelector('.tessera__figura');
+			const casa = document.querySelector('#casa-inizio');
 			return {
+				stretta: document.documentElement.hasAttribute('data-stretta'),
 				documenti: !!t?.hasAttribute('data-documenti'),
 				visibile: !!t && t.getClientRects().length > 0,
-				alta: t?.getBoundingClientRect().height ?? 0,
+				altaPerLoSchermo: (t?.getBoundingClientRect().height ?? 1e9) < innerHeight / 3,
 				segno: segno?.getAttribute('data-icona') ?? '',
 				segnoVisto: !!segno && getComputedStyle(segno).display !== 'none',
 				figuraVista: !!figura && getComputedStyle(figura).display !== 'none',
-				scorreDaSe: (() => {
-					const c = document.querySelector('#casa-inizio');
-					return (
-						!!c &&
-						c.scrollHeight > c.clientHeight + 1 &&
-						/(auto|scroll)/.test(getComputedStyle(c).overflowY)
-					);
-				})(),
+				scorreDaSe:
+					!!casa &&
+					casa.scrollHeight > casa.clientHeight + 1 &&
+					/(auto|scroll)/.test(getComputedStyle(casa).overflowY),
 				scorreDiLato: document.documentElement.scrollWidth > innerWidth + 1
 			};
 		});
-		await foto('stretta-la-riga-dei-documenti');
-		// la finestra torna com'era prima delle verifiche: se una cade, le prove dopo non restano in una finestra stretta
-		await browser.setWindowSize(1440, 900);
-		await pausa(1000);
+		await foto('testo-grande-la-riga-dei-documenti');
+		// il testo torna normale anche se una verifica cade: le prove dopo girano a testo normale
+		await browser.execute(() => localStorage.removeItem('reasonance-font-size'));
+		await browser.refresh();
+		await campo();
+		await pausa(1500);
 		// (`expect` di WebdriverIO prende un solo argomento: il motivo sta nei nomi delle voci)
 		expect({
+			'la forma stretta': riga.stretta,
 			'data-documenti': riga.documenti,
-			'la tessera si vede nella finestra stretta': riga.visibile,
+			'la tessera si vede': riga.visibile,
 			'il riquadro con l’icona no': !riga.figuraVista,
 			'il segno della cartella': riga.segnoVisto ? riga.segno : 'nessuno',
-			'una riga, non un riquadro (meno di 70 px)': riga.alta < 70,
+			'una riga, non un riquadro (meno di un terzo dello schermo)': riga.altaPerLoSchermo,
 			'la colonna non scorre da sé': !riga.scorreDaSe,
 			'niente barra di lato': !riga.scorreDiLato
 		}).toEqual({
+			'la forma stretta': true,
 			'data-documenti': true,
-			'la tessera si vede nella finestra stretta': true,
+			'la tessera si vede': true,
 			'il riquadro con l’icona no': true,
 			'il segno della cartella': 'cartella',
-			'una riga, non un riquadro (meno di 70 px)': true,
+			'una riga, non un riquadro (meno di un terzo dello schermo)': true,
 			'la colonna non scorre da sé': true,
 			'niente barra di lato': true
 		});
