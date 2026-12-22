@@ -216,6 +216,13 @@ try {
 	// turn/start restano sul thread)
 	await c.manda('config/read', { cwd: c1.progetto });
 	await c.manda('model/list', {});
+	// un thread effimero (non resta su disco): il modello e il livello che un thread nuovo avrebbe adesso
+	await c.manda('thread/start', {
+		cwd: c1.progetto,
+		approvalPolicy: 'never',
+		sandbox: 'danger-full-access',
+		ephemeral: true
+	});
 	await turno(c, threadId, 'ciao');
 	await turno(c, threadId, 'PROVA-AZIONI', { effort: 'high' });
 	await turno(c, threadId, 'PROVA-RAGIONA');

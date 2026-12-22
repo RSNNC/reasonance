@@ -44,8 +44,6 @@ interface TurnState {
 	settled: boolean;
 	/** La CLI ha detto di aver perso l'accesso (#200). */
 	accessoPerso: boolean;
-	/** Il turno riprende una conversazione che la CLI conosce già: la chiave è il suo id (#421). */
-	readonly ripreso: boolean;
 }
 
 /**
@@ -99,8 +97,7 @@ export class CapturedIdCliAdapter implements Adapter {
 			interrupted: false,
 			settle,
 			settled: false,
-			accessoPerso: false,
-			ripreso: resume
+			accessoPerso: false
 		};
 		this.turns.set(key, state);
 
@@ -173,21 +170,6 @@ export class CapturedIdCliAdapter implements Adapter {
 				if (event.type === 'done') state.inFlight = false;
 				this.dispatch(event);
 			}
-			// Il turno è finito. Con `codex app-server` il processo non esce (#421): l'alias e il turno si tolgono qui, se no
-			// «Ferma» o lo spegnimento del messaggio dopo andrebbero al turno vecchio, e le righe fra un turno e l'altro (lo
-			// stderr) gli parlerebbero ancora. Con `exec` l'uscita che segue non ha più niente da fare.
-			if (!state.inFlight && state.parser.isTurnDone()) {
-				const captured = state.parser.threadId();
-				if (!state.settled) {
-					state.settled = true;
-					state.settle(captured ?? key);
-				}
-				// finito senza che la CLI desse un id: per lei la conversazione non esiste (come all'uscita, qui sotto)
-				if (!captured && !state.ripreso) this.nonAvviate.add(key);
-				if (captured) this.alias.delete(captured);
-				this.turns.delete(key);
-				return;
-			}
 			const captured = state.parser.threadId();
 			if (captured && !state.settled) {
 				state.settled = true;
@@ -206,11 +188,16 @@ export class CapturedIdCliAdapter implements Adapter {
 					line.motivo
 				);
 			}
-		} else if (line.kind === 'exit') {
+		} else if (line.kind === 'exit' || line.kind === 'fine') {
+			// La fine del turno: l'uscita del processo (un processo per turno) o, con il processo della chat (Codex con
+			// l'app-server, #421), la `fine` che il lato Rust manda poco dopo `turn/completed` (lo stderr che arriva subito
+			// dopo è ancora del turno). Il turno vive fino a qui: lo stato, l'alias e il controllo dell'accesso perso.
+			const code = line.kind === 'exit' ? line.code : null;
 			const sessionId = state.parser.threadId() ?? key;
-			// la CLI non ha mai assegnato un id: la conversazione per lei non esiste. Non vale per un turno ripreso: la chiave è
-			// già l'id della conversazione, che esiste anche se questo turno non è partito (#421)
-			if (!state.parser.threadId() && !state.ripreso) this.nonAvviate.add(key);
+			// la CLI non ha mai assegnato un id: la conversazione per lei non esiste, e il messaggio dopo ne apre una nuova. Con
+			// la `fine` lo dice il lato Rust: il thread c'è (un turno ripreso che non è partito) o non c'è più (#421)
+			const conosciuta = line.kind === 'fine' ? (line.thread ?? null) : state.parser.threadId();
+			if (!conosciuta) this.nonAvviate.add(key);
 			if (state.inFlight) {
 				if (state.interrupted) {
 					this.dispatch({
@@ -219,7 +206,7 @@ export class CapturedIdCliAdapter implements Adapter {
 						sessionId,
 						status: 'cancelled'
 					});
-				} else if (this.opts.exitZeroIsOk && line.code === 0) {
+				} else if (this.opts.exitZeroIsOk && code === 0) {
 					// Uscita pulita senza l'ultimo evento (quirk noto della CLI): il turno è
 					// andato a buon fine, non spaventare l'utente.
 					this.dispatch({ type: 'done', id: `${sessionId}-xexit-ok`, sessionId, status: 'ok' });
@@ -233,11 +220,11 @@ export class CapturedIdCliAdapter implements Adapter {
 						sessionId,
 						message:
 							plain ??
-							(line.code == null
+							(code == null
 								? m.transport_cli_chiusa_inaspettatamente({ nome: this.opts.displayName })
 								: m.transport_cli_terminata_senza_risultato({
 										nome: this.opts.displayName,
-										codice: line.code,
+										codice: code,
 										suggerimento: this.opts.loginHint
 									}))
 					});

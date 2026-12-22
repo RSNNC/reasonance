@@ -342,13 +342,80 @@ test('#421 un messaggio ripreso che non parte non fa aprire un thread nuovo al m
 	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-nuova' });
 	const sid = '019f5277-a599-7512-9bb4-808609af998a';
 	const p = adapter.send({ prompt: 'ancora', sessionId: sid });
-	// il lato Rust: il turno non è partito (una riga in chiaro, poi l'uscita), prima di ogni notifica del thread
+	// il lato Rust: il turno non è partito (una riga in chiaro, poi la fine col thread, che esiste), prima di ogni notifica
 	line({
 		kind: 'stdout',
 		line: 'Codex non ha cominciato il turno: nessuna risposta a turn/start in 60 s'
 	});
-	line({ kind: 'exit', code: null });
+	line({ kind: 'fine', thread: sid });
 	await p;
 	void adapter.send({ prompt: 'riprovo', sessionId: sid });
 	expect(starts[1]).toMatchObject({ sessionId: sid, resume: true });
+});
+
+// ── #421, seconda revisione: il ciclo di vita del turno ──
+
+test('#421 una conversazione ripresa che la CLI non conosce più: il messaggio dopo ne apre una nuova (exec)', async () => {
+	const { bridge, starts, line } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-nuova' });
+	const morta = '019f5277-a599-7512-9bb4-808609af998a';
+	const p = adapter.send({ prompt: 'ancora', sessionId: morta });
+	// `codex exec resume <id>` di un thread che non c'è più: esce senza thread.started
+	line({
+		kind: 'stdout',
+		line: 'Error: thread/resume failed: no rollout found for thread id ' + morta
+	});
+	line({ kind: 'exit', code: 1 });
+	await p;
+	void adapter.send({ prompt: 'riprovo', sessionId: morta });
+	expect(starts[1]).toMatchObject({ sessionId: 'prov-nuova', resume: false });
+});
+
+test('#421 exec: lo stderr con l’accesso perso che arriva dopo la fine del turno e prima dell’uscita fa ancora «Collega»', async () => {
+	const { bridge, stops, line } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
+	const events: AgentEvent[] = [];
+	adapter.onEvent((e) => events.push(e));
+	void adapter.send({ prompt: 'ciao' });
+	line({ kind: 'stdout', line: THREAD });
+	line({ kind: 'stdout', line: MSG });
+	line({ kind: 'stdout', line: TURN_DONE });
+	line({ kind: 'stderr', line: 'ERROR: access token could not be refreshed' });
+	line({ kind: 'exit', code: 1 });
+	expect(events.filter((e) => e.type === 'error')).toEqual([
+		expect.objectContaining({ code: 'access_lost' })
+	]);
+	expect(stops).toEqual(['prov-1']);
+});
+
+test('#421 app-server: la fine del turno (`fine`) chiude il turno; se la CLI conosce ancora il thread il messaggio dopo lo riprende', async () => {
+	const { bridge, starts, line } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-nuova' });
+	const events: AgentEvent[] = [];
+	adapter.onEvent((e) => events.push(e));
+	const sid = '019f5277-a599-7512-9bb4-808609af998a';
+	const p = adapter.send({ prompt: 'ancora', sessionId: sid });
+	// il turno non è partito (turn/start rifiutato), il thread c'è: una riga in chiaro e la fine col thread
+	line({
+		kind: 'stdout',
+		line: 'Codex non ha cominciato il turno: nessuna risposta a turn/start in 60 s'
+	});
+	line({ kind: 'fine', thread: sid });
+	await p;
+	expect(events.filter((e) => e.type === 'error')).toHaveLength(1);
+	expect(events.at(-1)).toMatchObject({ type: 'done', status: 'error' });
+	void adapter.send({ prompt: 'riprovo', sessionId: sid });
+	expect(starts[1]).toMatchObject({ sessionId: sid, resume: true });
+});
+
+test('#421 app-server: la fine senza thread (il primo messaggio non è partito) fa aprire una conversazione nuova', async () => {
+	const { bridge, starts, line } = fakeBridge();
+	let n = 0;
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => `prov-${++n}` });
+	const p = adapter.send({ prompt: 'ciao' });
+	line({ kind: 'stdout', line: 'Codex non ha cominciato il turno: errore' });
+	line({ kind: 'fine', thread: null });
+	const k = await p;
+	void adapter.send({ prompt: 'riprovo', sessionId: k });
+	expect(starts[1]).toMatchObject({ sessionId: 'prov-2', resume: false });
 });

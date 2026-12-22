@@ -41,6 +41,11 @@ pub(crate) const ATTESA_INIZIO: Duration = Duration::from_secs(15);
 const ATTESA_RICHIESTA: Duration = Duration::from_secs(60);
 /// Quanto ha il turno di prima per finire dopo `turn/interrupt`, prima che ne parta un altro nello stesso thread.
 const ATTESA_FINE_TURNO: Duration = Duration::from_secs(10);
+/// Dopo `turn/completed` il turno ascolta ancora un poco: stdout e stderr non hanno un ordine fra loro, e lo stderr che arriva
+/// subito dopo (un gettone scaduto) è del turno, come con `exec` prima dell'uscita. Poi la `Fine` (seconda revisione).
+const GRAZIA_FINE_TURNO: Duration = Duration::from_millis(500);
+/// Quanto si aspetta che un processo spento sia uscito davvero, prima che un altro riprenda il suo thread (#3, «active writer»).
+const ATTESA_USCITA: Duration = Duration::from_secs(5);
 
 /// La versione del protocollo con cui si presenta Reasonance: la versione dell'app.
 const CLIENT_NAME: &str = "reasonance";
@@ -87,6 +92,18 @@ impl Sessioni {
 		};
 		tolta.abbatti();
 		true
+	}
+
+	/// Come `ferma`, e aspetta che il processo sia uscito davvero: chi riprende il thread subito dopo non deve trovarlo ancora
+	/// aperto da lui (#3: «already has an active writer»; su Windows `taskkill` non aspetta).
+	pub(crate) async fn ferma_e_attendi(&self, chiave: &str) {
+		let tolta = {
+			let mut mappa = self.mappa.lock().unwrap();
+			let Some(s) = mappa.remove(chiave) else { return };
+			mappa.retain(|_, altra| !Arc::ptr_eq(altra, &s));
+			s
+		};
+		tolta.abbatti_e_attendi_uscita().await;
 	}
 
 	/// Spegne tutte le sessioni e aspetta (uscita dell'app, aggiornamento).
@@ -144,8 +161,12 @@ pub(crate) struct Sessione {
 	/// Questo processo ha mandato un modello o un livello scelti, o ha ripreso un thread che può averli: «Automatico» allora
 	/// manda i valori di serie, perché gli override di turn/start restano sul thread (#421, revisione).
 	sovrascritto: AtomicBool,
-	/// I valori di serie (modello, livello), chiesti una volta a Codex quando servono.
-	predefiniti: tokio::sync::OnceCell<Predefiniti>,
+	/// I valori di serie (modello, livello), chiesti a Codex quando servono; una lettura fallita non si tiene.
+	predefiniti: tokio::sync::Mutex<Option<Predefiniti>>,
+	/// I thread effimeri aperti per leggere i valori di serie: le loro notifiche non sono della chat.
+	effimeri: Mutex<HashSet<String>>,
+	/// `true` quando il processo è uscito e il lettore ha finito (`e_morta`).
+	uscito: watch::Sender<bool>,
 	/// I turni partiti in questo processo.
 	turni_partiti: AtomicU64,
 	/// Le richieste del server già viste e risolte (per le prove e il registro).
@@ -253,7 +274,9 @@ impl Sessione {
 			limiti_chiesti: AtomicBool::new(false),
 			impronta: AtomicU64::new(0),
 			sovrascritto: AtomicBool::new(false),
-			predefiniti: tokio::sync::OnceCell::new(),
+			predefiniti: tokio::sync::Mutex::new(None),
+			effimeri: Mutex::new(HashSet::new()),
+			uscito: watch::channel(false).0,
 			turni_partiti: AtomicU64::new(0),
 			#[cfg(test)]
 			richieste_risolte: Mutex::new(Vec::new()),
@@ -335,6 +358,24 @@ impl Sessione {
 		}
 	}
 
+	/// Chiude il turno di `ascolto`, se è ancora lui ad ascoltare: la `Fine`, col thread della chat.
+	fn chiudi_l_ascolto_se(&self, ascolto: &Ascolto) {
+		let mut a = self.ascolto.lock().unwrap();
+		if a.as_ref().is_some_and(|x| Arc::ptr_eq(x, ascolto)) {
+			let chi = a.take().unwrap();
+			drop(a);
+			chi(AgentLine::Fine { thread: self.thread() });
+		}
+	}
+
+	/// Chiude il turno che ascolta adesso (finito, nella grazia): la `Fine` prima che ne cominci un altro.
+	fn chiudi_l_ascolto(&self) {
+		let chi = self.ascolto.lock().unwrap().take();
+		if let Some(chi) = chi {
+			chi(AgentLine::Fine { thread: self.thread() });
+		}
+	}
+
 	fn manda(&self, msg: Value) {
 		let _ = self.scrivi.send(msg.to_string());
 	}
@@ -373,7 +414,7 @@ impl Sessione {
 	}
 
 	/// Una riga dallo stdout.
-	fn leggi(&self, riga: String) {
+	fn leggi(self: &Arc<Self>, riga: String) {
 		let Ok(msg) = serde_json::from_str::<Value>(&riga) else {
 			// non è JSON-RPC: diagnostica in chiaro, alla pagina com'è
 			self.a_chi_ascolta(AgentLine::Stdout { line: riga });
@@ -409,6 +450,13 @@ impl Sessione {
 			// una notifica
 			(Some(m), false) => {
 				let params = msg.get("params");
+				// le notifiche di un thread effimero (i valori di serie) non sono della chat
+				let di_chi = params
+					.and_then(|p| p.get("threadId").or_else(|| p.pointer("/thread/id")))
+					.and_then(Value::as_str);
+				if di_chi.is_some_and(|t| self.effimeri.lock().unwrap().contains(t)) {
+					return;
+				}
 				let del_thread = params
 					.and_then(|p| p.get("threadId"))
 					.and_then(Value::as_str)
@@ -428,10 +476,19 @@ impl Sessione {
 				self.a_chi_ascolta(AgentLine::Stdout { line: riga });
 				if del_thread && m == "turn/completed" {
 					*self.turno.lock().unwrap() = StatoTurno::default();
-					// finito il turno non ascolta più nessuno: le righe fra un turno e l'altro (lo stderr con «refresh token»)
-					// non sono di un turno, e nella chat direbbero «accesso perso» (#421, revisione)
-					*self.ascolto.lock().unwrap() = None;
 					let _ = self.in_corso.send_replace(false);
+					// il turno ascolta ancora per `GRAZIA_FINE_TURNO` (lo stderr subito dopo è suo), poi riceve la `Fine` e da lì
+					// nessuno ascolta: le righe fra un turno e l'altro vanno solo nel log del processo (#421, revisioni)
+					let finito = self.ascolto.lock().unwrap().clone();
+					if let Some(finito) = finito {
+						let s = Arc::downgrade(self);
+						tokio::spawn(async move {
+							tokio::time::sleep(GRAZIA_FINE_TURNO).await;
+							if let Some(s) = s.upgrade() {
+								s.chiudi_l_ascolto_se(&finito);
+							}
+						});
+					}
 				}
 			}
 			_ => self.a_chi_ascolta(AgentLine::Stdout { line: riga }),
@@ -452,10 +509,13 @@ impl Sessione {
 				.and_then(|s| s.code()),
 			None => None,
 		};
-		if *self.in_corso.borrow() {
-			let _ = self.in_corso.send_replace(false);
-			self.a_chi_ascolta(AgentLine::Exit { code });
+		// il turno in corso, o quello appena finito che ascolta ancora, finisce con l'uscita, come quando moriva un `codex exec`
+		let _ = self.in_corso.send_replace(false);
+		let chi = self.ascolto.lock().unwrap().take();
+		if let Some(chi) = chi {
+			chi(AgentLine::Exit { code });
 		}
+		let _ = self.uscito.send_replace(true);
 	}
 
 	/// Apre il thread della chat: uno nuovo (`thread/start`) o quello di prima (`thread/resume`), in modalità autonoma
@@ -479,26 +539,41 @@ impl Sessione {
 		Ok(id)
 	}
 
-	/// Il modello e il livello di serie di Codex, per «Automatico» (`config/read` nella cartella, poi `model/list`): quelli
-	/// che userebbe un `codex exec` senza `-m` e senza `-c`. Ciò che Codex non dice resta `None`.
-	async fn predefiniti(&self, cwd: Option<&str>) -> &Predefiniti {
-		self.predefiniti
-			.get_or_init(|| async {
-				let config = self
-					.richiesta("config/read", json!({ "cwd": cwd }))
-					.await
-					.ok()
-					.and_then(|r| r.get("config").cloned())
-					.unwrap_or(Value::Null);
-				let modelli = self
-					.richiesta("model/list", json!({}))
-					.await
-					.ok()
-					.and_then(|r| r.get("data").cloned())
-					.unwrap_or(Value::Null);
-				Predefiniti::da(&config, &modelli)
-			})
-			.await
+	/// Il modello e il livello di serie di Codex, per «Automatico»: quelli che avrebbe un thread nuovo adesso. Prima la
+	/// configurazione (`config/read` nella cartella) e l'elenco (`model/list`); il modello che non dicono lo dice un thread
+	/// effimero (`thread/start` con `ephemeral`, che non resta su disco). Si tengono solo se le letture sono riuscite.
+	async fn predefiniti(&self, cwd: Option<&str>) -> Predefiniti {
+		let mut tenuti = self.predefiniti.lock().await;
+		if let Some(p) = tenuti.as_ref() {
+			return p.clone();
+		}
+		let config = self.richiesta("config/read", json!({ "cwd": cwd })).await.ok().and_then(|r| r.get("config").cloned());
+		let modelli = self.richiesta("model/list", json!({})).await.ok().and_then(|r| r.get("data").cloned());
+		let mut p = Predefiniti::da(config.as_ref().unwrap_or(&Value::Null), modelli.as_ref().unwrap_or(&Value::Null));
+		let mut riuscite = config.is_some() && modelli.is_some();
+		if p.modello.is_none() {
+			let mut params = json!({ "ephemeral": true });
+			if let Some(dir) = cwd {
+				params["cwd"] = json!(dir);
+			}
+			match self.richiesta("thread/start", params).await {
+				Ok(r) => {
+					if let Some(t) = r.pointer("/thread/id").and_then(Value::as_str) {
+						self.effimeri.lock().unwrap().insert(t.to_string());
+					}
+					p.modello = r.get("model").and_then(Value::as_str).map(str::to_string);
+					if p.livello.is_none() {
+						p.livello = r.get("reasoningEffort").and_then(Value::as_str).map(str::to_string);
+					}
+					riuscite = riuscite || p.modello.is_some();
+				}
+				Err(_) => riuscite = false,
+			}
+		}
+		if riuscite {
+			*tenuti = Some(p.clone());
+		}
+		p
 	}
 
 	/// Un messaggio della persona: `turn/start` nel thread della chat. Torna quando Codex l'ha accettato; il resto arriva
@@ -530,9 +605,13 @@ impl Sessione {
 			let mut rx = self.in_corso.subscribe();
 			let finito = tokio::time::timeout(ATTESA_FINE_TURNO, rx.wait_for(|v| !*v)).await;
 			if !matches!(finito, Ok(Ok(_))) {
-				// il turno di prima non si ferma: questo processo non serve più (#421, revisione); chi chiama ne accende un altro
+				// il turno di prima non si ferma: il suo ascolto riceve la fine (la chat non resta su «lavora»), poi questo
+				// processo non serve più (#421, revisioni); chi chiama aspetta che sia uscito e ne accende un altro
+				let chi = self.ascolto.lock().unwrap().take();
+				if let Some(chi) = chi {
+					chi(AgentLine::Exit { code: None });
+				}
 				let _ = self.in_corso.send_replace(false);
-				self.abbatti();
 				return Err(ErroreTurno::Bloccato);
 			}
 		}
@@ -552,6 +631,8 @@ impl Sessione {
 				effort = e;
 			}
 		}
+		// il turno di prima, finito e ancora nella grazia, si chiude adesso
+		self.chiudi_l_ascolto();
 		*self.ascolto.lock().unwrap() = Some(ascolto);
 		*self.turno.lock().unwrap() = StatoTurno::default();
 		let _ = self.in_corso.send_replace(true);
@@ -627,6 +708,17 @@ impl Sessione {
 		if let Some(f) = self.figlio.lock().unwrap().take() {
 			crate::processi::abbatti_albero(f);
 		}
+	}
+
+	/// Spegne il processo e aspetta che sia uscito (al più `ATTESA_USCITA`).
+	pub(crate) async fn abbatti_e_attendi_uscita(&self) {
+		self.viva.store(false, Ordering::SeqCst);
+		let figlio = self.figlio.lock().unwrap().take();
+		if let Some(f) = figlio {
+			crate::processi::abbatti_albero_e_attendi(f, ATTESA_USCITA).await;
+		}
+		let mut rx = self.uscito.subscribe();
+		let _ = tokio::time::timeout(ATTESA_USCITA, rx.wait_for(|v| *v)).await;
 	}
 
 	fn abbatti_e_aspetta(&self) {
@@ -722,8 +814,9 @@ pub(crate) fn risposta_alla_richiesta(metodo: &str, params: &Value) -> Result<Va
 pub(crate) enum Esito {
 	/// Non si è potuto usare l'app-server: il turno va a `exec`, come prima, e lo si scrive nel registro.
 	Ripiego(String),
-	/// L'app-server c'è ma il turno non è partito: un errore del turno, come quando `codex exec` usciva subito.
-	Errore(String),
+	/// L'app-server c'è ma il turno non è partito: un errore del turno, come quando `codex exec` usciva subito. `thread`: la
+	/// conversazione, se la CLI la conosce ancora (un turno ripreso); `None` se no (il primo messaggio di una chat nuova).
+	Errore { messaggio: String, thread: Option<String> },
 }
 
 /// Tutto ciò che serve al turno di una chat, dalla ricetta e da `agent_start`.
@@ -812,7 +905,7 @@ pub(crate) async fn turno_della_chat(sessioni: &Sessioni, r: &Richiesta<'_>, asc
 		Some(s) if s.impronta.load(Ordering::SeqCst) == impronta(r) => Some(s),
 		Some(vecchia) => {
 			riprendi = vecchia.thread().or(riprendi);
-			sessioni.ferma(r.chiave);
+			sessioni.ferma_e_attendi(r.chiave).await;
 			None
 		}
 		None => None,
@@ -839,15 +932,24 @@ pub(crate) async fn turno_della_chat(sessioni: &Sessioni, r: &Richiesta<'_>, asc
 			Err(ErroreTurno::Bloccato) if tentativi == 0 => {
 				tentativi += 1;
 				riprendi = sessione.thread().or(riprendi);
-				sessioni.ferma(r.chiave);
+				sessioni.ferma_e_attendi(r.chiave).await;
+				if !sessione.viva() {
+					sessione.abbatti_e_attendi_uscita().await;
+				}
 			}
 			Err(e) => {
 				// il primo messaggio di una chat nuova non è partito: per la pagina la conversazione non esiste, e il processo
 				// non serve più (il messaggio dopo apre un thread nuovo)
-				if nuova {
+				let thread = if nuova {
 					sessioni.ferma(r.chiave);
-				}
-				return Err(Esito::Errore(e.to_string()));
+					None
+				} else {
+					if matches!(e, ErroreTurno::Bloccato) {
+						sessioni.ferma_e_attendi(r.chiave).await;
+					}
+					sessione.thread().or(riprendi)
+				};
+				return Err(Esito::Errore { messaggio: e.to_string(), thread });
 			}
 		}
 	}
@@ -1226,7 +1328,7 @@ mod tests {
 		fino_a_fine_turno(&s).await;
 	}
 
-	/// #7: finito il turno, chi lo ascoltava non riceve più niente: una riga fra un turno e l'altro (lo stderr con «refresh
+	/// #7: finito il turno (e la sua grazia), chi lo ascoltava non riceve più niente: una riga fra un turno e l'altro (lo stderr con «refresh
 	/// token») non deve finire nella chat come «accesso perso».
 	#[tokio::test]
 	async fn finito_il_turno_nessuno_ascolta_piu() {
@@ -1236,7 +1338,10 @@ mod tests {
 		let (ascolta, _righe) = ascolto();
 		s.turno(vec![testo_utente("ciao")], None, None, ascolta).await.unwrap();
 		fino_a_fine_turno(&s).await;
+		// seconda revisione: dopo la grazia (lo stderr subito dopo è ancora del turno) il turno riceve la `Fine`, e basta
+		tokio::time::sleep(GRAZIA_FINE_TURNO + Duration::from_millis(300)).await;
 		assert!(s.ascolto.lock().unwrap().is_none(), "l'ascolto del turno finito è ancora attaccato");
+		assert!(matches!(_righe.lock().unwrap().last(), Some(AgentLine::Fine { thread: Some(_) })));
 		s.abbatti();
 	}
 
@@ -1304,6 +1409,11 @@ mod tests {
 		sessioni.abbatti_tutte();
 		assert_ne!(pid1, pid2);
 		assert!(metodi(&righe2).contains(&"turn/completed".to_string()));
+		// seconda revisione: il turno bloccato ha avuto la sua fine (la chat non resta su «lavora»)
+		assert!(
+			_r1.lock().unwrap().iter().any(|l| matches!(l, AgentLine::Exit { .. })),
+			"il turno bloccato non ha ricevuto la sua fine"
+		);
 	}
 
 	/// #3: il primo messaggio di una chat nuova non parte (turn/start rifiutato): il processo non resta acceso orfano.
@@ -1315,7 +1425,7 @@ mod tests {
 		let e = turno_della_chat(&sessioni, &richiesta(&server, "prov", false, "non registrato", "x", &[]), a1).await;
 		let quante = sessioni.quante();
 		sessioni.abbatti_tutte();
-		assert!(matches!(e, Err(Esito::Errore(_))), "{e:?}");
+		assert!(matches!(e, Err(Esito::Errore { thread: None, .. })), "{e:?}");
 		assert_eq!(quante, 0, "il processo del messaggio che non è partito è rimasto acceso");
 	}
 
@@ -1347,5 +1457,91 @@ mod tests {
 		assert_eq!(mandate[0]["params"]["model"], "gpt-6.2-sol");
 		assert_eq!(mandate[1]["params"]["model"], "finto", "{}", mandate[1]);
 		assert_eq!(mandate[1]["params"]["effort"], "medium", "{}", mandate[1]);
+	}
+
+	// ── #421, seconda revisione ──
+
+	/// #4: «Automatico» dopo una scelta, quando Codex non dice il modello di serie né con `config/read` né con `model/list`:
+	/// lo dice un thread effimero (quello che avrebbe un thread nuovo adesso).
+	#[tokio::test]
+	async fn automatico_senza_config_ne_elenco_chiede_a_un_thread_effimero() {
+		let t = std::fs::read_to_string(fixture("conversazione.jsonl")).unwrap();
+		let righe: String = t
+			.lines()
+			.filter(|l| !l.contains("\"config/read\"") && !l.contains("\"model/list\""))
+			.map(|l| format!("{l}\n"))
+			.collect();
+		let dir = std::env::temp_dir().join(format!("reasonance-421-effimero-{}", std::process::id()));
+		std::fs::create_dir_all(&dir).unwrap();
+		let p = dir.join("trascrizione.jsonl");
+		std::fs::write(&p, righe).unwrap();
+		let server = server_finto(&p);
+		let sessioni = Sessioni::default();
+		let registro = dir.join("richieste.jsonl");
+		let _ = std::fs::remove_file(&registro);
+		let envs = vec![("RIPRODUCI_REGISTRO".to_string(), registro.to_string_lossy().into_owned())];
+		let (a1, _r1) = ascolto();
+		let mut r1 = richiesta(&server, "prov", false, "ciao", "x", &envs);
+		r1.model = Some("gpt-6.2-sol");
+		turno_della_chat(&sessioni, &r1, a1).await.unwrap();
+		fino_a_fine(&sessioni, "prov").await;
+		let (a2, _r2) = ascolto();
+		turno_della_chat(&sessioni, &richiesta(&server, "prov", false, "PROVA-AZIONI", "x", &envs), a2).await.unwrap();
+		fino_a_fine(&sessioni, "prov").await;
+		sessioni.abbatti_tutte();
+		let mandate: Vec<Value> = std::fs::read_to_string(&registro)
+			.unwrap()
+			.lines()
+			.map(|l| serde_json::from_str(l).unwrap())
+			.filter(|m: &Value| m["method"] == "turn/start")
+			.collect();
+		assert_eq!(mandate[1]["params"]["model"], "finto", "{}", mandate[1]);
+	}
+
+	/// #5: lo stderr che arriva subito dopo la fine del turno è ancora del turno (con `exec` arrivava prima dell'uscita): la
+	/// pagina ci cerca l'accesso perso. Poi il turno si chiude con `Fine`, e da lì nessuno ascolta.
+	#[tokio::test]
+	async fn lo_stderr_subito_dopo_il_turno_e_ancora_del_turno() {
+		let server = server_finto(&fixture("conversazione.jsonl"));
+		let sessioni = Sessioni::default();
+		let envs = vec![("RIPRODUCI_STDERR_DOPO".to_string(), "access token could not be refreshed".to_string())];
+		let (a1, r1) = ascolto();
+		turno_della_chat(&sessioni, &richiesta(&server, "prov", false, "ciao", "x", &envs), a1).await.unwrap();
+		fino_a_fine(&sessioni, "prov").await;
+		for _ in 0..100 {
+			if r1.lock().unwrap().iter().any(|l| matches!(l, AgentLine::Fine { .. })) {
+				break;
+			}
+			tokio::time::sleep(Duration::from_millis(20)).await;
+		}
+		let s = sessioni.trova("prov").unwrap();
+		let righe = r1.lock().unwrap().clone();
+		sessioni.abbatti_tutte();
+		assert!(
+			righe.iter().any(|l| matches!(l, AgentLine::Stderr { line } if line.contains("could not be refreshed"))),
+			"lo stderr subito dopo il turno non è arrivato al turno"
+		);
+		assert!(matches!(righe.last(), Some(AgentLine::Fine { .. })), "{righe:?}");
+		assert!(s.ascolto.lock().unwrap().is_none());
+	}
+
+	/// #3: cambiata l'impronta, il processo vecchio è uscito davvero prima che quello nuovo riprenda il thread.
+	#[cfg(unix)]
+	#[tokio::test]
+	async fn il_processo_vecchio_e_uscito_prima_della_ripresa() {
+		let p = trascrizione_composta("uscito", &[("conversazione.jsonl", None), ("ripresa.jsonl", None)]);
+		let server = server_finto(&p);
+		let sessioni = Sessioni::default();
+		let thread = thread_registrato();
+		let (a1, _r1) = ascolto();
+		turno_della_chat(&sessioni, &richiesta(&server, "prov", false, "ciao", "prima", &[]), a1).await.unwrap();
+		fino_a_fine(&sessioni, "prov").await;
+		let vecchio = sessioni.trova("prov").unwrap().pid().unwrap();
+		let (a2, _r2) = ascolto();
+		turno_della_chat(&sessioni, &richiesta(&server, &thread, true, "ancora qui?", "dopo", &[]), a2).await.unwrap();
+		// SAFETY: kill(pid, 0) non manda segnali: dice solo se il processo (anche non ancora raccolto) c'è.
+		let ancora = unsafe { libc::kill(vecchio as i32, 0) } == 0;
+		sessioni.abbatti_tutte();
+		assert!(!ancora, "il processo vecchio c'era ancora quando quello nuovo ha ripreso il thread");
 	}
 }

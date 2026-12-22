@@ -154,6 +154,8 @@ export class CodexAppServerParser {
 		if (del && !this.capturedThreadId) this.cattura(del);
 		switch (method) {
 			case 'thread/started': {
+				// un thread effimero (quello con cui il nucleo chiede i valori di serie) non è la conversazione della chat
+				if (isObj(p.thread) && p.thread.ephemeral === true) return [];
 				const id = isObj(p.thread) ? str(p.thread.id) : undefined;
 				if (id && !this.capturedThreadId) this.cattura(id);
 				return [];

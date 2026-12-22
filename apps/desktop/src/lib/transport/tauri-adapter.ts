@@ -21,7 +21,10 @@ export type AgentLine =
 	| { kind: 'stderr'; line: string }
 	| { kind: 'exit'; code: number | null }
 	/** Codex lavora con `exec` invece che col processo della chat (#421): perché, per il registro. */
-	| { kind: 'ripiego'; motivo: string };
+	| { kind: 'ripiego'; motivo: string }
+	/** Il turno è finito e il processo resta (Codex con l'app-server, #421). `thread`: la conversazione che il turno ha usato,
+	 *  se la CLI la conosce ancora; `null` = per la CLI non esiste, il messaggio dopo ne apre una nuova. */
+	| { kind: 'fine'; thread: string | null };
 
 /** Confine verso l'IPC Tauri: iniettabile per testare l'adapter senza Tauri. */
 export interface TauriBridge {

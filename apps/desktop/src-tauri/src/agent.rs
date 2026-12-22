@@ -44,6 +44,10 @@ pub enum AgentLine {
 	Exit { code: Option<i32> },
 	/// Codex lavora con `exec` invece che col processo della chat (#421): perché, da scrivere nel registro.
 	Ripiego { motivo: String },
+	/// Il turno è finito e il processo resta (Codex con l'app-server, #421): la pagina chiude il turno come all'uscita di un
+	/// processo a un turno solo. `thread`: la conversazione che il turno ha usato, se esiste ancora per la CLI; `None` = per la
+	/// CLI non esiste (il messaggio dopo ne apre una nuova).
+	Fine { thread: Option<String> },
 }
 
 /// Un turno utente da scrivere sullo stdin: testo + eventuali immagini + documenti PDF (#58).
@@ -714,10 +718,11 @@ pub async fn agent_start(
 				eprintln!("[codex] ripiego su exec: {motivo}");
 				ascolto(AgentLine::Ripiego { motivo });
 			}
-			Err(crate::codex_app_server::Esito::Errore(e)) => {
-				// il turno non è partito: lo si dice come quando `codex exec` usciva subito
-				ascolto(AgentLine::Stdout { line: parola!("rust_codex_turno_non_partito", e = e) });
-				ascolto(AgentLine::Exit { code: None });
+			Err(crate::codex_app_server::Esito::Errore { messaggio, thread }) => {
+				// il turno non è partito: lo si dice come quando `codex exec` usciva subito, e la fine dice se la conversazione
+				// c'è ancora per Codex (un turno ripreso) o no (il messaggio dopo ne apre una nuova)
+				ascolto(AgentLine::Stdout { line: parola!("rust_codex_turno_non_partito", e = messaggio) });
+				ascolto(AgentLine::Fine { thread });
 				return Ok(());
 			}
 		}
