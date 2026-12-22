@@ -226,6 +226,7 @@
 	"elenco_azioni_su": "Azioni su «{titolo}»",
 	"elenco_azioni": "Azioni",
 	"elenco_nessuna_chat": "Nessuna chat con queste parole.",
+	"elenco_vuoto": "Ancora nessuna chat.",
 	"elenco_azioni_sulla_chat": "Azioni sulla chat",
 	"elenco_rinomina": "Rinomina",
 	"elenco_rinomina_frase": "se è la sola chat del progetto, anche la cartella",

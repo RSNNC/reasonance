@@ -346,7 +346,8 @@
 			{/each}
 		</div>
 		{#if !progetti.length}
-			<p class="elenco__vuoto">{m.elenco_nessuna_chat()}</p>
+			<!-- #441: «Nessuna chat con queste parole.» solo quando c'è una ricerca; senza ricerca l'elenco è vuoto perché non c'è ancora una chat -->
+			<p class="elenco__vuoto">{cerca.trim() ? m.elenco_nessuna_chat() : m.elenco_vuoto()}</p>
 		{/if}
 	</aside>
 {/if}

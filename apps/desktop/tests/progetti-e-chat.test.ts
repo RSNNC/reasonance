@@ -321,3 +321,23 @@ test('G2-2: dopo «Rinomina», anche se la cartella cambia nome e il progetto si
 		)
 		.toBe(true);
 });
+
+test('#441, punto 5: senza chat l’elenco dice «Ancora nessuna chat.»; «Nessuna chat con queste parole.» solo quando c’è una ricerca', async () => {
+	const screen = await render(ProgettiEChat, { aperto: true, chats: [], currentId: '' });
+	await expect.element(screen.getByText('Ancora nessuna chat.')).toBeVisible();
+	await expect.element(screen.getByText('Nessuna chat con queste parole.')).not.toBeInTheDocument();
+	const cerca = screen.getByRole('searchbox');
+	await cerca.fill('bollo auto');
+	await expect.element(screen.getByText('Nessuna chat con queste parole.')).toBeVisible();
+	await expect.element(screen.getByText('Ancora nessuna chat.')).not.toBeInTheDocument();
+	// una ricerca di soli spazi non è una ricerca: torna la frase del vuoto
+	await cerca.fill('   ');
+	await expect.element(screen.getByText('Ancora nessuna chat.')).toBeVisible();
+});
+
+test('#441, punto 5: con chat e una ricerca che non ne trova, dice «Nessuna chat con queste parole.», mai la frase del vuoto', async () => {
+	const screen = await render(ProgettiEChat, aperto());
+	await screen.getByRole('searchbox').fill('bollo auto');
+	await expect.element(screen.getByText('Nessuna chat con queste parole.')).toBeVisible();
+	await expect.element(screen.getByText('Ancora nessuna chat.')).not.toBeInTheDocument();
+});

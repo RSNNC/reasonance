@@ -226,6 +226,7 @@
 	"elenco_azioni_su": "Actions for “{titolo}”",
 	"elenco_azioni": "Actions",
 	"elenco_nessuna_chat": "No chats match these words.",
+	"elenco_vuoto": "No chats yet.",
 	"elenco_azioni_sulla_chat": "Chat actions",
 	"elenco_rinomina": "Rename",
 	"elenco_rinomina_frase": "also renames the folder if this is the project’s only chat",
