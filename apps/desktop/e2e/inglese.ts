@@ -250,10 +250,18 @@ const VOCI: Voce[] = (() => {
 		// un'identica parola di un'altra voce inglese (un nome, «Chat») non prova niente
 		if (inglesi.has(italiano.toLowerCase())) continue;
 		const pezzi = italiano.split(/\{[a-zA-Z_][a-zA-Z0-9_]*\}/);
+		const nomi = [...italiano.matchAll(/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g)].map((x) => x[1]!);
 		const fisse = pezzi.join('').length;
 		// una frase fatta quasi solo di pezzi variabili («{a} e {b}») troverebbe qualunque testo: non prova niente
 		if (pezzi.length > 1 && pezzi.join('').replace(/[^\p{L}]/gu, '').length < 5) continue;
-		const corpo = pezzi.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+?');
+		// `{n}` è sempre un numero: «{n} documenti» non è il nome di una cartella che finisce con «dei documenti» (#436)
+		const corpo = pezzi
+			.map((p, i) => {
+				const fissa = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+				if (i === pezzi.length - 1) return fissa;
+				return fissa + (nomi[i] === 'n' ? '\\d[\\d.,\\s]*' : '.+?');
+			})
+			.join('');
 		voci.push({
 			chiave,
 			italiano,
