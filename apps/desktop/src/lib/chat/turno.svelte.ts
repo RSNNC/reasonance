@@ -1669,8 +1669,7 @@ export class Turno {
 				routing = {
 					...routing,
 					effort: this.livello,
-					// il livello di serie del modello che parte, come lo dice la CLI: il trasporto lo manda dove la CLI tiene sul
-					// thread l'ultimo livello passato e la persona è tornata ad «Automatico» (Codex, #421)
+					// il livello di serie del modello che parte (#421): Codex col processo della chat lo manda su «Automatico»
 					...(this.livelliDelModello.predefinito
 						? { effortDiSerie: this.livelliDelModello.predefinito }
 						: {})

@@ -46,13 +46,14 @@ pub enum AgentLine {
 		code: Option<i32>,
 		#[serde(skip_serializing_if = "Option::is_none")]
 		thread: Option<String>,
+		/// L'uscita viene dall'attore del processo della chat (#421): allora `thread` vale da solo, anche quando manca.
+		#[serde(skip_serializing_if = "std::ops::Not::not")]
+		chat: bool,
 	},
 	/// Codex lavora con `exec` invece che col processo della chat (#421): perché, da scrivere nel registro.
 	Ripiego { motivo: String },
-	/// Il turno è finito e il processo resta (Codex con l'app-server, #421): la pagina chiude il turno come all'uscita di un
-	/// processo a un turno solo. `thread`: la conversazione che il turno ha usato, se esiste ancora per la CLI; `None` = per la
-	/// CLI non esiste (il messaggio dopo ne apre una nuova).
-	Fine { thread: Option<String> },
+	/// Una riga per il registro, già nelle parole della persona (#421: il livello di serie di Codex che non si conosce).
+	Registro { testo: String },
 }
 
 /// Un turno utente da scrivere sullo stdin: testo + eventuali immagini + documenti PDF (#58).
@@ -381,7 +382,7 @@ fn start_agent_process(
 			Some(mut proc) => proc.child.wait().await.ok().and_then(|s| s.code()),
 			None => None,
 		};
-		ev_out(AgentLine::Exit { code, thread: None });
+		ev_out(AgentLine::Exit { code, thread: None, chat: false });
 	});
 
 	Ok(())
@@ -541,6 +542,7 @@ pub async fn agent_start(
 	system_prompt: Option<String>,
 	model: Option<String>,
 	effort: Option<String>,
+	effort_di_serie: Option<String>,
 	cwd: Option<String>,
 	cli: String,
 	profile: Option<String>,
@@ -703,32 +705,30 @@ pub async fn agent_start(
 			let _ = canale.send(l);
 		});
 		let richiesta = crate::codex_app_server::Richiesta {
-			chiave: &session_id,
+			chiave: session_id.clone(),
 			riprendi: resume,
-			server,
-			programma: &programma,
-			versione: versione.as_deref(),
-			envs: &envs,
-			cwd: cwd.as_deref(),
-			istruzioni: &istruzioni,
-			mcp_url: if strumenti { mcp_url.as_deref() } else { None },
-			testo: &testo,
-			immagini: &immagini,
-			model: model.as_deref(),
-			effort: effort.as_deref(),
+			programma: programma.clone(),
+			args: server.args.clone(),
+			min_version: server.min_version.clone(),
+			autonomia: server.autonomy.clone(),
+			versione: versione.clone(),
+			envs: envs.clone(),
+			cwd: cwd.clone(),
+			istruzioni: istruzioni.clone(),
+			mcp_url: if strumenti { mcp_url.clone() } else { None },
+			testo,
+			immagini,
+			model: model.clone(),
+			effort: effort.clone(),
+			effort_di_serie: effort_di_serie.clone().filter(|e| crate::claude::livello_valido(e)),
 		};
-		match crate::codex_app_server::turno_della_chat(&state.1, &richiesta, ascolto.clone()).await {
+		// l'attore della chat (`codex_app_server.rs`): torna quando il turno è partito, o non partirà (e allora la pagina ha già
+		// le sue righe e la sua uscita); un errore è il ripiego su `exec`
+		match state.1.invia(richiesta, ascolto.clone()).await {
 			Ok(()) => return Ok(()),
-			Err(crate::codex_app_server::Esito::Ripiego(motivo)) => {
+			Err(crate::codex_app_server::Ripiego(motivo)) => {
 				eprintln!("[codex] ripiego su exec: {motivo}");
 				ascolto(AgentLine::Ripiego { motivo });
-			}
-			Err(crate::codex_app_server::Esito::Errore { messaggio, thread }) => {
-				// il turno non è partito: lo si dice come quando `codex exec` usciva subito, e la fine dice se la conversazione
-				// c'è ancora per Codex (un turno ripreso) o no (il messaggio dopo ne apre una nuova)
-				ascolto(AgentLine::Stdout { line: parola!("rust_codex_turno_non_partito", e = messaggio) });
-				ascolto(AgentLine::Fine { thread });
-				return Ok(());
 			}
 		}
 	}
@@ -817,7 +817,7 @@ pub fn agent_stop(
 	crate::webview_guard::ensure_main(&webview)?;
 	stop_in(&state.0, &session_id);
 	// il processo di Codex della chat (#421): lasciare la chat lo spegne
-	state.1.ferma(&session_id);
+	state.1.chiudi(&session_id);
 	Ok(())
 }
 
@@ -830,13 +830,8 @@ pub fn agent_interrupt(
 	state: State<'_, AgentState>,
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
-	// Codex col processo della chat (#421): un messaggio che sta partendo si ferma prima di turn/start; uno in corso con
-	// `turn/interrupt`, e il processo resta per il messaggio dopo
-	if state.1.ferma_in_partenza(&session_id) {
-		return Ok(());
-	}
-	if let Some(s) = state.1.trova(&session_id) {
-		s.ferma();
+	// Codex col processo della chat (#421): «Ferma» va all'attore della chat (il turno di adesso, o quello che sta partendo)
+	if state.1.ferma(&session_id) {
 		return Ok(());
 	}
 	interrupt_in(&state.0, &session_id)
@@ -1339,7 +1334,7 @@ mod tests {
 		start_agent_process("cat", &[], &[], "so", "questo NON va su stdin".into(), vec![], vec![], None, TurnStyle::ArgvOnce, sessions.clone(), on_line)
 			.expect("spawn ok");
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: Some(0), thread: None }, "stdin chiuso subito, nessun input");
+		assert_eq!(l, AgentLine::Exit { code: Some(0), thread: None, chat: false }, "stdin chiuso subito, nessun input");
 	}
 
 	#[test]
@@ -1427,7 +1422,7 @@ mod tests {
 			"la forma che agy accetta (senza `event`: «stream input message is missing the \"event\" field»)"
 		);
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: Some(0), thread: None }, "uscita pulita dopo la chiusura stdin");
+		assert_eq!(l, AgentLine::Exit { code: Some(0), thread: None, chat: false }, "uscita pulita dopo la chiusura stdin");
 		assert!(!sessions.lock().unwrap().contains_key("sa"), "sessione rimossa all'EOF");
 	}
 
@@ -1447,7 +1442,7 @@ mod tests {
 		}
 		// EOF sullo stdin → cat termina spontaneamente (nessun kill).
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: Some(0), thread: None }, "uscita pulita dopo la chiusura stdin");
+		assert_eq!(l, AgentLine::Exit { code: Some(0), thread: None, chat: false }, "uscita pulita dopo la chiusura stdin");
 		assert!(!sessions.lock().unwrap().contains_key("sg"), "sessione rimossa all'EOF");
 	}
 
@@ -1549,7 +1544,7 @@ mod tests {
 		// Kill (stesso giro di agent_stop) → il task stdout vede EOF e segnala Exit.
 		stop_in(&sessions, "s1");
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: None, thread: None }, "ucciso da segnale → nessun exit code");
+		assert_eq!(l, AgentLine::Exit { code: None, thread: None, chat: false }, "ucciso da segnale → nessun exit code");
 		assert!(!sessions.lock().unwrap().contains_key("s1"), "sessione rimossa");
 	}
 
@@ -1677,7 +1672,7 @@ mod tests {
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { .. })).await;
 		assert_eq!(l, AgentLine::Stdout { line: "ok".into() });
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: Some(7), thread: None }, "exit code recuperato via wait()");
+		assert_eq!(l, AgentLine::Exit { code: Some(7), thread: None, chat: false }, "exit code recuperato via wait()");
 		assert!(!sessions.lock().unwrap().contains_key("s1"), "sessione rimossa all'EOF");
 	}
 
@@ -1790,7 +1785,7 @@ mod tests {
 
 		// Aspetta che il cleanup EOF di A sia COMPLETO (Exit è l'ultima cosa che fa).
 		let l = next_matching(&mut rx_a, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: None, thread: None }, "A ucciso dalla sostituzione");
+		assert_eq!(l, AgentLine::Exit { code: None, thread: None, chat: false }, "A ucciso dalla sostituzione");
 
 		// La sessione deve ancora appartenere a B, vivo e raggiungibile.
 		assert!(sessions.lock().unwrap().contains_key("s1"), "B ancora nella mappa");

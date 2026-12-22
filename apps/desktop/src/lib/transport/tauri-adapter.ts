@@ -22,13 +22,14 @@ export type AgentLine =
 	| {
 			kind: 'exit';
 			code: number | null;
-			/** col processo della chat di Codex (#421): il thread, se c'è */ thread?: string | null;
+			/** Dall'attore del processo della chat di Codex (#421): `thread` è la conversazione, o assente se non esiste. */
+			chat?: boolean;
+			thread?: string | null;
 	  }
 	/** Codex lavora con `exec` invece che col processo della chat (#421): perché, per il registro. */
 	| { kind: 'ripiego'; motivo: string }
-	/** Il turno è finito e il processo resta (Codex con l'app-server, #421). `thread`: la conversazione che il turno ha usato,
-	 *  se la CLI la conosce ancora; `null` = per la CLI non esiste, il messaggio dopo ne apre una nuova. */
-	| { kind: 'fine'; thread: string | null };
+	/** Una riga per il registro, già nelle parole della persona (#421). */
+	| { kind: 'registro'; testo: string };
 
 /** Confine verso l'IPC Tauri: iniettabile per testare l'adapter senza Tauri. */
 export interface TauriBridge {
@@ -42,6 +43,8 @@ export interface TauriBridge {
 			model?: string;
 			/** livello di ragionamento (#417); omesso = Automatico */
 			effort?: string;
+			/** il livello di serie del modello (#421): Codex col processo della chat lo manda su Automatico */
+			effortDiSerie?: string;
 			/** cartella di progetto: la CLI ci gira dentro (`current_dir`) */
 			cwd?: string;
 			/** immagini allegate al primo turno (#58) */
@@ -89,6 +92,7 @@ export const tauriBridge: TauriBridge = {
 			systemPrompt: args.systemPrompt ?? null,
 			model: args.model ?? null,
 			effort: args.effort ?? null,
+			effortDiSerie: args.effortDiSerie ?? null,
 			cwd: args.cwd ?? null,
 			cli: args.cli,
 			profile: args.profile ?? null,

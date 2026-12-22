@@ -73,7 +73,7 @@ function casa(conFinto) {
 	if (conFinto)
 		writeFileSync(
 			join(home, '.codex', 'config.toml'),
-			`model = "finto"\nmodel_provider = "finto"\n[model_providers.finto]\nname = "finto"\n` +
+			`model = "finto"\nmodel_reasoning_effort = "medium"\nmodel_provider = "finto"\n[model_providers.finto]\nname = "finto"\n` +
 				`base_url = "http://127.0.0.1:${PORTA}/v1"\nenv_key = "CODEX_API_KEY"\nwire_api = "responses"\n`
 		);
 	const progetto = join(home, 'progetto');
@@ -158,9 +158,11 @@ const iniziale = {
 	capabilities: { experimentalApi: false, requestAttestation: false }
 };
 
-async function saluta(c) {
+async function saluta(c, cwd) {
 	const r = await c.manda('initialize', iniziale);
 	c.notifica('initialized');
+	// il livello di `config.toml`, che il nucleo legge una volta per processo (#421: «Automatico» lo manda in chiaro)
+	await c.manda('config/read', { cwd });
 	return r;
 }
 
@@ -202,7 +204,7 @@ try {
 	// ── la conversazione ──
 	const c1 = casa(true);
 	let c = avvia(c1, true);
-	await saluta(c);
+	await saluta(c, c1.progetto);
 	const t = await c.manda('thread/start', {
 		cwd: c1.progetto,
 		approvalPolicy: 'never',
@@ -242,7 +244,7 @@ try {
 
 	// ── la ripresa, da un processo nuovo ──
 	c = avvia(c1, true);
-	await saluta(c);
+	await saluta(c, c1.progetto);
 	const r = await c.manda('thread/resume', {
 		threadId,
 		cwd: c1.progetto,
@@ -261,7 +263,7 @@ try {
 	// ── senza accesso: una casa vuota, nessuna chiave ──
 	const c3 = casa(false);
 	c = avvia(c3, false);
-	await saluta(c);
+	await saluta(c, c3.progetto);
 	await c.manda('account/read', { refreshToken: false });
 	const t3 = await c.manda('thread/start', {
 		cwd: c3.progetto,

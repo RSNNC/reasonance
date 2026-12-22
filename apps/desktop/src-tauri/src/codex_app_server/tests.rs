@@ -1,0 +1,671 @@
+//! Le prove dell'attore (#421). Il finto app-server che riproduce le trascrizioni vere (`riproduci.mjs`) per le forme, e uno
+//! con stato (`finto-app-server.mjs`) per la prova di forza.
+
+use super::*;
+use std::path::{Path, PathBuf};
+
+fn fixture(nome: &str) -> PathBuf {
+	PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+		.join("../../../packages/transport-contract/tests/fixtures/codex-app-server")
+		.join(nome)
+}
+
+fn yolo() -> crate::recipe::Autonomia {
+	crate::recipe::get("codex").unwrap().session_server.as_ref().unwrap().autonomy.clone()
+}
+
+fn cartella(nome: &str) -> PathBuf {
+	let d = std::env::temp_dir().join(format!("reasonance-421-{nome}-{}", std::process::id()));
+	let _ = std::fs::remove_dir_all(&d);
+	std::fs::create_dir_all(&d).unwrap();
+	d
+}
+
+/// Un messaggio per il finto che riproduce `trascrizione`.
+fn messaggio(trascrizione: &Path, chiave: &str, riprendi: bool, testo: &str) -> Richiesta {
+	Richiesta {
+		chiave: chiave.into(),
+		riprendi,
+		programma: "node".into(),
+		args: vec![
+			fixture("riproduci.mjs").to_string_lossy().into_owned(),
+			trascrizione.to_string_lossy().into_owned(),
+		],
+		min_version: "0.0.0".into(),
+		autonomia: yolo(),
+		versione: None,
+		envs: vec![],
+		cwd: None,
+		istruzioni: "You are working inside Reasonance.".into(),
+		mcp_url: None,
+		testo: testo.into(),
+		immagini: vec![],
+		model: None,
+		effort: None,
+		effort_di_serie: None,
+	}
+}
+
+/// Una trascrizione vera, cambiata da `cambia` (righe intere tolte, ripetute o spostate: mai forme inventate).
+fn trascrizione_cambiata(nome: &str, file: &str, cambia: impl FnOnce(&mut Vec<String>)) -> PathBuf {
+	let mut righe: Vec<String> = std::fs::read_to_string(fixture(file)).unwrap().lines().map(str::to_string).collect();
+	cambia(&mut righe);
+	let p = cartella(nome).join("trascrizione.jsonl");
+	std::fs::write(&p, righe.join("\n") + "\n").unwrap();
+	p
+}
+
+fn unite(nome: &str, file: &[&str]) -> PathBuf {
+	trascrizione_cambiata(nome, file[0], |r| {
+		for f in &file[1..] {
+			r.extend(std::fs::read_to_string(fixture(f)).unwrap().lines().map(str::to_string));
+		}
+	})
+}
+
+type Righe = Arc<Mutex<Vec<AgentLine>>>;
+
+fn ascolto() -> (Ascolto, Righe) {
+	let righe: Righe = Arc::new(Mutex::new(Vec::new()));
+	let r = righe.clone();
+	(Arc::new(move |l| r.lock().unwrap().push(l)), righe)
+}
+
+fn uscite(r: &Righe) -> Vec<(Option<i32>, Option<String>)> {
+	r.lock()
+		.unwrap()
+		.iter()
+		.filter_map(|l| match l {
+			AgentLine::Exit { code, thread, chat } => {
+				assert!(*chat, "un'uscita dell'attore dice che è della chat");
+				Some((*code, thread.clone()))
+			}
+			_ => None,
+		})
+		.collect()
+}
+
+async fn fino_all_uscita(r: &Righe) {
+	for _ in 0..400 {
+		if !uscite(r).is_empty() {
+			return;
+		}
+		tokio::time::sleep(Duration::from_millis(25)).await;
+	}
+	panic!("il turno non ha ricevuto la sua uscita: {:?}", r.lock().unwrap());
+}
+
+fn metodi(r: &Righe) -> Vec<String> {
+	r.lock()
+		.unwrap()
+		.iter()
+		.filter_map(|l| match l {
+			AgentLine::Stdout { line } => serde_json::from_str::<Value>(line).ok()?.get("method")?.as_str().map(str::to_string),
+			_ => None,
+		})
+		.collect()
+}
+
+fn thread_registrato() -> String {
+	let t = std::fs::read_to_string(fixture("conversazione.jsonl")).unwrap();
+	let r: Value = serde_json::from_str(t.lines().find(|l| l.contains("\"thread/started\"")).unwrap()).unwrap();
+	r["msg"]["params"]["thread"]["id"].as_str().unwrap().to_string()
+}
+
+/// Le richieste che il finto ha ricevuto (`RIPRODUCI_REGISTRO`), con quel metodo.
+fn ricevute(registro: &Path, metodo: &str) -> Vec<Value> {
+	std::fs::read_to_string(registro)
+		.unwrap_or_default()
+		.lines()
+		.filter_map(|l| serde_json::from_str::<Value>(l).ok())
+		.filter(|m| m["method"] == metodo)
+		.collect()
+}
+
+fn vivo(pid: u32) -> bool {
+	// un processo finito ma non ancora raccolto non è vivo
+	std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z "))
+}
+
+// ── le funzioni pure ──
+
+#[test]
+fn il_thread_si_apre_in_modalita_autonoma_con_le_istruzioni_e_il_server_mcp() {
+	let a = yolo();
+	let o = OpzioniThread { cwd: Some("/progetto"), istruzioni: "Hi", mcp_url: Some("http://127.0.0.1:1/mcp"), autonomia: &a };
+	for riprendi in [None, Some("t-1")] {
+		let p = parametri_thread(riprendi, &o);
+		assert_eq!(p["approvalPolicy"], "never");
+		assert_eq!(p["sandbox"], "danger-full-access");
+		assert_eq!(p["developerInstructions"], "Hi");
+		assert_eq!(p["cwd"], "/progetto");
+		assert_eq!(p["config"]["mcp_servers.reasonance_browser.url"], "http://127.0.0.1:1/mcp");
+		assert_eq!(p.get("threadId").and_then(Value::as_str), riprendi);
+	}
+}
+
+#[test]
+fn il_turno_porta_modello_e_livello_solo_se_scelti() {
+	let p = parametri_turno("t", vec![testo_utente("ciao"), immagine_locale("/a.png")], Some("gpt-5.5"), Some("high"));
+	assert_eq!(p["model"], "gpt-5.5");
+	assert_eq!(p["effort"], "high");
+	assert_eq!(p["input"][1], json!({ "type": "localImage", "path": "/a.png" }));
+	let p = parametri_turno("t", vec![], Some("default"), Some("default"));
+	assert!(p.get("model").is_none() && p.get("effort").is_none());
+}
+
+#[test]
+fn le_richieste_del_server_si_accettano_ma_le_domande_no() {
+	assert_eq!(risposta_alla_richiesta("item/commandExecution/requestApproval", &json!({})).unwrap()["decision"], "accept");
+	assert_eq!(risposta_alla_richiesta("execCommandApproval", &json!({})).unwrap()["decision"], "approved");
+	let p = risposta_alla_richiesta(
+		"item/permissions/requestApproval",
+		&json!({ "permissions": { "network": { "enabled": true }, "fileSystem": null } }),
+	)
+	.unwrap();
+	assert_eq!(p, json!({ "permissions": { "network": { "enabled": true } }, "scope": "session" }));
+	assert_eq!(risposta_alla_richiesta("mcpServer/elicitation/request", &json!({})).unwrap()["action"], "decline");
+	assert!(risposta_alla_richiesta("item/tool/requestUserInput", &json!({})).is_err());
+}
+
+// ── l'attore, sulle trascrizioni vere ──
+
+/// Due messaggi, un processo: le righe tradotte e UN'uscita per turno, col thread vero, mezzo secondo dopo la fine.
+#[tokio::test]
+async fn due_messaggi_un_processo_e_un_uscita_per_turno() {
+	let p = fixture("conversazione.jsonl");
+	let s = Sessioni::default();
+	let (a1, r1) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ciao"), a1).await.unwrap();
+	let pid = s.pid("prov");
+	fino_all_uscita(&r1).await;
+	let (a2, r2) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "PROVA-AZIONI"), a2).await.unwrap();
+	fino_all_uscita(&r2).await;
+	assert_eq!(s.pid("prov"), pid, "lo stesso processo");
+	let thread = thread_registrato();
+	assert_eq!(uscite(&r1), vec![(Some(0), Some(thread.clone()))]);
+	assert_eq!(uscite(&r2), vec![(Some(0), Some(thread.clone()))]);
+	assert!(metodi(&r1).contains(&"item/agentMessage/delta".to_string()));
+	assert!(format!("{:?}", r2.lock().unwrap()).contains("commandExecution"));
+	// la chiave del thread porta allo stesso attore
+	assert_eq!(s.quante(), 1);
+	assert_eq!(s.pid(&thread), pid);
+	s.chiudi_e_attendi("prov").await;
+	assert_eq!(s.quante(), 0);
+	// spento senza aspettare (`chiudi`): esce subito dopo
+	for _ in 0..100 {
+		if !vivo(pid.unwrap()) {
+			break;
+		}
+		tokio::time::sleep(Duration::from_millis(20)).await;
+	}
+	assert!(!vivo(pid.unwrap()));
+}
+
+/// «Ferma» a metà: turn/interrupt, il turno finisce fermato, il processo resta e il messaggio dopo va a lui.
+#[tokio::test]
+async fn ferma_interrompe_il_turno_e_il_processo_resta() {
+	let p = fixture("conversazione.jsonl");
+	let s = Sessioni::default();
+	let (a1, r1) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "PROVA-LENTO 20"), a1).await.unwrap();
+	let pid = s.pid("prov");
+	assert!(s.ferma("prov"));
+	fino_all_uscita(&r1).await;
+	assert!(format!("{:?}", r1.lock().unwrap()).contains("interrupted"));
+	let (a2, r2) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "dopo il ferma"), a2).await.unwrap();
+	fino_all_uscita(&r2).await;
+	assert_eq!(s.pid("prov"), pid);
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// Dopo un riavvio: un processo nuovo riprende il thread salvato e la chat continua.
+#[tokio::test]
+async fn la_chat_riprende_dopo_un_riavvio() {
+	let p = fixture("ripresa.jsonl");
+	let s = Sessioni::default();
+	let thread = thread_registrato();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, &thread, true, "ancora qui?"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	assert_eq!(uscite(&r), vec![(Some(0), Some(thread.clone()))]);
+	s.chiudi_e_attendi(&thread).await;
+}
+
+/// `turn/steer` (#396) e `thread/fork` (#397): l'attore li sa mandare.
+#[tokio::test]
+async fn l_attore_sa_guidare_un_turno_e_biforcare_il_thread() {
+	let p = fixture("conversazione.jsonl");
+	let s = Sessioni::default();
+	let thread = thread_registrato();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "PROVA-LENTO 20"), a).await.unwrap();
+	// l'id del turno arriva con turn/started
+	let mut turn_id = None;
+	for _ in 0..100 {
+		turn_id = r.lock().unwrap().iter().find_map(|l| match l {
+			AgentLine::Stdout { line } if line.contains("\"turn/started\"") => {
+				serde_json::from_str::<Value>(line).ok()?.pointer("/params/turn/id")?.as_str().map(str::to_string)
+			}
+			_ => None,
+		});
+		if turn_id.is_some() {
+			break;
+		}
+		tokio::time::sleep(Duration::from_millis(20)).await;
+	}
+	let g = s
+		.richiedi(
+			"prov",
+			"turn/steer",
+			json!({ "threadId": thread, "expectedTurnId": turn_id.unwrap(), "input": [testo_utente("anche questo")] }),
+		)
+		.await
+		.unwrap();
+	assert!(g.get("turnId").is_some(), "{g}");
+	s.ferma("prov");
+	fino_all_uscita(&r).await;
+	let f = s.richiedi("prov", "thread/fork", json!({ "threadId": thread, "excludeTurns": true })).await.unwrap();
+	assert_ne!(f.pointer("/thread/id").and_then(Value::as_str), Some(thread.as_str()));
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// Il ripiego: un programma che non risponde a initialize, che esce subito, che non c'è. L'attore se ne va.
+#[cfg(unix)]
+#[tokio::test]
+async fn senza_risposta_a_initialize_si_ripiega() {
+	let s = Sessioni::default();
+	for (programma, args, versione) in [("sleep", vec!["30".to_string()], "t-sleep"), ("false", vec![], "t-false"), ("reasonance-non-esiste", vec![], "t-no")] {
+		let mut r = messaggio(&fixture("conversazione.jsonl"), "prov", false, "ciao");
+		r.programma = programma.into();
+		r.args = args;
+		r.versione = Some(versione.into());
+		let (a, righe) = ascolto();
+		// `sleep` aspetta ATTESA_INIZIO (15 s): qui si guarda il ripiego, non il tempo
+		let esito = if programma == "sleep" {
+			tokio::time::timeout(Duration::from_secs(20), s.invia(r, a)).await.unwrap()
+		} else {
+			s.invia(r, a).await
+		};
+		assert!(esito.is_err(), "{programma}");
+		assert!(righe.lock().unwrap().is_empty(), "col ripiego la pagina non riceve niente dall'attore");
+	}
+	tokio::time::sleep(Duration::from_millis(100)).await;
+	assert_eq!(s.quante(), 0, "dopo un ripiego l'attore se ne va: Ferma e Chiudi tornano a exec");
+}
+
+/// Il processo muore a metà turno: il turno riceve l'uscita col thread; il messaggio dopo riaccende e riprende.
+#[cfg(unix)]
+#[tokio::test]
+async fn se_l_app_server_muore_a_meta_turno_il_turno_finisce() {
+	let p = unite("muore", &["conversazione.jsonl", "ripresa.jsonl"]);
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ciao"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "PROVA-LENTO 20"), a).await.unwrap();
+	let pid = s.pid("prov").unwrap();
+	// SAFETY: un segnale al finto che abbiamo acceso.
+	unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+	fino_all_uscita(&r).await;
+	assert_eq!(uscite(&r).len(), 1);
+	assert_eq!(uscite(&r)[0].1, Some(thread_registrato()));
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ancora qui?"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	assert_ne!(s.pid("prov"), Some(pid));
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// Istruzioni nuove: il processo vecchio si spegne (ed è uscito) e quello nuovo riprende il thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn istruzioni_nuove_riaccendono_il_processo_e_riprendono_il_thread() {
+	let p = unite("impronta", &["conversazione.jsonl", "ripresa.jsonl"]);
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ciao"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	let vecchio = s.pid("prov").unwrap();
+	let mut m = messaggio(&p, "prov", false, "ancora qui?");
+	m.istruzioni = "altre".into();
+	let (a, r) = ascolto();
+	s.invia(m, a).await.unwrap();
+	assert!(!vivo(vecchio), "il processo vecchio c'era ancora quando quello nuovo ha ripreso il thread");
+	fino_all_uscita(&r).await;
+	assert_ne!(s.pid("prov"), Some(vecchio));
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// Il primo messaggio di una chat nuova che Codex rifiuta: la riga in chiaro, l'uscita senza thread, il processo spento.
+#[cfg(unix)]
+#[tokio::test]
+async fn un_primo_messaggio_rifiutato_esce_senza_thread_e_spegne_il_processo() {
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&fixture("conversazione.jsonl"), "prov", false, "non registrato"), a).await.unwrap();
+	assert_eq!(uscite(&r), vec![(None, None)]);
+	assert!(format!("{:?}", r.lock().unwrap()).contains("Codex"));
+	tokio::time::sleep(Duration::from_millis(200)).await;
+	assert_eq!(s.pid("prov"), None);
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// Lo stderr che arriva subito dopo il turno è del turno; l'uscita è l'ultima riga.
+#[tokio::test]
+async fn lo_stderr_subito_dopo_il_turno_e_ancora_del_turno() {
+	let s = Sessioni::default();
+	let mut m = messaggio(&fixture("conversazione.jsonl"), "prov", false, "ciao");
+	m.envs = vec![("RIPRODUCI_STDERR_DOPO".into(), "access token could not be refreshed".into())];
+	let (a, r) = ascolto();
+	s.invia(m, a).await.unwrap();
+	fino_all_uscita(&r).await;
+	let righe = r.lock().unwrap().clone();
+	assert!(righe.iter().any(|l| matches!(l, AgentLine::Stderr { line } if line.contains("could not be refreshed"))));
+	assert!(matches!(righe.last(), Some(AgentLine::Exit { .. })));
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// Un turno fermato che non finisce: dopo ATTESA_FINE_TURNO il processo si spegne e il turno riceve l'uscita; il messaggio
+/// in fila riparte in un processo nuovo che riprende il thread.
+#[cfg(unix)]
+#[tokio::test]
+async fn un_turno_fermato_che_non_finisce_non_blocca_la_chat() {
+	// la trascrizione tagliata prima di turn/steer: il turno lento non finisce mai
+	let p = trascrizione_cambiata("bloccato", "conversazione.jsonl", |r| {
+		let i = r.iter().position(|l| l.contains("\"turn/steer\"")).unwrap();
+		r.truncate(i);
+		r.extend(std::fs::read_to_string(fixture("ripresa.jsonl")).unwrap().lines().map(str::to_string));
+	});
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ciao"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	let (a1, r1) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "PROVA-LENTO 20"), a1).await.unwrap();
+	let vecchio = s.pid("prov").unwrap();
+	s.ferma("prov");
+	let (a2, r2) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ancora qui?"), a2).await.unwrap();
+	fino_all_uscita(&r1).await;
+	fino_all_uscita(&r2).await;
+	assert_eq!(uscite(&r1), vec![(None, Some(thread_registrato()))]);
+	assert_eq!(uscite(&r2).len(), 1);
+	assert!(!vivo(vecchio));
+	s.chiudi_e_attendi("prov").await;
+}
+
+// ── i nove casi della quarta revisione ──
+
+/// (c) «Ferma» durante il primo messaggio di una chat nuova (il processo si accende): il turno non parte, l'uscita è senza
+/// thread e il processo si spegne (un thread senza turni, per la pagina, non esiste).
+#[cfg(unix)]
+#[tokio::test]
+async fn c_ferma_durante_il_primo_messaggio_non_lascia_un_thread_vuoto() {
+	let dir = cartella("c");
+	let registro = dir.join("richieste.jsonl");
+	let s = Sessioni::default();
+	let mut m = messaggio(&fixture("conversazione.jsonl"), "prov", false, "ciao");
+	m.envs = vec![("RIPRODUCI_REGISTRO".into(), registro.to_string_lossy().into_owned())];
+	let (a, r) = ascolto();
+	let ferma = async {
+		tokio::time::sleep(Duration::from_millis(30)).await;
+		s.ferma("prov")
+	};
+	let (esito, fermato) = tokio::join!(s.invia(m, a), ferma);
+	assert!(esito.is_ok() && fermato);
+	assert!(ricevute(&registro, "turn/start").is_empty(), "turn/start è partito lo stesso");
+	assert_eq!(uscite(&r), vec![(None, None)]);
+	assert_eq!(s.pid("prov"), None, "il processo del thread vuoto è rimasto acceso");
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// (e) «Automatico» su un thread ripreso: il livello di `config.toml` (`model_reasoning_effort`, dalla config/read).
+#[tokio::test]
+async fn e_automatico_manda_il_livello_di_config_toml() {
+	let dir = cartella("e");
+	let registro = dir.join("richieste.jsonl");
+	let s = Sessioni::default();
+	let thread = thread_registrato();
+	let mut m = messaggio(&fixture("ripresa.jsonl"), &thread, true, "ancora qui?");
+	m.envs = vec![("RIPRODUCI_REGISTRO".into(), registro.to_string_lossy().into_owned())];
+	m.effort_di_serie = Some("low".into());
+	let (a, r) = ascolto();
+	s.invia(m, a).await.unwrap();
+	fino_all_uscita(&r).await;
+	let t = ricevute(&registro, "turn/start");
+	assert_eq!(t[0]["params"]["effort"], "medium", "{}", t[0]);
+	s.chiudi_e_attendi(&thread).await;
+}
+
+/// (f) «Automatico» dopo un livello scelto, senza livello in config.toml: quello di serie della pagina; senza neanche quello,
+/// niente livello, e una riga nel registro.
+#[tokio::test]
+async fn f_automatico_senza_config_usa_quello_di_serie_o_lo_dice() {
+	let dir = cartella("f");
+	let registro = dir.join("richieste.jsonl");
+	let p = trascrizione_cambiata("f-senza-config", "conversazione.jsonl", |r| r.retain(|l| !l.contains("\"config/read\"")));
+	let s = Sessioni::default();
+	let env = vec![("RIPRODUCI_REGISTRO".to_string(), registro.to_string_lossy().into_owned())];
+	let mut m = messaggio(&p, "prov", false, "ciao");
+	m.envs = env.clone();
+	m.effort = Some("high".into());
+	let (a, r) = ascolto();
+	s.invia(m, a).await.unwrap();
+	fino_all_uscita(&r).await;
+	let mut m = messaggio(&p, "prov", false, "PROVA-AZIONI");
+	m.envs = env.clone();
+	m.effort_di_serie = Some("low".into());
+	let (a, r) = ascolto();
+	s.invia(m, a).await.unwrap();
+	fino_all_uscita(&r).await;
+	let mut m = messaggio(&p, "prov", false, "PROVA-RAGIONA");
+	m.envs = env.clone();
+	let (a, r3) = ascolto();
+	s.invia(m, a).await.unwrap();
+	fino_all_uscita(&r3).await;
+	let t = ricevute(&registro, "turn/start");
+	assert_eq!(t[0]["params"]["effort"], "high");
+	assert_eq!(t[1]["params"]["effort"], "low");
+	assert!(t[2]["params"].get("effort").is_none());
+	assert!(r3.lock().unwrap().iter().any(|l| matches!(l, AgentLine::Registro { .. })), "il registro non lo dice");
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// (g) un `turn/completed` vecchio arrivato fra turn/start e turn/started non chiude il turno nuovo.
+#[tokio::test]
+async fn g_un_turn_completed_vecchio_prima_di_turn_started_non_chiude_il_turno() {
+	let p = trascrizione_cambiata("g", "conversazione.jsonl", |r| {
+		let i_ciao = r.iter().position(|l| l.contains("\"turn/start\"") && l.contains("\"text\":\"ciao\"")).unwrap();
+		let vecchio = r[i_ciao..].iter().find(|l| l.contains("\"turn/completed\"")).unwrap().clone();
+		let i_azioni = r.iter().position(|l| l.contains("\"turn/start\"") && l.contains("PROVA-AZIONI")).unwrap();
+		let i_iniziato = i_azioni + r[i_azioni..].iter().position(|l| l.contains("\"turn/started\"")).unwrap();
+		r.insert(i_iniziato, vecchio);
+	});
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ciao"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "PROVA-AZIONI"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	let m = metodi(&r);
+	assert_eq!(m.iter().filter(|x| *x == "turn/completed").count(), 1, "{m:?}");
+	assert!(m.contains(&"item/started".to_string()), "il turno è stato chiuso prima del suo lavoro: {m:?}");
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// (i) due messaggi in fila e «Ferma»: si ferma il turno di adesso e quello che stava aspettando; mai due turn/start in volo,
+/// un'uscita a testa.
+#[tokio::test]
+async fn i_ferma_vale_per_il_turno_di_adesso_e_per_quelli_in_fila() {
+	let dir = cartella("i");
+	let registro = dir.join("richieste.jsonl");
+	let s = Arc::new(Sessioni::default());
+	let env = vec![("RIPRODUCI_REGISTRO".to_string(), registro.to_string_lossy().into_owned())];
+	let mut m1 = messaggio(&fixture("conversazione.jsonl"), "prov", false, "PROVA-LENTO 20");
+	m1.envs = env.clone();
+	let mut m2 = messaggio(&fixture("conversazione.jsonl"), "prov", false, "dopo il ferma");
+	m2.envs = env.clone();
+	let (a1, r1) = ascolto();
+	let (a2, r2) = ascolto();
+	s.invia(m1, a1).await.unwrap();
+	let s2 = s.clone();
+	let secondo = tokio::spawn(async move { s2.invia(m2, a2).await });
+	tokio::time::sleep(Duration::from_millis(50)).await;
+	s.ferma("prov");
+	secondo.await.unwrap().unwrap();
+	fino_all_uscita(&r1).await;
+	fino_all_uscita(&r2).await;
+	assert_eq!(uscite(&r1).len(), 1);
+	assert_eq!(uscite(&r2).len(), 1);
+	assert_eq!(ricevute(&registro, "turn/start").len(), 1, "il messaggio in fila è partito lo stesso");
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// Due invii insieme senza processo: uno solo si accende, il secondo aspetta in fila.
+#[tokio::test]
+async fn due_invii_insieme_un_solo_app_server_e_in_fila() {
+	let dir = cartella("insieme");
+	let registro = dir.join("richieste.jsonl");
+	let s = Sessioni::default();
+	let env = vec![("RIPRODUCI_REGISTRO".to_string(), registro.to_string_lossy().into_owned())];
+	let mut m1 = messaggio(&fixture("conversazione.jsonl"), "prov", false, "ciao");
+	m1.envs = env.clone();
+	let mut m2 = messaggio(&fixture("conversazione.jsonl"), "prov", false, "PROVA-AZIONI");
+	m2.envs = env.clone();
+	let (a1, r1) = ascolto();
+	let (a2, r2) = ascolto();
+	let (e1, e2) = tokio::join!(s.invia(m1, a1), s.invia(m2, a2));
+	assert!(e1.is_ok() && e2.is_ok());
+	fino_all_uscita(&r1).await;
+	fino_all_uscita(&r2).await;
+	assert_eq!(ricevute(&registro, "initialize").len(), 1);
+	assert_eq!(ricevute(&registro, "turn/start").len(), 2);
+	s.chiudi_e_attendi("prov").await;
+}
+
+// ── la prova di forza ──
+
+/// 200 sequenze casuali di Invia, Ferma, Chiudi, morte del processo e notifiche tardive, contro il finto con stato. Le
+/// invarianti: mai due turn/start in volo nello stesso thread (lo controlla il finto), ogni turno partito per la pagina riceve
+/// esattamente UN'uscita, nessun processo resta acceso.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn prova_di_forza_200_sequenze() {
+	let dir = cartella("forza");
+	let mut compiti = Vec::new();
+	let permessi = Arc::new(tokio::sync::Semaphore::new(8));
+	for seme in 0..200u64 {
+		let dir = dir.join(seme.to_string());
+		std::fs::create_dir_all(&dir).unwrap();
+		let permessi = permessi.clone();
+		compiti.push(tokio::spawn(async move {
+			let _p = permessi.acquire().await.unwrap();
+			una_sequenza(seme, &dir).await
+		}));
+	}
+	let mut errori = Vec::new();
+	for c in compiti {
+		if let Err(e) = c.await.unwrap() {
+			errori.push(e);
+		}
+	}
+	assert!(errori.is_empty(), "{} sequenze su 200 hanno rotto un'invariante:\n{}", errori.len(), errori.join("\n"));
+}
+
+async fn una_sequenza(seme: u64, dir: &Path) -> Result<(), String> {
+	let mut stato = seme.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+	let mut caso = move |n: u64| {
+		stato = stato.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+		(stato >> 33) % n
+	};
+	let violazioni = dir.join("violazioni");
+	let pids = dir.join("pid");
+	let s = Arc::new(Sessioni::default());
+	let mut turni: Vec<(Righe, tokio::task::JoinHandle<Result<(), Ripiego>>)> = Vec::new();
+	let mut ripieghi = HashSet::new();
+	let passi = 3 + caso(8);
+	for _ in 0..passi {
+		match caso(10) {
+			0..=4 => {
+				let testo = if caso(3) == 0 { "LENTO" } else { "ciao" };
+				let mut m = messaggio(Path::new("-"), "prov", false, testo);
+				m.args = vec![fixture("finto-app-server.mjs").to_string_lossy().into_owned()];
+				// un app-server «non partito» (ucciso mentre si accendeva) vale per la sua sequenza, non per le altre
+				m.versione = Some(format!("forza-{seme}"));
+				m.envs = vec![
+					("FINTO_VIOLAZIONI".into(), violazioni.to_string_lossy().into_owned()),
+					("FINTO_PID".into(), pids.to_string_lossy().into_owned()),
+				];
+				if caso(4) == 0 {
+					m.istruzioni = format!("altre {}", caso(2));
+				}
+				let (a, r) = ascolto();
+				let s2 = s.clone();
+				turni.push((r, tokio::spawn(async move { s2.invia(m, a).await })));
+			}
+			5 | 6 => {
+				s.ferma("prov");
+			}
+			7 => {
+				s.chiudi("prov");
+			}
+			8 => {
+				// la morte del processo
+				if let Some(pid) = s.pid("prov") {
+					// SAFETY: un segnale al finto acceso da questa prova.
+					unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+				}
+			}
+			_ => tokio::time::sleep(Duration::from_millis(caso(40))).await,
+		}
+		tokio::time::sleep(Duration::from_millis(caso(15))).await;
+	}
+	// alla fine si ferma tutto (un LENTO in volo) e si lascia la chat
+	s.ferma("prov");
+	for (i, (_, h)) in turni.iter_mut().enumerate() {
+		match tokio::time::timeout(Duration::from_secs(20), h).await {
+			Ok(Ok(Ok(()))) => {}
+			// il processo ucciso mentre si accendeva: il turno va a `exec`, e l'attore non gli manda niente
+			Ok(Ok(Err(Ripiego(_)))) => {
+				ripieghi.insert(i);
+			}
+			Ok(Err(e)) => return Err(format!("seme {seme}: {e}")),
+			Err(_) => return Err(format!("seme {seme}: un invio non è mai tornato")),
+		}
+	}
+	tokio::time::sleep(Duration::from_millis(700)).await;
+	s.chiudi_e_attendi("prov").await;
+	tokio::time::sleep(Duration::from_millis(100)).await;
+	for (i, (r, _)) in turni.iter().enumerate() {
+		let n = uscite(r).len();
+		let attese = if ripieghi.contains(&i) { 0 } else { 1 };
+		if n != attese {
+			return Err(format!("seme {seme}: il turno {i} ha ricevuto {n} uscite: {:?}", r.lock().unwrap()));
+		}
+	}
+	let v = std::fs::read_to_string(&violazioni).unwrap_or_default();
+	if !v.trim().is_empty() {
+		return Err(format!("seme {seme}: {v}"));
+	}
+	for pid in std::fs::read_to_string(&pids).unwrap_or_default().lines().filter_map(|l| l.parse::<u32>().ok()) {
+		// spento senza aspettare: gli si danno due secondi per uscire
+		for _ in 0..100 {
+			if !vivo(pid) {
+				break;
+			}
+			tokio::time::sleep(Duration::from_millis(20)).await;
+		}
+		if vivo(pid) {
+			return Err(format!("seme {seme}: il processo {pid} è rimasto acceso"));
+		}
+	}
+	if s.quante() != 0 {
+		return Err(format!("seme {seme}: l'attore non se n'è andato"));
+	}
+	Ok(())
+}

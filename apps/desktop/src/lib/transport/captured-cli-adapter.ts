@@ -30,11 +30,8 @@ export interface CapturedCliOptions {
 	 *  che può uscire prima dell'ultimo evento) → done ok, non un errore spaventoso. */
 	readonly exitZeroIsOk?: boolean;
 	/** Come si ferma il turno: `stop` (di serie) spegne il processo del turno; `interrupt` (Codex, #421) lo chiede al lato
-	 *  Rust, che ferma il turno nel processo della chat (`turn/interrupt`) o, col ripiego su `exec`, spegne il processo. */
+	 *  Rust, che lo dà all'attore della chat (`turn/interrupt`) o, col ripiego su `exec`, spegne il processo. */
 	readonly interruptVia?: 'stop' | 'interrupt';
-	/** La CLI tiene sul thread l'ultimo livello di ragionamento passato, anche alla ripresa (Codex 0.179, con `exec` e con
-	 *  l'app-server, #421): «Automatico» dopo un livello scelto manda allora il livello di serie del modello (`effortDiSerie`). */
-	readonly livelloRestaSulThread?: boolean;
 	readonly bridge?: TauriBridge;
 	readonly newSessionId?: () => string;
 }
@@ -69,9 +66,6 @@ export class CapturedIdCliAdapter implements Adapter {
 	private readonly nonAvviate = new Set<string>();
 	/** I ripieghi già scritti nel registro (#421): uno per motivo, non uno per messaggio. */
 	private readonly ripieghi = new Set<string>();
-	/** Le conversazioni (chiavi e id) che hanno avuto un livello scelto, e quelle partite da questo adattatore (#421). */
-	private readonly livelliScelti = new Set<string>();
-	private readonly viste = new Set<string>();
 
 	constructor(private readonly opts: CapturedCliOptions) {
 		this.bridge = opts.bridge ?? tauriBridge;
@@ -94,21 +88,6 @@ export class CapturedIdCliAdapter implements Adapter {
 		const key = resume && options.sessionId ? options.sessionId : this.newSessionId();
 		const turn = (this.turnCount.get(key) ?? 0) + 1;
 		this.turnCount.set(key, turn);
-		const effort = this.livelloDelTurno(key, resume, options);
-		this.viste.add(key);
-		// un turno ancora in volo con la stessa chiave (il messaggio dopo che arriva prima della fine): si chiude fermato
-		// prima che parta il nuovo, se no le sue righe non parlerebbero più a nessuno e la chat resterebbe su «lavora» (#421)
-		const vecchio = this.turns.get(key);
-		if (vecchio?.inFlight) {
-			vecchio.inFlight = false;
-			const sid = vecchio.parser.threadId() ?? key;
-			this.dispatch({
-				type: 'done',
-				id: `${sid}-xsostituito`,
-				sessionId: sid,
-				status: 'cancelled'
-			});
-		}
 
 		let settle!: (sessionId: string) => void;
 		const settledId = new Promise<string>((r) => (settle = r));
@@ -131,7 +110,10 @@ export class CapturedIdCliAdapter implements Adapter {
 				...(options.profile ? { profile: options.profile } : {}),
 				...(options.model !== undefined ? { model: options.model } : {}),
 				// il livello di ragionamento (#417): queste CLI fanno un processo per turno, il livello va al lancio
-				...(effort !== undefined ? { effort } : {}),
+				...(options.effort !== undefined && options.effort !== 'default'
+					? { effort: options.effort }
+					: {}),
+				...(options.effortDiSerie !== undefined ? { effortDiSerie: options.effortDiSerie } : {}),
 				...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
 				// le immagini: il lato Rust le scrive nella cartella del progetto e le passa come la CLI le vuole (`-i`
 				// per Codex, `@percorso` nel testo per Antigravity). Prima qui mancavano, e non arrivavano mai (#304; prova
@@ -146,45 +128,22 @@ export class CapturedIdCliAdapter implements Adapter {
 		return settledId;
 	}
 
-	/**
-	 * Il livello che parte col turno: quello scelto; con «Automatico» niente, tranne dove la CLI tiene sul thread l'ultimo
-	 * livello (Codex, #421) e questa conversazione può averne avuto uno scelto (qui, o prima di un riavvio): allora il livello
-	 * di serie del modello, in chiaro.
-	 */
-	private livelloDelTurno(key: string, resume: boolean, o: SendOptions): string | undefined {
-		if (o.effort !== undefined && o.effort !== 'default') {
-			this.livelliScelti.add(key);
-			return o.effort;
-		}
-		if (!this.opts.livelloRestaSulThread || !resume || !o.effortDiSerie) return undefined;
-		return this.livelliScelti.has(key) || !this.viste.has(key) ? o.effortDiSerie : undefined;
-	}
-
-	/**
-	 * La chiave del processo di una sessione: prima quella esatta di un turno in corso (il secondo messaggio di Codex usa già
-	 * il thread come chiave), poi l'alias del primo turno (#421: con l'app-server il primo turno non esce, e il suo alias
-	 * resterebbe a puntare alla chiave provvisoria).
-	 */
-	private chiave(sessionId: string): string {
-		return this.turns.has(sessionId) ? sessionId : (this.alias.get(sessionId) ?? sessionId);
-	}
-
-	async interrupt(sessionId: string): Promise<void> {
-		const key = this.chiave(sessionId);
-		const state = this.turns.get(key);
-		if (state) state.interrupted = true;
-		await this.ferma(key);
-	}
-
-	/** «Ferma»: il processo del turno si spegne, o (Codex) il turno si ferma e il processo della chat resta (#421). */
+	/** «Ferma»: il processo del turno si spegne, o (Codex) l'attore della chat ferma il turno (#421). */
 	private ferma(key: string): Promise<void> {
 		return this.opts.interruptVia === 'interrupt'
 			? this.bridge.interrupt(key)
 			: this.bridge.stop(key);
 	}
 
+	async interrupt(sessionId: string): Promise<void> {
+		const key = this.alias.get(sessionId) ?? sessionId;
+		const state = this.turns.get(key);
+		if (state) state.interrupted = true;
+		await this.ferma(key);
+	}
+
 	async stop(sessionId: string): Promise<void> {
-		const key = this.chiave(sessionId);
+		const key = this.alias.get(sessionId) ?? sessionId;
 		await this.bridge.stop(key);
 		this.turns.delete(key);
 		this.alias.delete(sessionId);
@@ -194,8 +153,27 @@ export class CapturedIdCliAdapter implements Adapter {
 		// Parla solo il processo del turno di adesso. Il turno dopo riprende la stessa sessione con la stessa chiave, e il
 		// processo di prima può uscire solo allora (Codex chiude i suoi aiutanti dopo `turn.completed`): la sua uscita non è
 		// del turno nuovo, che altrimenti finiva in «si è chiuso inaspettatamente» (#3, 15/12/2026).
-		if (this.turns.get(key) !== state) return;
-		if (line.kind === 'stdout') {
+		if (this.turns.get(key) !== state) {
+			// un turno sostituito da uno nuovo con la stessa chiave non parla più, ma il suo send() non resta appeso (#421)
+			if (line.kind === 'exit' && !state.settled) {
+				state.settled = true;
+				state.settle(state.parser.threadId() ?? key);
+			}
+			return;
+		}
+		if (line.kind === 'ripiego') {
+			// il processo della chat di Codex non si è potuto usare: il turno va col modo di prima, e lo si scrive nel registro
+			if (!this.ripieghi.has(line.motivo)) {
+				this.ripieghi.add(line.motivo);
+				registra(
+					this.opts.displayName,
+					m.transport_cli_ripiego_registro({ nome: this.opts.displayName }),
+					line.motivo
+				);
+			}
+		} else if (line.kind === 'registro') {
+			registra(this.opts.displayName, line.testo);
+		} else if (line.kind === 'stdout') {
 			if (state.accessoPerso) return;
 			for (const event of state.parser.push(line.line)) {
 				const testo = testoDaControllare(event);
@@ -207,36 +185,22 @@ export class CapturedIdCliAdapter implements Adapter {
 			if (captured && !state.settled) {
 				state.settled = true;
 				if (captured !== key) this.alias.set(captured, key);
-				this.viste.add(captured);
-				if (this.livelliScelti.has(key)) this.livelliScelti.add(captured);
 				state.settle(captured);
 			}
 		} else if (line.kind === 'stderr') {
 			if (!state.accessoPerso) this.accessoPerso(key, state, line.line);
-		} else if (line.kind === 'ripiego') {
-			// il processo della chat non si è potuto usare: il turno va col modo di prima, e lo si scrive nel registro
-			if (!this.ripieghi.has(line.motivo)) {
-				this.ripieghi.add(line.motivo);
-				registra(
-					this.opts.displayName,
-					m.transport_cli_ripiego_registro({ nome: this.opts.displayName }),
-					line.motivo
-				);
+		} else if (line.kind === 'exit') {
+			// la conversazione del turno: la dice il flusso della CLI, o (Codex col processo della chat, #421) l'uscita stessa,
+			// che la porta quando esiste e la omette quando per la CLI non esiste
+			const thread = line.chat ? (line.thread ?? null) : state.parser.threadId();
+			const sessionId = thread ?? key;
+			// la CLI non ha mai assegnato un id: la conversazione per lei non esiste. Se l'uscita della chat lo dice (#421), non
+			// esiste nemmeno l'id che il flusso ha nominato prima, e con cui la pagina tornerebbe
+			if (!thread) {
+				this.nonAvviate.add(key);
+				const nominato = state.parser.threadId();
+				if (nominato) this.nonAvviate.add(nominato);
 			}
-		} else if (line.kind === 'exit' || line.kind === 'fine') {
-			// La fine del turno: l'uscita del processo (un processo per turno) o, con il processo della chat (Codex con
-			// l'app-server, #421), la `fine` che il lato Rust manda poco dopo `turn/completed` (lo stderr che arriva subito
-			// dopo è ancora del turno). Il turno vive fino a qui: lo stato, l'alias e il controllo dell'accesso perso.
-			const code = line.kind === 'exit' ? line.code : null;
-			const sessionId = state.parser.threadId() ?? key;
-			// la CLI non ha mai assegnato un id: la conversazione per lei non esiste, e il messaggio dopo ne apre una nuova. Con
-			// la `fine` lo dice il lato Rust: il thread c'è (un turno ripreso che non è partito) o non c'è più (#421)
-			// con l'uscita di un processo a un turno solo (exec) lo dice il suo flusso, come su main
-			const dalRust =
-				line.kind === 'fine' || line.thread !== undefined ? (line.thread ?? null) : undefined;
-			const conosciuta =
-				dalRust !== undefined ? (dalRust ?? state.parser.threadId()) : state.parser.threadId();
-			if (!conosciuta) this.nonAvviate.add(key);
 			if (state.inFlight) {
 				if (state.interrupted) {
 					this.dispatch({
@@ -245,7 +209,7 @@ export class CapturedIdCliAdapter implements Adapter {
 						sessionId,
 						status: 'cancelled'
 					});
-				} else if (this.opts.exitZeroIsOk && code === 0) {
+				} else if (this.opts.exitZeroIsOk && line.code === 0) {
 					// Uscita pulita senza l'ultimo evento (quirk noto della CLI): il turno è
 					// andato a buon fine, non spaventare l'utente.
 					this.dispatch({ type: 'done', id: `${sessionId}-xexit-ok`, sessionId, status: 'ok' });
@@ -259,11 +223,11 @@ export class CapturedIdCliAdapter implements Adapter {
 						sessionId,
 						message:
 							plain ??
-							(code == null
+							(line.code == null
 								? m.transport_cli_chiusa_inaspettatamente({ nome: this.opts.displayName })
 								: m.transport_cli_terminata_senza_risultato({
 										nome: this.opts.displayName,
-										codice: code,
+										codice: line.code,
 										suggerimento: this.opts.loginHint
 									}))
 					});
@@ -277,7 +241,7 @@ export class CapturedIdCliAdapter implements Adapter {
 			}
 			if (!state.settled) {
 				state.settled = true;
-				state.settle(key); // ripiego: mai lasciare send() appeso
+				state.settle(sessionId); // l'id vero se c'è; se no la chiave: mai lasciare send() appeso
 			}
 			const captured = state.parser.threadId();
 			if (captured) this.alias.delete(captured);

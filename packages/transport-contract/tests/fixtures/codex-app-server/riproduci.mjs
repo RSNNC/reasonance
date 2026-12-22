@@ -9,7 +9,7 @@
  * (per `turn/start` con lo stesso testo, per `thread/resume` con lo stesso thread, se c'è) e scrive le righe che Codex
  * aveva mandato dopo, fino alla richiesta registrata seguente. Gli id delle risposte diventano quelli delle richieste di
  * adesso; una risposta a una richiesta che adesso non è arrivata non si scrive. Le richieste che leggono e basta
- * (i limiti, l'account) si cercano in tutta la trascrizione e non spostano il punto a cui si è arrivati. Una richiesta che la trascrizione non ha
+ * (la configurazione, i limiti, l'account) si cercano in tutta la trascrizione e non spostano il punto a cui si è arrivati. Una richiesta che la trascrizione non ha
  * riceve un errore JSON-RPC. Lo stdin chiuso: esce. Con `RIPRODUCI_REGISTRO=<file>` scrive lì, una per riga, le richieste
  * arrivate (le prove guardano che cosa ha mandato il driver). Con `RIPRODUCI_STDERR_DOPO=<testo>` scrive quel testo sullo
  * stderr subito dopo ogni `turn/completed`.
@@ -29,7 +29,7 @@ const scrivi = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
 const testo = (p) => p?.input?.[0]?.text;
 
 /** Le richieste che leggono e basta: si cercano in tutta la trascrizione e non spostano il punto a cui si è arrivati. */
-const LETTURE = new Set(['account/read', 'account/rateLimits/read']);
+const LETTURE = new Set(['config/read', 'account/read', 'account/rateLimits/read']);
 
 function trova(msg, da = cursore) {
 	for (let j = da; j < righe.length; j++) {

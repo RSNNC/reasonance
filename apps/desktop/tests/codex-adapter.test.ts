@@ -13,7 +13,13 @@ const TURN_DONE =
 	'{"type":"turn.completed","usage":{"input_tokens":240,"cached_input_tokens":0,"output_tokens":22}}';
 
 function fakeBridge() {
-	const starts: Array<{ sessionId: string; resume: boolean; cli?: string; effort?: string }> = [];
+	const starts: Array<{
+		sessionId: string;
+		resume: boolean;
+		cli?: string;
+		effort?: string;
+		effortDiSerie?: string;
+	}> = [];
 	const stops: string[] = [];
 	const interrupts: string[] = [];
 	let onLine: ((l: AgentLine) => void) | undefined;
@@ -23,7 +29,8 @@ function fakeBridge() {
 				sessionId: args.sessionId,
 				resume: args.resume,
 				...(args.cli !== undefined ? { cli: args.cli } : {}),
-				...(args.effort !== undefined ? { effort: args.effort } : {})
+				...(args.effort !== undefined ? { effort: args.effort } : {}),
+				...(args.effortDiSerie !== undefined ? { effortDiSerie: args.effortDiSerie } : {})
 			});
 			onLine = cb;
 		},
@@ -38,8 +45,7 @@ function fakeBridge() {
 				'un processo per turno: il livello va col turno, non con apply_flag_settings'
 			);
 		},
-		// #421: «Ferma» va al lato Rust, che ferma il turno nel processo della chat (`turn/interrupt`) o, col ripiego su
-		// `exec`, spegne il processo del turno
+		// #421: «Ferma» va al lato Rust (l'attore della chat; col ripiego su exec il lato Rust spegne il processo)
 		async interrupt(sid) {
 			interrupts.push(sid);
 		},
@@ -77,7 +83,7 @@ test('send() si risolve col THREAD ID di codex; il turno dopo fa `exec resume <t
 });
 
 test('interrupt col thread id raggiunge il PROCESSO (chiave provvisoria) → done cancelled', async () => {
-	const { bridge, stops, interrupts, line } = fakeBridge();
+	const { bridge, interrupts, line } = fakeBridge();
 	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
 	const events: AgentEvent[] = [];
 	adapter.onEvent((e) => events.push(e));
@@ -88,7 +94,6 @@ test('interrupt col thread id raggiunge il PROCESSO (chiave provvisoria) → don
 
 	await adapter.interrupt(sid); // l'UI conosce solo il thread id
 	expect(interrupts).toEqual(['prov-1']); // …ma «Ferma» va alla chiave del processo
-	expect(stops).toEqual([]); // e non lo spegne: col ripiego su exec lo spegne il lato Rust
 	line({ kind: 'exit', code: null });
 	const done = events.find((e) => e.type === 'done');
 	expect(done?.type === 'done' && done.status).toBe('cancelled');
@@ -177,7 +182,9 @@ test('#417 il livello va col lancio di ogni turno; Automatico non si passa', asy
 	expect(starts[1]?.effort).toBeUndefined();
 });
 
-// ── #421: `codex app-server`, le righe VERE di Codex 0.179.0 (le trascrizioni di `registra-codex-app-server.mjs`) ──
+// ── #421: Codex col processo della chat. Per la pagina ogni turno è come con exec: le righe tradotte, poi UN'uscita, che
+// l'attore della chat manda mezzo secondo dopo la fine del turno con il thread (`chat: true`). Le righe sono quelle VERE delle
+// trascrizioni di `registra-codex-app-server.mjs`. ──
 
 import { vi } from 'vitest';
 import conversazione from '../../../packages/transport-contract/tests/fixtures/codex-app-server/conversazione.jsonl?raw';
@@ -198,7 +205,7 @@ const registrate = (nome: string) =>
 				}
 		);
 
-/** Le notifiche che il lato Rust inoltra per il turno che comincia col messaggio `testo`. */
+/** Le notifiche che l'attore inoltra per il turno che comincia col messaggio `testo`. */
 function notificheDel(nome: string, testo: string): string[] {
 	const righe = registrate(nome);
 	const i = righe.findIndex(
@@ -207,29 +214,38 @@ function notificheDel(nome: string, testo: string): string[] {
 	);
 	const out: string[] = [];
 	for (const r of righe.slice(i + 1)) {
-		if (r.dir === '>' && r.msg.method === 'turn/start') break;
+		if (r.dir === '>' && r.msg.method !== 'turn/steer' && r.msg.method !== 'turn/interrupt') break;
 		if (r.dir === '<' && r.msg.method) out.push(JSON.stringify(r.msg));
 	}
 	return out;
 }
+const THREAD_VERO = (
+	registrate('conversazione.jsonl').find((r) => r.msg.method === 'thread/started')!.msg
+		.params as unknown as { thread: { id: string } }
+).thread.id;
+const uscitaDellaChat = (thread: string | null): AgentLine =>
+	({
+		kind: 'exit',
+		code: thread ? 0 : null,
+		chat: true,
+		...(thread ? { thread } : {})
+	}) as AgentLine;
 
-test('#421 app-server: due messaggi nello stesso processo, senza uscite; azioni, testo e fine come con exec', async () => {
+test('#421 due messaggi, le azioni e la fine come con exec, poi l’uscita della chat col thread', async () => {
 	const { bridge, starts, line } = fakeBridge();
 	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
 	const events: AgentEvent[] = [];
 	adapter.onEvent((e) => events.push(e));
-
-	const primo = adapter.send({ prompt: 'ciao', channel: 'cli', cli: 'codex' });
+	const primo = adapter.send({ prompt: 'ciao' });
 	for (const l of notificheDel('conversazione.jsonl', 'ciao')) line({ kind: 'stdout', line: l });
 	const sid = await primo;
-	expect(sid).not.toBe('prov-1');
-	expect(events.filter((e) => e.type === 'done').map((e) => e.status)).toEqual(['ok']);
-
-	// il secondo messaggio: nessuna uscita in mezzo (il processo resta acceso), la chiave è il thread
+	expect(sid).toBe(THREAD_VERO);
+	line(uscitaDellaChat(THREAD_VERO));
 	const secondo = adapter.send({ prompt: 'PROVA-AZIONI', sessionId: sid });
 	expect(starts[1]).toMatchObject({ sessionId: sid, resume: true });
 	for (const l of notificheDel('conversazione.jsonl', 'PROVA-AZIONI'))
 		line({ kind: 'stdout', line: l });
+	line(uscitaDellaChat(THREAD_VERO));
 	expect(await secondo).toBe(sid);
 	const azioni = events
 		.filter((e): e is Extract<AgentEvent, { type: 'tool_use' }> => e.type === 'tool_use')
@@ -240,40 +256,38 @@ test('#421 app-server: due messaggi nello stesso processo, senza uscite; azioni,
 	]);
 	expect(events.filter((e) => e.type === 'done').map((e) => e.status)).toEqual(['ok', 'ok']);
 	expect(events.some((e) => e.type === 'error')).toBe(false);
-	expect(events.every((e) => e.sessionId === sid)).toBe(true);
 });
 
-test('#421 app-server: «Ferma» chiede di fermare il turno, che finisce cancellato senza errori', async () => {
+test('#421 «Ferma» va al lato Rust (interrupt), e il turno finisce cancellato', async () => {
 	const { bridge, interrupts, stops, line } = fakeBridge();
 	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
 	const events: AgentEvent[] = [];
 	adapter.onEvent((e) => events.push(e));
-	const sid = '01a29d22-0000-7000-8000-000000000000';
-	void adapter.send({ prompt: 'PROVA-LENTO 20', sessionId: sid });
-	// «Ferma» mentre il turno parte: lo chiede subito, e di nuovo appena il lato Rust ha il turno (il lato Rust lo ricorda)
-	await adapter.interrupt(sid);
-	expect(new Set(interrupts)).toEqual(new Set([sid]));
+	void adapter.send({ prompt: 'PROVA-LENTO 20', sessionId: THREAD_VERO });
+	await adapter.interrupt(THREAD_VERO);
+	expect(new Set(interrupts)).toEqual(new Set([THREAD_VERO]));
 	expect(stops).toEqual([]);
 	for (const l of notificheDel('conversazione.jsonl', 'PROVA-LENTO 20'))
 		line({ kind: 'stdout', line: l });
+	line(uscitaDellaChat(THREAD_VERO));
 	expect(events.filter((e) => e.type === 'done').map((e) => e.status)).toEqual(['cancelled']);
 	expect(events.some((e) => e.type === 'error')).toBe(false);
 });
 
-test('#421 app-server senza accesso: al primo avviso la chat dice «accesso perso» e il processo si spegne', async () => {
+test('#421 senza accesso: al primo avviso «accesso perso» e il processo si spegne', async () => {
 	const { bridge, stops, line } = fakeBridge();
 	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
 	const events: AgentEvent[] = [];
 	adapter.onEvent((e) => events.push(e));
 	void adapter.send({ prompt: 'ciao' });
 	for (const l of notificheDel('senza-accesso.jsonl', 'ciao')) line({ kind: 'stdout', line: l });
-	const errori = events.filter((e) => e.type === 'error');
-	expect(errori).toHaveLength(1);
-	expect(errori[0]).toMatchObject({ code: 'access_lost' });
+	expect(events.filter((e) => e.type === 'error')).toEqual([
+		expect.objectContaining({ code: 'access_lost' })
+	]);
 	expect(stops).toEqual(['prov-1']);
 });
 
-test('#421 il ripiego su exec si scrive nel registro, una volta per motivo', async () => {
+test('#421 il ripiego su exec e la riga per il registro vanno nel registro (il ripiego una volta per motivo)', async () => {
 	const registro = await import('../src/lib/registro.svelte');
 	const spia = vi.spyOn(console, 'info').mockImplementation(() => {});
 	const { bridge, line } = fakeBridge();
@@ -286,92 +300,100 @@ test('#421 il ripiego su exec si scrive nel registro, una volta per motivo', asy
 	line({ kind: 'exit', code: 0 });
 	void adapter.send({ prompt: 'ancora', sessionId: '019f5277-a599-7512-9bb4-808609af998a' });
 	line({ kind: 'ripiego', motivo: 'codex 0.150.0 è più vecchia di 0.179.0' });
+	line({ kind: 'registro', testo: 'Codex non dice il suo livello di serie.' });
 	const nuove = registro.registro.slice(prima);
-	expect(nuove).toHaveLength(1);
+	expect(nuove).toHaveLength(2);
 	expect(nuove[0]).toMatchObject({
 		area: 'Codex',
 		dettaglio: 'codex 0.150.0 è più vecchia di 0.179.0'
 	});
-	expect(nuove[0]!.testo).toContain('Codex');
+	expect(nuove[1]).toMatchObject({
+		area: 'Codex',
+		testo: 'Codex non dice il suo livello di serie.'
+	});
 	spia.mockRestore();
 });
 
-// ── #421, revisione del 22/12 ──
+test('#421 il livello di serie del modello passa al lato Rust', () => {
+	const { bridge, starts } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
+	void adapter.send({ prompt: 'ciao', effort: 'default', effortDiSerie: 'low' });
+	expect(starts[0]).toMatchObject({ effortDiSerie: 'low' });
+	expect(starts[0]?.effort).toBeUndefined();
+});
 
-test('#421 «Ferma» mentre parte il secondo messaggio ferma il secondo, non il primo già finito', async () => {
-	const avvii: Array<{ ok: () => void }> = [];
-	const interrupts: string[] = [];
-	let onLine: ((l: AgentLine) => void) | undefined;
-	const bridge: TauriBridge = {
-		start(_args, cb) {
-			onLine = cb;
-			// il lato Rust risponde quando Codex ha accettato il turno: qui lo decide la prova
-			return new Promise<void>((ok) => avvii.push({ ok }));
-		},
-		async send() {},
-		async setModel() {
-			return false;
-		},
-		async setEffort() {
-			return false;
-		},
-		async interrupt(sid) {
-			interrupts.push(sid);
-		},
-		async stop() {}
-	};
+// ── i casi della quarta revisione che stanno nella pagina ──
+
+test('#421 (a) un messaggio nuovo con la stessa chiave: nessun «fermato» finto, e il nuovo finisce bene', async () => {
+	const { bridge, line } = fakeBridge();
 	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
 	const events: AgentEvent[] = [];
 	adapter.onEvent((e) => events.push(e));
-	const primo = adapter.send({ prompt: 'ciao' });
-	avvii[0]!.ok();
-	for (const l of notificheDel('conversazione.jsonl', 'ciao')) onLine!({ kind: 'stdout', line: l });
-	const sid = await primo;
-	// il secondo messaggio parte; «Ferma» arriva prima che il lato Rust l'abbia accettato
-	void adapter.send({ prompt: 'PROVA-LENTO 20', sessionId: sid });
-	await adapter.interrupt(sid);
-	avvii[1]!.ok();
-	await new Promise((r) => setTimeout(r, 0));
-	// arrivato il turno, il lato Rust riceve «Ferma» per QUESTO turno (la chiave del secondo messaggio è il thread)
-	expect(interrupts.filter((k) => k === sid).length).toBeGreaterThanOrEqual(2);
-	expect(interrupts).not.toContain('prov-1');
+	void adapter.send({ prompt: 'PROVA-LENTO 20', sessionId: THREAD_VERO });
+	void adapter.send({ prompt: 'ciao', sessionId: THREAD_VERO });
+	for (const l of notificheDel('conversazione.jsonl', 'ciao')) line({ kind: 'stdout', line: l });
+	line(uscitaDellaChat(THREAD_VERO));
+	expect(events.filter((e) => e.type === 'done').map((e) => e.status)).toEqual(['ok']);
 });
 
-test('#421 un messaggio ripreso che non parte non fa aprire un thread nuovo al messaggio dopo', async () => {
+test('#421 (b) il send() di un turno sostituito non resta appeso: si risolve con la sua uscita', async () => {
+	const linee: Array<(l: AgentLine) => void> = [];
+	const { bridge } = fakeBridge();
+	const ponte: TauriBridge = {
+		...bridge,
+		async start(_a, cb) {
+			linee.push(cb);
+		}
+	};
+	const adapter = new CodexCliAdapter({ bridge: ponte, newSessionId: () => 'prov-1' });
+	const primo = adapter.send({ prompt: 'PROVA-LENTO 20', sessionId: THREAD_VERO });
+	await Promise.resolve();
+	void adapter.send({ prompt: 'ciao', sessionId: THREAD_VERO });
+	await Promise.resolve();
+	linee[0]!(uscitaDellaChat(THREAD_VERO));
+	await expect(primo).resolves.toBe(THREAD_VERO);
+});
+
+test('#421 (d) l’uscita della chat senza thread vale anche se il flusso ne ha nominato uno: conversazione nuova', async () => {
 	const { bridge, starts, line } = fakeBridge();
-	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-nuova' });
-	const sid = '019f5277-a599-7512-9bb4-808609af998a';
-	const p = adapter.send({ prompt: 'ancora', sessionId: sid });
-	// il lato Rust: il turno non è partito (una riga in chiaro, poi la fine col thread, che esiste), prima di ogni notifica
+	let n = 0;
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => `prov-${++n}` });
+	const p = adapter.send({ prompt: 'ciao' });
+	// una notifica del thread arrivata prima, poi l'attore dice che il thread non esiste (il primo turno non è partito)
+	line({ kind: 'stdout', line: notificheDel('conversazione.jsonl', 'ciao')[0]! });
+	line(uscitaDellaChat(null));
+	const k = await p;
+	void adapter.send({ prompt: 'riprovo', sessionId: k });
+	expect(starts[1]).toMatchObject({ sessionId: 'prov-2', resume: false });
+});
+
+test('#421 (h) l’uscita della chat col thread vero, senza righe prima: la pagina adotta il thread', async () => {
+	const { bridge, starts, line } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
+	const p = adapter.send({ prompt: 'ciao' });
 	line({
 		kind: 'stdout',
 		line: 'Codex non ha cominciato il turno: nessuna risposta a turn/start in 60 s'
 	});
-	line({ kind: 'fine', thread: sid });
-	await p;
-	void adapter.send({ prompt: 'riprovo', sessionId: sid });
-	expect(starts[1]).toMatchObject({ sessionId: sid, resume: true });
+	line(uscitaDellaChat(THREAD_VERO));
+	expect(await p).toBe(THREAD_VERO);
+	void adapter.send({ prompt: 'riprovo', sessionId: THREAD_VERO });
+	expect(starts[1]).toMatchObject({ sessionId: THREAD_VERO, resume: true });
 });
 
-// ── #421, seconda revisione: il ciclo di vita del turno ──
-
-test('#421 una conversazione ripresa che la CLI non conosce più: il messaggio dopo ne apre una nuova (exec)', async () => {
+test('#421 exec come su main: una conversazione ripresa che la CLI non conosce più fa aprire una nuova', async () => {
 	const { bridge, starts, line } = fakeBridge();
 	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-nuova' });
 	const morta = '019f5277-a599-7512-9bb4-808609af998a';
 	const p = adapter.send({ prompt: 'ancora', sessionId: morta });
-	// `codex exec resume <id>` di un thread che non c'è più: esce senza thread.started
-	line({
-		kind: 'stdout',
-		line: 'Error: thread/resume failed: no rollout found for thread id ' + morta
-	});
+	line({ kind: 'stdout', line: 'Error: no rollout found for thread id ' + morta });
 	line({ kind: 'exit', code: 1 });
 	await p;
 	void adapter.send({ prompt: 'riprovo', sessionId: morta });
 	expect(starts[1]).toMatchObject({ sessionId: 'prov-nuova', resume: false });
 });
 
-test('#421 exec: lo stderr con l’accesso perso che arriva dopo la fine del turno e prima dell’uscita fa ancora «Collega»', async () => {
+test('#421 exec come su main: lo stderr con l’accesso perso dopo la fine del turno fa ancora «Collega»', () => {
 	const { bridge, stops, line } = fakeBridge();
 	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
 	const events: AgentEvent[] = [];
@@ -386,92 +408,4 @@ test('#421 exec: lo stderr con l’accesso perso che arriva dopo la fine del tur
 		expect.objectContaining({ code: 'access_lost' })
 	]);
 	expect(stops).toEqual(['prov-1']);
-});
-
-test('#421 app-server: la fine del turno (`fine`) chiude il turno; se la CLI conosce ancora il thread il messaggio dopo lo riprende', async () => {
-	const { bridge, starts, line } = fakeBridge();
-	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-nuova' });
-	const events: AgentEvent[] = [];
-	adapter.onEvent((e) => events.push(e));
-	const sid = '019f5277-a599-7512-9bb4-808609af998a';
-	const p = adapter.send({ prompt: 'ancora', sessionId: sid });
-	// il turno non è partito (turn/start rifiutato), il thread c'è: una riga in chiaro e la fine col thread
-	line({
-		kind: 'stdout',
-		line: 'Codex non ha cominciato il turno: nessuna risposta a turn/start in 60 s'
-	});
-	line({ kind: 'fine', thread: sid });
-	await p;
-	expect(events.filter((e) => e.type === 'error')).toHaveLength(1);
-	expect(events.at(-1)).toMatchObject({ type: 'done', status: 'error' });
-	void adapter.send({ prompt: 'riprovo', sessionId: sid });
-	expect(starts[1]).toMatchObject({ sessionId: sid, resume: true });
-});
-
-test('#421 app-server: la fine senza thread (il primo messaggio non è partito) fa aprire una conversazione nuova', async () => {
-	const { bridge, starts, line } = fakeBridge();
-	let n = 0;
-	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => `prov-${++n}` });
-	const p = adapter.send({ prompt: 'ciao' });
-	line({ kind: 'stdout', line: 'Codex non ha cominciato il turno: errore' });
-	line({ kind: 'fine', thread: null });
-	const k = await p;
-	void adapter.send({ prompt: 'riprovo', sessionId: k });
-	expect(starts[1]).toMatchObject({ sessionId: 'prov-2', resume: false });
-});
-
-// ── #421, terza revisione ──
-
-test('#421 Automatico dopo un livello scelto manda il livello di serie del modello (Codex lo terrebbe sul thread)', async () => {
-	const { bridge, starts, line } = fakeBridge();
-	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
-	const primo = adapter.send({ prompt: 'ciao', effort: 'high', effortDiSerie: 'low' });
-	line({ kind: 'stdout', line: THREAD });
-	const sid = await primo;
-	line({ kind: 'stdout', line: TURN_DONE });
-	line({ kind: 'exit', code: 0 });
-	void adapter.send({ prompt: 'e poi', sessionId: sid, effort: 'default', effortDiSerie: 'low' });
-	expect(starts[0]?.effort).toBe('high');
-	expect(starts[1]?.effort).toBe('low');
-});
-
-test('#421 Automatico in una conversazione nuova non manda livelli; in una ripresa dopo il riavvio sì', async () => {
-	const { bridge, starts } = fakeBridge();
-	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
-	void adapter.send({ prompt: 'ciao', effort: 'default', effortDiSerie: 'low' });
-	expect(starts[0]?.effort).toBeUndefined();
-	// una chat di prima del riavvio: questo adattatore non sa che cosa ha avuto il thread
-	void adapter.send({
-		prompt: 'ancora',
-		sessionId: 'thread-di-ieri',
-		effort: 'default',
-		effortDiSerie: 'low'
-	});
-	expect(starts[1]?.effort).toBe('low');
-});
-
-test('#421 app-server: l’uscita del processo col thread (un turno ripreso) non fa aprire una conversazione nuova', async () => {
-	const { bridge, starts, line } = fakeBridge();
-	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-nuova' });
-	const sid = '019f5277-a599-7512-9bb4-808609af998a';
-	const p = adapter.send({ prompt: 'ancora', sessionId: sid });
-	// il processo della chat muore prima di ogni notifica: il lato Rust dice il thread nell'uscita
-	line({ kind: 'exit', code: null, thread: sid } as AgentLine);
-	await p;
-	void adapter.send({ prompt: 'riprovo', sessionId: sid });
-	expect(starts[1]).toMatchObject({ sessionId: sid, resume: true });
-});
-
-test('#421 un messaggio nuovo con la stessa chiave chiude il turno ancora in volo (cancellato) prima di partire', async () => {
-	const { bridge, line } = fakeBridge();
-	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
-	const events: AgentEvent[] = [];
-	adapter.onEvent((e) => events.push(e));
-	const sid = '019f5277-a599-7512-9bb4-808609af998a';
-	void adapter.send({ prompt: 'PROVA-LENTO 20', sessionId: sid });
-	line({ kind: 'stdout', line: THREAD });
-	void adapter.send({ prompt: 'un altro', sessionId: sid });
-	expect(events.filter((e) => e.type === 'done')).toEqual([
-		expect.objectContaining({ status: 'cancelled', sessionId: sid })
-	]);
 });
