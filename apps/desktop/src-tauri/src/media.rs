@@ -71,12 +71,16 @@ impl ImageAttachment {
 /// (`info/exclude`, #261): gli allegati sono di quel messaggio, non del progetto.
 pub const CARTELLA_ALLEGATI: &str = ".reasonance-allegati";
 
-/// Cancella la cartella degli allegati. Chiamata PRIMA di scrivere quelli di un turno nuovo (fino ad allora restano,
-/// e la CLI può ancora rileggerli); nel frattempo Git non li vede, così nessuno li salva per sbaglio.
+/// Cancella gli allegati di un turno di prima (i file della cartella). Chiamata PRIMA di scrivere quelli di un turno nuovo
+/// (fino ad allora restano, e la CLI può ancora rileggerli); nel frattempo Git non li vede, così nessuno li salva per
+/// sbaglio. Le sottocartelle no: sono dei messaggi di Codex col processo della chat, che le toglie a turno finito (#421).
 pub fn pulisci_allegati(progetto: &std::path::Path) {
 	let dir = progetto.join(CARTELLA_ALLEGATI);
-	if dir.is_dir() {
-		let _ = std::fs::remove_dir_all(&dir);
+	let Ok(voci) = std::fs::read_dir(&dir) else { return };
+	for v in voci.flatten() {
+		if v.file_type().is_ok_and(|t| !t.is_dir()) {
+			let _ = std::fs::remove_file(v.path());
+		}
 	}
 }
 

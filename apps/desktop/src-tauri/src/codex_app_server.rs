@@ -62,8 +62,12 @@ pub(crate) type Ascolto = Arc<dyn Fn(AgentLine) + Send + Sync>;
 
 /// Quanto si aspetta la risposta a `initialize`: oltre, l'app-server «non risponde» e si ripiega su `exec`.
 pub(crate) const ATTESA_INIZIO: Duration = Duration::from_secs(15);
-/// Quanto si aspetta la risposta a `thread/start`, `thread/resume`, `turn/start`.
+/// Quanto si aspetta la risposta a `thread/start`, `thread/resume`, `turn/start` (nelle prove meno: il caso della risposta
+/// che non arriva non deve durare un minuto).
+#[cfg(not(test))]
 const ATTESA_RICHIESTA: Duration = Duration::from_secs(60);
+#[cfg(test)]
+const ATTESA_RICHIESTA: Duration = Duration::from_secs(4);
 /// Quanto si aspetta `config/read` (una volta per processo; se non risponde, niente).
 const ATTESA_CONFIG: Duration = Duration::from_secs(3);
 /// Quanto ha un turno fermato per finire dopo `turn/interrupt`, prima che il processo si spenga.
@@ -91,6 +95,9 @@ pub(crate) struct Richiesta {
 	pub mcp_url: Option<String>,
 	pub testo: String,
 	pub immagini: Vec<String>,
+	/// La cartella delle immagini di questo messaggio (`agent.rs`, `allega_per_il_messaggio`): la toglie l'attore a turno
+	/// finito, o quando il messaggio va a `exec`.
+	pub allegati: Option<std::path::PathBuf>,
 	pub model: Option<String>,
 	pub effort: Option<String>,
 	/// Il livello di serie del modello che parte, come lo dice la pagina (`codex debug models`).
@@ -98,7 +105,7 @@ pub(crate) struct Richiesta {
 }
 
 /// Il ripiego su `exec`, con il perché (per il registro).
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Ripiego(pub String);
 
 type Risposta = oneshot::Sender<Result<(), Ripiego>>;
@@ -236,7 +243,8 @@ enum Scopo {
 struct Turno {
 	seq: u64,
 	ascolto: Ascolto,
-	/// L'id di Codex, da `turn/started`.
+	allegati: Option<std::path::PathBuf>,
+	/// L'id di Codex, dalla risposta a `turn/start` o da `turn/started`.
 	id: Option<String>,
 	/// `turn/start` è partito.
 	partito: bool,
@@ -275,6 +283,8 @@ struct Attore {
 	avvisato_livello: bool,
 	limiti_chiesti: bool,
 	turno: Option<Turno>,
+	/// Gli id dei turni già finiti in questo processo: un loro `turn/completed` ripetuto va solo nel log.
+	finiti: HashSet<String>,
 	seq: u64,
 	fila: VecDeque<InFila>,
 	chiuso: bool,
@@ -327,6 +337,7 @@ impl Attore {
 			avvisato_livello: false,
 			limiti_chiesti: false,
 			turno: None,
+			finiti: HashSet::new(),
 			seq: 0,
 			fila: VecDeque::new(),
 			chiuso: false,
@@ -476,6 +487,7 @@ impl Attore {
 		self.scrivi = None;
 		self.generazione += 1;
 		self.impronta = None;
+		self.finiti.clear();
 		for (_, s) in self.attese.drain() {
 			if let Scopo::Esterna(tx) = s {
 				let _ = tx.send(Err("l'app-server è uscito".into()));
@@ -501,6 +513,7 @@ impl Attore {
 
 	fn chiudi_il_turno(&mut self, code: Option<i32>) {
 		if let Some(t) = self.turno.take() {
+			togli_gli_allegati(&t.allegati);
 			(t.ascolto)(AgentLine::Exit { code, thread: self.thread_per_l_uscita(), chat: true });
 		}
 	}
@@ -509,6 +522,7 @@ impl Attore {
 		self.spegni();
 		self.chiudi_il_turno(None);
 		while let Some(x) = self.fila.pop_front() {
+			togli_gli_allegati(&x.r.allegati);
 			(x.ascolto)(AgentLine::Exit { code: None, thread: self.thread_per_l_uscita(), chat: true });
 			let _ = x.risposta.send(Ok(()));
 		}
@@ -519,7 +533,15 @@ impl Attore {
 	async fn esegui(&mut self, x: InFila) {
 		let InFila { r, ascolto, risposta, ferma } = x;
 		self.seq += 1;
-		self.turno = Some(Turno { seq: self.seq, ascolto: ascolto.clone(), id: None, partito: false, ferma, finito: false });
+		self.turno = Some(Turno {
+			seq: self.seq,
+			ascolto: ascolto.clone(),
+			allegati: r.allegati.clone(),
+			id: None,
+			partito: false,
+			ferma,
+			finito: false,
+		});
 		let impronta = impronta(&r);
 		if self.vivo && self.impronta != Some(impronta) {
 			// partito con altro (ambiente, istruzioni, server MCP): si riaccende e si riprende il thread
@@ -532,10 +554,18 @@ impl Attore {
 					let _ = risposta.send(Ok(()));
 					return;
 				}
-				// il turno va a `exec`: qui non riceve niente, e l'attore se ne va (Ferma e Chiudi tornano a `exec`)
-				self.turno = None;
+				// il turno va a `exec`: qui non riceve niente, e l'attore se ne va (Ferma e Chiudi tornano a `exec`). Anche i
+				// messaggi in fila dietro di lui vanno a `exec`: un'uscita qui direbbe «si è chiuso» a messaggi mai partiti
+				// (le immagini: `exec` le riscrive a modo suo)
+				if let Some(t) = self.turno.take() {
+					togli_gli_allegati(&t.allegati);
+				}
 				self.spegni();
 				self.chiuso = true;
+				while let Some(x) = self.fila.pop_front() {
+					togli_gli_allegati(&x.r.allegati);
+					let _ = x.risposta.send(Err(ripiego.clone()));
+				}
 				let _ = risposta.send(Err(ripiego));
 				return;
 			}
@@ -574,7 +604,19 @@ impl Attore {
 		}
 		let id = self.richiesta("turn/start", parametri_turno(&thread, input, model.as_deref(), effort.as_deref()), Scopo::Interno);
 		match self.pompa(id, ATTESA_RICHIESTA).await {
-			Ok(_) => {
+			Ok(v) => {
+				// l'id del turno, se `turn/started` non l'ha già dato: con lui il turno finisce anche senza `turn/started`
+				let dalla_risposta = v.pointer("/turn/id").and_then(Value::as_str).map(str::to_string);
+				let da_fermare = match self.turno.as_mut() {
+					Some(t) if t.id.is_none() && !t.finito => {
+						t.id = dalla_risposta;
+						if t.ferma { t.id.clone().map(|id| (id, t.seq)) } else { None }
+					}
+					_ => None,
+				};
+				if let Some((id, seq)) = da_fermare {
+					self.interrompi(&id, seq);
+				}
 				self.turni_nel_thread += 1;
 				let _ = risposta.send(Ok(()));
 				if !self.limiti_chiesti {
@@ -583,6 +625,11 @@ impl Attore {
 				}
 			}
 			Err(e) => {
+				// nessuna risposta: Codex potrebbe farlo partire dopo, mentre la pagina lo dà per non partito. Il processo si spegne
+				// (aspettando che esca) e il messaggio dopo riprende il thread in uno nuovo
+				if self.vivo && !self.chiuso {
+					self.spegni_e_attendi().await;
+				}
 				// il turno non è partito: come quando `codex exec` usciva subito (se è già chiuso, l'ha chiuso la morte)
 				if let Some(t) = self.turno.as_ref()
 					&& !self.chiuso
@@ -688,7 +735,7 @@ impl Attore {
 				Some(t) if t.partito => (t.ascolto)(AgentLine::Stderr { line: riga }),
 				_ => eprintln!("[codex app-server] {riga}"),
 			},
-			Msg::Morto(g) if g == self.generazione => self.morto(),
+			Msg::Morto(g) if g == self.generazione => self.morto().await,
 			Msg::Grazia(seq) => {
 				if self.turno.as_ref().is_some_and(|t| t.seq == seq && t.finito) {
 					self.chiudi_il_turno(Some(0));
@@ -743,17 +790,19 @@ impl Attore {
 		}
 	}
 
-	fn morto(&mut self) {
+	async fn morto(&mut self) {
 		let figlio = self.maniglia.figlio.lock().unwrap().take();
-		let code = figlio.and_then(|mut f| match f.try_wait() {
-			Ok(Some(s)) => s.code(),
-			_ => {
-				tokio::spawn(async move {
-					let _ = f.wait().await;
-				});
-				None
-			}
-		});
+		let code = match figlio {
+			Some(mut f) => match f.try_wait() {
+				Ok(Some(s)) => s.code(),
+				// lo stdout si è chiuso ma il processo è vivo: si spegne con l'albero, aspettando che esca
+				_ => {
+					crate::processi::abbatti_albero_e_attendi(f, ATTESA_USCITA).await;
+					None
+				}
+			},
+			None => None,
+		};
 		self.dimentica_il_processo();
 		// un turno partito finisce con l'uscita; uno che sta partendo lo vede `esegui` (la sua attesa fallisce)
 		if self.turno.as_ref().is_some_and(|t| t.partito) {
@@ -825,7 +874,14 @@ impl Attore {
 		let ascolto = t.ascolto.clone();
 		match metodo {
 			"turn/started" => {
-				if t.id.is_some() || t.finito {
+				if t.finito {
+					return;
+				}
+				if t.id.is_some() {
+					// l'id è già arrivato con la risposta a turn/start: la riga passa se è la sua
+					if t.id == id_turno {
+						ascolto(AgentLine::Stdout { line: riga });
+					}
 					return;
 				}
 				t.id = id_turno.clone();
@@ -837,12 +893,21 @@ impl Attore {
 			}
 			"turn/completed" => {
 				// solo il suo: un turn/completed vecchio, o arrivato prima di turn/started, va solo nel log
-				if t.finito || t.id.is_none() || t.id != id_turno {
+				// senza id (né dalla risposta né da turn/started) vale se non è di un turno già finito in questo processo
+				let vecchio = id_turno.as_ref().is_some_and(|i| self.finiti.contains(i));
+				let suo = match &t.id {
+					Some(id) => Some(id) == id_turno.as_ref(),
+					None => !vecchio,
+				};
+				if t.finito || !suo {
 					eprintln!("[codex app-server] turn/completed di un altro turno ({id_turno:?}): solo nel log");
 					return;
 				}
 				t.finito = true;
 				let seq = t.seq;
+				if let Some(i) = id_turno.clone() {
+					self.finiti.insert(i);
+				}
 				ascolto(AgentLine::Stdout { line: riga });
 				let tx = self.tx.clone();
 				tokio::spawn(async move {
@@ -852,6 +917,13 @@ impl Attore {
 			}
 			_ => ascolto(AgentLine::Stdout { line: riga }),
 		}
+	}
+}
+
+/// Toglie la cartella delle immagini di un messaggio finito.
+fn togli_gli_allegati(cartella: &Option<std::path::PathBuf>) {
+	if let Some(c) = cartella {
+		let _ = std::fs::remove_dir_all(c);
 	}
 }
 

@@ -226,6 +226,38 @@ fn allega_le_immagini(
 	}
 }
 
+/// Le immagini di un messaggio a Codex col processo della chat (#421). Il messaggio può aspettare in fila mentre ne arriva un
+/// altro: ogni messaggio ha la sua cartella, `.reasonance-allegati/messaggio-<n>/`, e nessuno la pulisce finché il suo turno
+/// non è finito (la toglie l'attore). Senza cartella di progetto lo si dice al modello, come con `exec`.
+fn allega_per_il_messaggio(
+	cwd: Option<&str>,
+	images: &[ImageAttachment],
+	prompt: &mut String,
+) -> (Vec<String>, Option<std::path::PathBuf>) {
+	static PROSSIMO: AtomicU64 = AtomicU64::new(1);
+	if images.is_empty() {
+		return (Vec::new(), None);
+	}
+	let Some(dir) = cwd else {
+		prompt.push_str(NOTA_IMMAGINE_SENZA_CARTELLA);
+		return (Vec::new(), None);
+	};
+	let progetto = std::path::Path::new(dir);
+	crate::istruzioni::nascondi_a_git(progetto, &[&format!("**/{}/", crate::media::CARTELLA_ALLEGATI)]);
+	let istante = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+	let cartella = progetto
+		.join(crate::media::CARTELLA_ALLEGATI)
+		.join(format!("messaggio-{istante}-{}", PROSSIMO.fetch_add(1, Ordering::Relaxed)));
+	let mut percorsi = Vec::new();
+	for (i, img) in images.iter().enumerate() {
+		match img.scrivi_su_disco(&cartella, i) {
+			Ok(p) => percorsi.push(p.to_string_lossy().into_owned()),
+			Err(e) => eprintln!("[allegati] non ho potuto scrivere l'immagine {i}: {e}"),
+		}
+	}
+	(percorsi, Some(cartella))
+}
+
 /// Serializza e scrive un turno utente sullo stdin del processo (una riga NDJSON).
 /// Generica su `AsyncWrite` per essere testabile senza un processo vero.
 async fn write_turn<W: AsyncWrite + Unpin>(stdin: &mut W, turn: &UserTurn) -> std::io::Result<()> {
@@ -692,14 +724,8 @@ pub async fn agent_start(
 		.filter(|s| s.protocol == crate::recipe::SessionServerProtocol::CodexAppServer)
 	{
 		let programma = crate::claude::resolve_program(&ricetta.binary).await;
-		let mut argomenti_immagini = Vec::new();
 		let mut testo = prompt.clone();
-		allega_le_immagini(ricetta.media.images, cwd.as_deref(), &images, &mut argomenti_immagini, &mut testo);
-		let immagini: Vec<String> = argomenti_immagini
-			.chunks(2)
-			.filter(|c| c.len() == 2 && c[0] == "-i")
-			.map(|c| c[1].clone())
-			.collect();
+		let (immagini, allegati) = allega_per_il_messaggio(cwd.as_deref(), &images, &mut testo);
 		let canale = on_event.clone();
 		let ascolto: crate::codex_app_server::Ascolto = Arc::new(move |l| {
 			let _ = canale.send(l);
@@ -718,6 +744,7 @@ pub async fn agent_start(
 			mcp_url: if strumenti { mcp_url.clone() } else { None },
 			testo,
 			immagini,
+			allegati,
 			model: model.clone(),
 			effort: effort.clone(),
 			effort_di_serie: effort_di_serie.clone().filter(|e| crate::claude::livello_valido(e)),
@@ -1166,6 +1193,25 @@ mod tests {
 	fn byte_dell_immagine() -> Vec<u8> {
 		use base64::Engine as _;
 		base64::engine::general_purpose::STANDARD.decode(JPEG_BASE64).unwrap()
+	}
+
+	/// #421, revisione di e140c64: col processo della chat un messaggio può aspettare in fila mentre ne arriva un altro. Ogni
+	/// messaggio ha le sue immagini: quelle del secondo non prendono il posto di quelle del primo, e il primo le ritrova.
+	#[test]
+	fn ogni_messaggio_in_fila_ha_le_sue_immagini() {
+		let dir = cartella_di_prova("in-fila");
+		let cwd = dir.to_string_lossy().into_owned();
+		let mut t1 = String::from("primo");
+		let (p1, _) = allega_per_il_messaggio(Some(&cwd), &[immagine()], &mut t1);
+		let mut t2 = String::from("secondo");
+		let (p2, _) = allega_per_il_messaggio(Some(&cwd), &[immagine(), immagine()], &mut t2);
+		assert_eq!(p1.len(), 1);
+		assert_eq!(p2.len(), 2);
+		assert!(p1.iter().all(|p| !p2.contains(p)), "il secondo messaggio ha riusato i percorsi del primo: {p1:?} {p2:?}");
+		assert!(std::path::Path::new(&p1[0]).exists(), "le immagini del primo messaggio sono sparite");
+		// e un `exec` che pulisce i suoi allegati non tocca quelli dei messaggi in fila
+		crate::media::pulisci_allegati(&dir);
+		assert!(std::path::Path::new(&p1[0]).exists() && std::path::Path::new(&p2[0]).exists());
 	}
 
 	#[test]

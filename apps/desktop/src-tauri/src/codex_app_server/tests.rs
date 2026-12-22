@@ -40,6 +40,7 @@ fn messaggio(trascrizione: &Path, chiave: &str, riprendi: bool, testo: &str) -> 
 		mcp_url: None,
 		testo: testo.into(),
 		immagini: vec![],
+		allegati: None,
 		model: None,
 		effort: None,
 		effort_di_serie: None,
@@ -550,9 +551,11 @@ async fn due_invii_insieme_un_solo_app_server_e_in_fila() {
 
 // ── la prova di forza ──
 
-/// 200 sequenze casuali di Invia, Ferma, Chiudi, morte del processo e notifiche tardive, contro il finto con stato. Le
-/// invarianti: mai due turn/start in volo nello stesso thread (lo controlla il finto), ogni turno partito per la pagina riceve
-/// esattamente UN'uscita, nessun processo resta acceso.
+/// 200 sequenze casuali di Invia, Ferma, Chiudi, morte del processo e notifiche tardive, contro il finto con stato. Dalla
+/// revisione di e140c64 anche: turn/start senza risposta, un turno senza turn/started, lo stdout chiuso col processo vivo,
+/// le immagini di ogni messaggio. Le invarianti: mai due turn/start in volo nello stesso thread (lo controlla il finto),
+/// ogni turno partito per la pagina riceve esattamente UN'uscita, nessun processo resta acceso, nessuna cartella di
+/// immagini resta.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn prova_di_forza_200_sequenze() {
@@ -592,7 +595,13 @@ async fn una_sequenza(seme: u64, dir: &Path) -> Result<(), String> {
 	for _ in 0..passi {
 		match caso(10) {
 			0..=4 => {
-				let testo = if caso(3) == 0 { "LENTO" } else { "ciao" };
+				let testo = match caso(30) {
+					0..=9 => "LENTO",
+					10..=12 => "SENZA-STARTED",
+					13 => "CHIUDI-STDOUT",
+					14 => "MUTO",
+					_ => "ciao",
+				};
 				let mut m = messaggio(Path::new("-"), "prov", false, testo);
 				m.args = vec![fixture("finto-app-server.mjs").to_string_lossy().into_owned()];
 				// un app-server «non partito» (ucciso mentre si accendeva) vale per la sua sequenza, non per le altre
@@ -604,6 +613,11 @@ async fn una_sequenza(seme: u64, dir: &Path) -> Result<(), String> {
 				if caso(4) == 0 {
 					m.istruzioni = format!("altre {}", caso(2));
 				}
+				// le immagini del messaggio, nella sua cartella: a turno finito non devono restare
+				let allegati = dir.join(format!("allegati-{}", turni.len()));
+				std::fs::create_dir_all(&allegati).unwrap();
+				std::fs::write(allegati.join("immagine-1.png"), b"x").unwrap();
+				m.allegati = Some(allegati);
 				let (a, r) = ascolto();
 				let s2 = s.clone();
 				turni.push((r, tokio::spawn(async move { s2.invia(m, a).await })));
@@ -667,5 +681,104 @@ async fn una_sequenza(seme: u64, dir: &Path) -> Result<(), String> {
 	if s.quante() != 0 {
 		return Err(format!("seme {seme}: l'attore non se n'è andato"));
 	}
+	for i in 0..turni.len() {
+		if dir.join(format!("allegati-{i}")).exists() {
+			return Err(format!("seme {seme}: le immagini del turno {i} sono rimaste"));
+		}
+	}
 	Ok(())
+}
+
+// ── la revisione di e140c64 ──
+
+/// 1: il primo messaggio va in ripiego e dietro ce n'è un altro in fila: anche lui va a `exec` (Err(Ripiego)), non riceve
+/// un'uscita finta.
+#[cfg(unix)]
+#[tokio::test]
+async fn col_ripiego_anche_i_messaggi_in_fila_vanno_a_exec() {
+	let s = Arc::new(Sessioni::default());
+	let fallisce = |testo: &str| {
+		let mut m = messaggio(&fixture("conversazione.jsonl"), "prov", false, testo);
+		m.programma = "sh".into();
+		m.args = vec!["-c".into(), "sleep 0.5; exit 1".into()];
+		m.versione = Some("t-ripiego-in-fila".into());
+		m
+	};
+	let (a1, r1) = ascolto();
+	let (a2, r2) = ascolto();
+	let s1 = s.clone();
+	let primo = tokio::spawn(async move { s1.invia(fallisce("ciao"), a1).await });
+	tokio::time::sleep(Duration::from_millis(100)).await;
+	let secondo = s.invia(fallisce("ancora"), a2).await;
+	assert!(primo.await.unwrap().is_err());
+	assert!(secondo.is_err(), "il messaggio in fila non è andato a exec");
+	assert!(r1.lock().unwrap().is_empty());
+	assert!(r2.lock().unwrap().is_empty(), "il messaggio in fila ha ricevuto righe dall'attore: {:?}", r2.lock().unwrap());
+}
+
+/// 3: turn/start senza risposta entro il tempo: il processo si spegne (e esce), il messaggio dopo riprende il thread in uno
+/// nuovo; Codex non può far partire il turno dopo che la pagina l'ha dato per non partito.
+#[cfg(unix)]
+#[tokio::test]
+async fn turn_start_senza_risposta_spegne_il_processo() {
+	let p = trascrizione_cambiata("senza-risposta", "conversazione.jsonl", |r| {
+		let i = r.iter().position(|l| l.contains("\"turn/start\"") && l.contains("PROVA-AZIONI")).unwrap();
+		let fine = i + 1 + r[i + 1..].iter().position(|l| l.starts_with("{\"dir\":\">\"")).unwrap();
+		r.drain(i + 1..fine);
+		r.extend(std::fs::read_to_string(fixture("ripresa.jsonl")).unwrap().lines().map(str::to_string));
+	});
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ciao"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	let vecchio = s.pid("prov").unwrap();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "PROVA-AZIONI"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	assert!(!vivo(vecchio), "turn/start senza risposta: il processo è rimasto acceso");
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ancora qui?"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	assert_eq!(uscite(&r), vec![(Some(0), Some(thread_registrato()))]);
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// 4: senza turn/started (o con turn/started perso) il turno ha l'id dalla risposta di turn/start, e finisce.
+#[tokio::test]
+async fn l_id_del_turno_arriva_anche_dalla_risposta_di_turn_start() {
+	let p = trascrizione_cambiata("senza-started", "conversazione.jsonl", |r| {
+		let i = r.iter().position(|l| l.contains("\"turn/start\"") && l.contains("\"text\":\"ciao\"")).unwrap();
+		let j = i + r[i..].iter().position(|l| l.contains("\"turn/started\"")).unwrap();
+		r.remove(j);
+	});
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ciao"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	assert_eq!(uscite(&r), vec![(Some(0), Some(thread_registrato()))]);
+	assert!(metodi(&r).contains(&"turn/completed".to_string()));
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// 5: lo stdout si chiude ma il processo resta vivo: si spegne (con l'albero) invece di restare acceso da solo.
+#[cfg(unix)]
+#[tokio::test]
+async fn stdout_chiuso_col_processo_vivo_lo_spegne() {
+	let dir = cartella("stdout-chiuso");
+	let file_pid = dir.join("pid");
+	let s = Sessioni::default();
+	let mut m = messaggio(&fixture("conversazione.jsonl"), "prov", false, "ciao");
+	m.programma = "sh".into();
+	m.args = vec!["-c".into(), format!("echo $$ > '{}'; exec 1>&-; exec sleep 30", file_pid.display())];
+	m.versione = Some("t-stdout-chiuso".into());
+	let (a, _r) = ascolto();
+	assert!(s.invia(m, a).await.is_err());
+	let pid: u32 = std::fs::read_to_string(&file_pid).unwrap().trim().parse().unwrap();
+	for _ in 0..100 {
+		if !vivo(pid) {
+			break;
+		}
+		tokio::time::sleep(Duration::from_millis(20)).await;
+	}
+	assert!(!vivo(pid), "il processo con lo stdout chiuso è rimasto acceso");
 }
