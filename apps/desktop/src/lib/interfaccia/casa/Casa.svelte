@@ -8,7 +8,7 @@
 	famiglia delle tessere di «I tuoi progetti», col suo nome e il suo stato, e un tocco apre «La pagina».
 -->
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import Icona from '../../aspetto/Icona.svelte';
 	import type { NomeIcona } from '../../aspetto/icone';
 	import { durata, ridotto, spostamento, token } from '../../aspetto/movimento';
@@ -122,6 +122,25 @@
 				easing: token('--curva-dissolvenza', el) || 'ease'
 			});
 		eraInAttesa = attesa;
+	});
+
+	// ---------- La casa riparte dall'inizio, sempre (#441, giudizio dell'app B-app1) ----------
+	// Col testo grande scorre tutta la finestra (`.app__corpo`), e il lavoro l'ha lasciata scorsa fino all'ultima richiesta. Tornando alla casa (un invio, poi
+	// «Nuova chat» o Ctrl N) la finestra aveva ancora il posto riservato all'avviso fermo (`--avvisi-riserva`, il margine sopra il campo): la pagina era più lunga
+	// di quanto ci vuole, lo scorrimento restava a metà (183-226 px) e la testata fuori dalla vista; finito il posto, lo scorrimento non torna da sé. La casa è una
+	// pagina che si comincia a leggere dall'alto: appena nasce la finestra torna in cima, e ancora al fotogramma dopo (quando il lavoro che se ne va ha lasciato
+	// il suo posto).
+	onMount(() => {
+		const corpo = document.querySelector<HTMLElement>('.app__corpo');
+		const inCima = (): void => {
+			if (corpo && corpo.scrollTop !== 0) corpo.scrollTo({ top: 0, behavior: 'instant' });
+		};
+		inCima();
+		const fotogramma = requestAnimationFrame(() => {
+			inCima();
+			requestAnimationFrame(inCima);
+		});
+		return () => cancelAnimationFrame(fotogramma);
 	});
 
 	// ---------- La riga dell'avviso fermo (#436, punto 3) ----------

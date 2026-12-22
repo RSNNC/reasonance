@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { computer, type Computer } from '../personas/computer';
 import { campo } from '../personas/percorsi';
-import { colonna, elenco, invia } from '../aiuti';
+import { allaCasaConIProgetti, colonna, elenco, invia } from '../aiuti';
 
 // La casa e gli avvisi col testo grande (#441, `percorso-v1.8.37`): i sette punti dell'incarico della direzione e le correzioni dopo il giudizio, sulla pagina
 // vera. Si guarda ciò che si vede (rettangoli, scorrimento, fuoco), non il testo del documento. Ogni prova cade sulla 2.2.6 (`af6280a`) per il difetto che
@@ -498,4 +498,102 @@ test.describe('punto 7 e V5: 1440×900 al 200%, l’avviso fermo nel lavoro', ()
 		const dopo = await page.evaluate(() => document.activeElement?.tagName ?? '');
 		expect(['BUTTON', 'A', 'TEXTAREA', 'SUMMARY']).toContain(dopo);
 	});
+});
+
+// ---------- B-app1 (giudizio dell'app): tornando alla casa dopo una chat, la casa riparte dall'inizio, sempre ----------
+
+for (const f of [
+	{ nome: '390x844', w: 390, h: 844 },
+	{ nome: '520x740', w: 520, h: 740 }
+] as const)
+	test.describe(`B-app1: tornare alla casa dopo una chat, al 200%, a ${f.nome}`, () => {
+		test.use({
+			viewport: { width: f.w, height: f.h },
+			hasTouch: true,
+			isMobile: true,
+			deviceScaleFactor: 2
+		});
+		for (const scena of ['sito-avviso', 'casa-avviso', 'sito'] as const)
+			test(`${scena}: con Ctrl N la casa riparte dall'inizio, la testata si vede, e nessun fotogramma ha la casa scorsa`, async ({
+				page
+			}) => {
+				await apri(page, scena, '200');
+				await campo(page).fill('Fammi una pagina di benvenuto');
+				await campo(page).press('Enter');
+				const dlg = page.getByRole('button', { name: /Crea e comincia/ });
+				await page.waitForTimeout(800);
+				if (await dlg.isVisible().catch(() => false)) await dlg.click();
+				await expect(page.locator('#turni > li.turno').last()).toBeVisible({ timeout: 15_000 });
+				await page.waitForTimeout(3000);
+				// il lavoro è scorso fino all'ultima richiesta
+				expect(
+					await page.evaluate(() => document.querySelector('.app__corpo')!.scrollTop),
+					'nel lavoro la finestra è scorsa'
+				).toBeGreaterThan(100);
+				// a ogni fotogramma, da Ctrl N in poi: la casa in vista non è mai scorsa
+				await page.evaluate(() => {
+					const w = window as unknown as { __casa: number[]; __fine: boolean };
+					w.__casa = [];
+					w.__fine = false;
+					const f = (): void => {
+						const casa = document.querySelector<HTMLElement>('#casa-inizio');
+						if (casa?.getClientRects().length)
+							w.__casa.push(Math.round(document.querySelector('.app__corpo')!.scrollTop));
+						if (!w.__fine) requestAnimationFrame(f);
+					};
+					requestAnimationFrame(f);
+				});
+				await page.keyboard.press('Control+n');
+				await expect(page.locator('#casa-inizio')).toBeVisible({ timeout: 10_000 });
+				await page.waitForTimeout(2500);
+				const dopo = await page.evaluate(() => {
+					const w = window as unknown as { __casa: number[]; __fine: boolean };
+					w.__fine = true;
+					const t = document.querySelector('.conversazione__testa')!.getBoundingClientRect();
+					return {
+						fotogrammi: w.__casa,
+						scorsa: document.querySelector('.app__corpo')!.scrollTop,
+						testataTop: t.top,
+						inBasso: document.documentElement.hasAttribute('data-avvisi-in-basso'),
+						riserva: document.documentElement.style.getPropertyValue('--avvisi-riserva')
+					};
+				});
+				await foto(page, `ritorno-${scena}-${f.nome}`);
+				expect(dopo.fotogrammi.length, 'ho visto la casa').toBeGreaterThan(5);
+				expect(
+					dopo.fotogrammi.filter((y) => y !== 0),
+					'fotogrammi con la casa scorsa'
+				).toEqual([]);
+				expect(dopo.scorsa, 'la casa è in cima').toBe(0);
+				expect(dopo.testataTop, 'la testata si vede').toBeGreaterThanOrEqual(0);
+				expect(dopo.inBasso, 'il posto del lavoro non resta nella casa').toBe(false);
+				expect(parseFloat(dopo.riserva || '0'), 'il posto riservato non resta nella casa').toBe(0);
+			});
+	});
+
+test('B-app1: dal menu «I tuoi progetti» la casa riparte dall’inizio, anche con l’avviso fermo al 200% (390×844)', async ({
+	browser
+}) => {
+	const contesto = await browser.newContext({
+		viewport: { width: 390, height: 844 },
+		hasTouch: true,
+		isMobile: true,
+		deviceScaleFactor: 2,
+		reducedMotion: 'reduce'
+	});
+	const page = await contesto.newPage();
+	await apri(page, 'sito-avviso', '200');
+	await campo(page).fill('Fammi una pagina di benvenuto');
+	await campo(page).press('Enter');
+	await expect(page.locator('#turni > li.turno').last()).toBeVisible({ timeout: 15_000 });
+	await page.waitForTimeout(3000);
+	await allaCasaConIProgetti(page);
+	await page.waitForTimeout(2500);
+	const dopo = await page.evaluate(() => ({
+		scorsa: document.querySelector('.app__corpo')!.scrollTop,
+		testataTop: document.querySelector('.conversazione__testa')!.getBoundingClientRect().top
+	}));
+	expect(dopo.scorsa, 'la casa è in cima').toBe(0);
+	expect(dopo.testataTop, 'la testata si vede').toBeGreaterThanOrEqual(0);
+	await contesto.close();
 });

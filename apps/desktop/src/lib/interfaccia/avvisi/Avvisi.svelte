@@ -180,7 +180,15 @@
 		const rimpila = (): void => {
 			cancelAnimationFrame(fotogramma);
 			fotogramma = requestAnimationFrame(() => {
-				if (pila?.querySelector('.avviso:not([data-esce])')) impila();
+				// anche senza carte in pila: il posto di prima (in basso, con il suo margine sopra il campo) non resta quando l'avviso fermo è diventato la riga
+				// della casa e la scena è cambiata (#441, B-app1)
+				const radice = document.documentElement;
+				if (
+					pila?.querySelector('.avviso:not([data-esce])') ||
+					radice.hasAttribute('data-avvisi-in-basso') ||
+					radice.hasAttribute('data-avvisi-sotto')
+				)
+					impila();
 			});
 		};
 		const osservaRadice = new MutationObserver(rimpila);
@@ -203,14 +211,15 @@
 		addEventListener('forma', rimpila);
 		addEventListener('resize', rimpila);
 		// #441: con un avviso fermo il posto si rimisura anche scorrendo: la testata «in vista» (intera) dipende da dove è scorsa la finestra, e la finestra
-		// si porta da sé sull'ultima richiesta dopo che l'avviso ha scelto il suo posto. Un fotogramma per volta; la chat non scorre per lui (`daScorrimento`)
-		let fotogrammaScorrimento = 0;
+		// si porta da sé sull'ultima richiesta dopo che l'avviso ha scelto il suo posto. Ma a scorrimento finito, non a metà gesto (giudizio dell'app, m-app2): la
+		// carta resta dov'è finché la finestra si muove (`--t-breve` senza uno scorrimento), poi cambia lato dentro la sua sfumatura; a metà gesto cambiava posto
+		// con la carta piena e passava sopra «Guarda la pagina» e i comandi del turno. La chat non scorre per lui (`daScorrimento`)
+		let attesaScorrimento: ReturnType<typeof setTimeout> | undefined;
 		const rimpilaScorrendo = (): void => {
-			if (fotogrammaScorrimento) return;
-			fotogrammaScorrimento = requestAnimationFrame(() => {
-				fotogrammaScorrimento = 0;
+			clearTimeout(attesaScorrimento);
+			attesaScorrimento = setTimeout(() => {
 				if (pila?.querySelector('.avviso[data-fermo]:not([data-esce])')) impila(true);
-			});
+			}, durata('--t-breve'));
 		};
 		document.addEventListener('scroll', rimpilaScorrendo, { capture: true, passive: true });
 		const smettiDiSeguire = seguiIlPuntatore();
@@ -230,7 +239,7 @@
 			osservaRisultato.disconnect();
 			removeEventListener('forma', rimpila);
 			removeEventListener('resize', rimpila);
-			cancelAnimationFrame(fotogrammaScorrimento);
+			clearTimeout(attesaScorrimento);
 			document.removeEventListener('scroll', rimpilaScorrendo, { capture: true });
 			smettiDiSeguire();
 			smettiDiSeguireIlGesto();

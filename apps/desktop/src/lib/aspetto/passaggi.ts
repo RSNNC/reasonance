@@ -122,8 +122,12 @@ export function progettiDopo(prima: ProgettiPrima): void {
 	});
 	const va = !prima.scorreva;
 	const d = prima.cima - pr.getBoundingClientRect().top;
+	// partono dall'opacità che hanno adesso, non dall'opacità piena: se la casa sta ancora arrivando (la riga dell'avviso fermo c'era già all'apertura) i
+	// progetti sono ancora trasparenti, e un'animazione che comincia a 1 li faceva comparire da soli per un fotogramma, prima di tutto il resto (#441, I-app1)
+	const ora = parseFloat(getComputedStyle(pr).opacity);
+	const da = Number.isFinite(ora) ? ora : 1;
 	if (ridotto())
-		pr.animate([{ opacity: va ? 1 : 0 }, { opacity: va ? 0 : 1 }], {
+		pr.animate([{ opacity: va ? da : 0 }, { opacity: va ? 0 : 1 }], {
 			duration: durata('--t-medio'),
 			easing: token(va ? '--curva-sfuma-via' : '--curva-dissolvenza') || 'ease'
 		});
@@ -131,7 +135,7 @@ export function progettiDopo(prima: ProgettiPrima): void {
 		pr.animate(
 			va
 				? [
-						{ translate: `0 ${d}px`, opacity: 1 },
+						{ translate: `0 ${d}px`, opacity: da },
 						{ opacity: 0, offset: 0.15 },
 						{ translate: '0 0', opacity: 0 }
 					]
