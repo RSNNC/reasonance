@@ -19,6 +19,14 @@ export const testoDiSistemaGemini = (b) =>
 export const strumentiDichiaratiGemini = (b) =>
 	(b.tools ?? []).flatMap((t) => t.functionDeclarations ?? []).map((f) => f.name);
 
+/** I blocchi `<tools>` che Codex scrive nei messaggi per lo sviluppatore (i modelli in «code mode»). */
+export const blocchiStrumentiCodex = (b) =>
+	(b.input ?? [])
+		.filter((m) => m.role === 'developer')
+		.flatMap((m) => (Array.isArray(m.content) ? m.content : []))
+		.map((p) => p.text ?? '')
+		.filter((t) => t.startsWith('<tools>'));
+
 /** Il server dell'anteprima come agy lo chiama: il nome del plugin, un trattino basso, il nome del server. */
 const SERVER_DI_AGY = 'reasonance_reasonance-browser';
 
@@ -32,7 +40,13 @@ export const STRUMENTI = {
 		JSON.stringify([b.tools ?? [], b.messages ?? []]).includes(
 			'mcp__reasonance-browser__browser_snapshot'
 		),
-	codex: (b) => JSON.stringify(b.tools ?? []).includes('browser_snapshot'),
+	// Codex: fra gli strumenti della richiesta (`tools`), o, coi modelli in «code mode» (`tool_mode: code_mode_only`, come
+	// gpt-6.3-astra, il primo dell'elenco che «Automatico» passa), nel blocco `<tools>` dei messaggi per lo sviluppatore, dove
+	// il server è un namespace differito (`- mcp__reasonance_browser`, con la sua descrizione se il server la dà) e la richiesta
+	// non ha `tools` (22/12/2026, giro intero della 2.3.0).
+	codex: (b) =>
+		JSON.stringify(b.tools ?? []).includes('browser_snapshot') ||
+		blocchiStrumentiCodex(b).some((t) => /^- mcp__reasonance_browser(:|$)/m.test(t)),
 	qwen: (b) =>
 		JSON.stringify([b.tools ?? [], b.messages ?? []]).includes(
 			'mcp__reasonance-browser__browser_snapshot'

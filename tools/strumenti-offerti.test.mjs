@@ -162,3 +162,51 @@ test('Claude, Codex, opencode: gli strumenti si leggono nell’elenco della rich
 	);
 	assert.equal(STRUMENTI.opencode({ tools: [] }), false);
 });
+
+// ── Codex coi modelli in «code mode» ─────────────────────────────────────────────────────────────────────────────────
+
+/** Il blocco `<tools>` di Codex 0.179 con gpt-6.3-astra (`tool_mode: code_mode_only`), copiato dalla richiesta registrata
+ *  dal finto modello nel giro intero della 2.3.0 (22/12/2026, codex-app-server:143): la richiesta non ha `tools`. */
+const TOOLS_CODE_MODE = `<tools>
+Deferred tool namespaces:
+- goals: Tools in the goals namespace.
+- mcp__reasonance_browser: This server is Reasonance's handle on the live preview. Reasonance is the desktop app you are running inside.
+- message_user: Ask the user questions.
+</tools>`;
+const richiestaCodeMode = (blocco) => ({
+	model: 'gpt-6.3-astra',
+	input: [
+		{
+			type: 'message',
+			role: 'developer',
+			content: [
+				{ type: 'input_text', text: '# Working inside Reasonance\nUse `browser_snapshot`.' }
+			]
+		},
+		{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: blocco }] },
+		{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] }
+	]
+});
+
+test('Codex in «code mode»: il server è un namespace differito nel blocco <tools>, senza `tools`: offerti', () => {
+	const b = richiestaCodeMode(TOOLS_CODE_MODE);
+	assert.equal(STRUMENTI.codex(b), true);
+	// il controllo di prima guardava solo `tools`, e diceva «manca» (il rosso del giro intero)
+	assert.equal(JSON.stringify(b.tools ?? []).includes('browser_snapshot'), false);
+	// e senza la descrizione del server (un server MCP che non la dà) la riga è solo il nome
+	assert.equal(
+		STRUMENTI.codex(richiestaCodeMode(TOOLS_CODE_MODE.replace(/: This server[^\n]*/, ''))),
+		true
+	);
+});
+
+test('Codex in «code mode» senza il server (non ancora collegato): non offerti, anche se le istruzioni nominano gli strumenti', () => {
+	const senza = TOOLS_CODE_MODE.split('\n')
+		.filter((l) => !l.includes('reasonance_browser'))
+		.join('\n');
+	assert.equal(STRUMENTI.codex(richiestaCodeMode(senza)), false);
+	assert.equal(
+		STRUMENTI.codex(richiestaCodeMode('<tools>\n- mcp__reasonance_browser_altro\n</tools>')),
+		false
+	);
+});

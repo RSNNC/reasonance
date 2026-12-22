@@ -14,6 +14,7 @@ import {
 	processiAppServer
 } from '../aiuti.js';
 import { avviaFinto } from '../finti.mjs';
+import { STRUMENTI } from '../strumenti-offerti.mjs';
 
 // #421 — Codex con `codex app-server` sull'app VERA, col finto modello nella casa di prova (niente account): UN processo per chat,
 // acceso per tutta la chat. Due messaggi nella stessa chat vanno allo stesso processo (lo si conta: i processi `codex app-server` con
@@ -133,14 +134,19 @@ async function aspettaRisposte(n, atteso = 'ok') {
 				// lo stesso thread: la richiesta del secondo messaggio porta anche il primo
 				const ultima = richieste(dir).at(-1);
 				expect(domandeNella(ultima)).toEqual(['hi', 'PROVA-AZIONI scrivi una nota']);
-				// le istruzioni di Reasonance e lo strumento dell'anteprima arrivano col thread (non più con `-c` di `exec`). Si guardano nella
-				// richiesta del primo messaggio: dal secondo l'interfaccia passa il primo modello dell'elenco della CLI («Automatico»), e col
-				// finto fornitore Codex 0.179 per quel modello non offre strumenti, con `exec` come con l'app-server (provato il 22/12/2026)
+				// le istruzioni di Reasonance e lo strumento dell'anteprima arrivano col thread (non più con `-c` di `exec`), e si guardano
+				// nella richiesta del primo messaggio. «Automatico» passa il primo modello dell'elenco della CLI quando l'elenco è arrivato
+				// (a macchina carica anche prima del primo messaggio): è un modello in «code mode», e lì Codex non mette lo strumento in
+				// `tools` ma elenca il server nel blocco `<tools>`. `STRUMENTI.codex` guarda in tutti e due i posti (22/12/2026)
 				const prima = richieste(dir).find((r) => domandeNella(r).includes('hi'));
 				expect(JSON.stringify((prima.input ?? []).filter((m) => m.role === 'developer'))).toContain(
 					'# Working inside Reasonance'
 				);
-				expect(JSON.stringify(prima.tools ?? [])).toContain('browser_snapshot');
+				// il modello nel confronto: se manca, il rosso dice con quale forma della richiesta
+				expect({ modello: prima.model, strumenti: STRUMENTI.codex(prima) }).toEqual({
+					modello: prima.model,
+					strumenti: true
+				});
 				// la nota l'ha scritta Codex, e «Che cosa ha fatto» lo dice come con `exec` (#374): il file e il comando
 				const progetto = (await chatInArchivio())[0].projectDir;
 				expect(readFileSync(join(progetto, 'nota.txt'), 'utf8')).toBe('hello\n');
