@@ -132,6 +132,7 @@
 	"rust_agent_primo_messaggio": "I couldn’t send the first message.",
 	"rust_agent_nessuna_sessione": "No active session ({session_id}).",
 	"rust_agent_non_accetta_input": "The process no longer accepts input.",
+	"rust_codex_livello_di_serie_sconosciuto": "Reasonance can’t determine the default thinking level for Codex. With “Automatic” selected, Codex may keep using the previous level in this conversation.",
 	"rust_codex_turno_non_partito": "Codex couldn’t start the turn: {e}",
 	"rust_devserver_cartella_non_esiste": "The project folder doesn’t exist.",
 	"rust_devserver_comando_vuoto": "The command is empty. Enter a command.",
