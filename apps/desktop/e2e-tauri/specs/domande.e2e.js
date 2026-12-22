@@ -204,7 +204,8 @@ after(() => finto?.ferma());
 					expect(await testo(await $('#turni .turno__chiede'))).toContain(
 						`${NOME[cli]} ti chiede: ${DOMANDA}`
 					);
-					expect(await testo(await $('#turni > li.turno .turno__esito'))).toContain(
+					// l'esito del turno della domanda, il primo (dopo la risposta ce n'è un secondo: `$` da solo ne vuole uno)
+					expect(await testo((await $$('#turni > li.turno .turno__esito'))[0])).toContain(
 						'Ti ha chiesto'
 					);
 					expect((await $$('.segno[data-aspetta]')).length).toBe(0);
@@ -269,27 +270,29 @@ after(() => finto?.ferma());
 		);
 
 		(sulPath('codex') ? it : it.skip)(
-			'Codex (canarino): request_user_input è offerto, e Codex lo rifiuta da sé in Default mode',
+			'Codex (canarino): dalla 0.179 request_user_input non è offerto, e la domanda arriva a parole',
 			async function () {
+				// Fino alla 0.173 Codex offriva `request_user_input` e lo rifiutava da sé («unavailable in Default mode»). La 0.179 non lo
+				// offre più, né con `exec` né con l'app-server (#421, provato il 22/12/2026 col finto modello): il canarino guarda che
+				// resti così. Se torna offerto, con l'app-server la richiesta del server la risolve il nucleo senza rispondere al posto
+				// della persona (`codex_app_server::risposta_alla_richiesta`), e questa prova va ripensata.
 				this.timeout(300_000);
 				await chatCon('codex');
 				const prima = new Set(corpi(dir));
 				await invia('PROVA-DOMANDA-STRUMENTO');
 				await browser.waitUntil(
 					async () =>
-						(await testo(await $('#turni'))).includes('PROCEDO-DA-SOLO') &&
+						(await testo(await $('#turni'))).includes('SENZA-STRUMENTO-DI-DOMANDA') &&
 						(await log().getAttribute('aria-busy')) === 'false',
 					{ timeout: 120_000, interval: 500, timeoutMsg: 'Codex non ha risposto' }
 				);
 				const nuovi = corpi(dir)
 					.filter((f) => !prima.has(f))
 					.map((f) => leggi(dir, f));
-				// il fatto su cui si regge la scelta di Codex: lo strumento c'è e dà errore; il flusso non ha una riga per la domanda
-				expect(nuovi.some((b) => strumenti(b).includes('request_user_input'))).toBe(true);
-				expect(JSON.stringify(nuovi)).toContain(
-					'request_user_input is unavailable in Default mode'
-				);
+				expect(nuovi.length).toBeGreaterThan(0);
+				expect(nuovi.some((b) => strumenti(b).includes('request_user_input'))).toBe(false);
 				expect((await $$('#turni .turno__chiede')).length).toBe(0);
+				expect(await testo(await $('#turni'))).not.toContain('PROCEDO-DA-SOLO');
 			}
 		);
 	}

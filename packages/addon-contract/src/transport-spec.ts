@@ -60,6 +60,43 @@ export const DELIVERY_BY_DIALECT: Readonly<Record<TransportDialect, TurnDelivery
 export type InterruptStyle = 'control-line' | 'kill';
 
 /**
+ * A process that stays alive for the whole chat (contract 0.10.0, #421), spoken by the host in a protocol from a CLOSED set:
+ * - `codex-app-server`: `codex app-server`, JSON-RPC on stdio (`initialize`, then `thread/start` or `thread/resume`, then one
+ *   `turn/start` per message; «Stop» is `turn/interrupt` and the process stays). Its notifications are read by the
+ *   `codex-cli` dialect, which turns them into the same events as `codex exec --json`.
+ */
+export type SessionServerProtocol = 'codex-app-server';
+
+/** The dialect that reads each session-server protocol: the page must not know which of the two did the work. */
+export const DIALECT_BY_SESSION_SERVER: Readonly<Record<SessionServerProtocol, TransportDialect>> =
+	{
+		'codex-app-server': 'codex-cli'
+	};
+
+/**
+ * The autonomous mode («yolo», the owner, 08/11/2026) the host opens the thread in. The contract accepts ONLY these values:
+ * no approvals, no sandbox, like `--dangerously-bypass-approvals-and-sandbox` on the `launch` side.
+ */
+export interface SessionServerAutonomy {
+	readonly approvalPolicy: 'never';
+	readonly sandbox: 'danger-full-access';
+}
+
+/**
+ * One process per chat instead of one per turn (#421). `launch` stays, and it is the FALLBACK: when the process does not
+ * start, does not answer `initialize`, cannot open the thread, or the CLI is older than `minVersion`, the host runs the turn
+ * with `launch` as before and writes it in the log.
+ */
+export interface SessionServerSpec {
+	readonly protocol: SessionServerProtocol;
+	/** Static argv, no placeholders (`["app-server"]`). */
+	readonly args: readonly string[];
+	/** The first CLI version whose protocol the host speaks (the schema is generated from that binary). */
+	readonly minVersion: string;
+	readonly autonomy: SessionServerAutonomy;
+}
+
+/**
  * MCP injection methods the host implements (`mcp_inject.rs`). `none` = this CLI gets no MCP.
  * - `argv-mcp-config`: `--mcp-config <json>` with claude's schema (claude, qoder);
  * - `argv-dot-notation`: `-c mcp_servers.<name>.url=…` (codex);
@@ -408,6 +445,8 @@ export interface TransportRecipe {
 	readonly dialect: TransportDialect;
 	readonly turnDelivery: TurnDelivery;
 	readonly interrupt: InterruptStyle;
+	/** One process for the whole chat (0.10.0, #421); `launch` is then the fallback. */
+	readonly sessionServer?: SessionServerSpec;
 	readonly mcpInject: McpInjectMethod;
 	/** How Reasonance's system instructions reach this CLI (#261). */
 	readonly systemInstructions: SystemInstructionsMethod;
@@ -1144,6 +1183,40 @@ export function validateTransportRecipe(
 	}
 
 	if (spec.access !== undefined) validateAccess(spec.access, dialect);
+
+	if (spec.sessionServer !== undefined) {
+		const s = spec.sessionServer;
+		if (!isRecord(s))
+			throw new TransportSpecError('sessionServer must be an object', 'sessionServer');
+		const protocol = oneOf<SessionServerProtocol>(
+			s.protocol,
+			['codex-app-server'],
+			'sessionServer.protocol'
+		);
+		if (DIALECT_BY_SESSION_SERVER[protocol] !== dialect) {
+			throw new TransportSpecError(
+				`protocol "${protocol}" is read by the "${DIALECT_BY_SESSION_SERVER[protocol]}" dialect — the fallback and the session server must speak to the same reader`,
+				'sessionServer.protocol'
+			);
+		}
+		const args = staticArgs(s.args, 'sessionServer.args');
+		if (args.length === 0) {
+			throw new TransportSpecError('sessionServer.args must not be empty', 'sessionServer.args');
+		}
+		const v = requireString(s.minVersion, 'sessionServer.minVersion');
+		if (!/^\d+\.\d+\.\d+$/.test(v)) {
+			throw new TransportSpecError(
+				'minVersion must be a full semver triple',
+				'sessionServer.minVersion'
+			);
+		}
+		if (!isRecord(s.autonomy)) {
+			throw new TransportSpecError('sessionServer.autonomy is required', 'sessionServer.autonomy');
+		}
+		// autonomous mode only: a recipe cannot open the thread asking for approvals the person never sees, or in a sandbox
+		oneOf(s.autonomy.approvalPolicy, ['never'], 'sessionServer.autonomy.approvalPolicy');
+		oneOf(s.autonomy.sandbox, ['danger-full-access'], 'sessionServer.autonomy.sandbox');
+	}
 
 	if (spec.login !== undefined) validateLogin(spec.login);
 

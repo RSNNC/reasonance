@@ -42,6 +42,8 @@ pub enum AgentLine {
 	Stderr { line: String },
 	/// Il processo è terminato (EOF su stdout).
 	Exit { code: Option<i32> },
+	/// Codex lavora con `exec` invece che col processo della chat (#421): perché, da scrivere nel registro.
+	Ripiego { motivo: String },
 }
 
 /// Un turno utente da scrivere sullo stdin: testo + eventuali immagini + documenti PDF (#58).
@@ -86,6 +88,8 @@ pub(crate) struct AgentProc {
 	/// Generazione dello spawn: distingue processi SUCCESSIVI sulla stessa sessione, così
 	/// il cleanup all'EOF del vecchio non rimuove dalla mappa il nuovo (race di #99/#97).
 	generation: u64,
+	/// Come riceve i turni: un processo a un turno solo non ha uno stdin vivo per «Ferma» (#421).
+	style: TurnStyle,
 }
 
 /// Contatore globale di generazione (monotono, condiviso da tutti gli spawn).
@@ -104,8 +108,9 @@ enum WriterMsg {
 /// Mappa sessione→processo condivisa tra i comandi Tauri e i task di cleanup.
 type SessionMap = Arc<Mutex<HashMap<String, AgentProc>>>;
 
+/// I processi delle CLI per chat (`.0`) e i processi di Codex che restano accesi per tutta la chat (`.1`, #421).
 #[derive(Default)]
-pub struct AgentState(pub(crate) SessionMap);
+pub struct AgentState(pub(crate) SessionMap, pub(crate) crate::codex_app_server::Sessioni);
 
 impl AgentState {
 	/// Abbatte TUTTE le CLI con i loro alberi e svuota la mappa, aspettando che sia fatto. Prima di
@@ -116,6 +121,7 @@ impl AgentState {
 		for p in tutte {
 			crate::processi::abbatti_albero_e_aspetta(p.child);
 		}
+		self.1.abbatti_tutte();
 	}
 }
 
@@ -327,7 +333,7 @@ fn start_agent_process(
 	// sullo stesso file di sessione (race di #99), senza dipendere dal timing del Drop.
 	let vecchia = sessions.lock().unwrap().insert(
 		session_id.to_string(),
-		AgentProc { child, turns, generation },
+		AgentProc { child, turns, generation, style: turn_style },
 	);
 	if let Some(old) = vecchia {
 		crate::processi::abbatti_albero(old.child);
@@ -410,6 +416,12 @@ fn interrupt_in(sessions: &SessionMap, session_id: &str) -> Result<(), String> {
 	let Some(proc) = map.get(session_id) else {
 		return Ok(());
 	};
+	// Un processo a un turno solo (Codex con `exec`, #421) non ha più uno stdin aperto: fermarlo è spegnerlo, come prima.
+	if proc.style != TurnStyle::ClaudeStreamJson {
+		drop(map);
+		stop_in(sessions, session_id);
+		return Ok(());
+	}
 	let rid = NEXT_CONTROL_ID.fetch_add(1, Ordering::Relaxed);
 	let line = serde_json::json!({
 		"type": "control_request",
@@ -537,7 +549,8 @@ pub async fn agent_start(
 	}
 	// Troppo vecchia per la ricetta (#378): non parte, e si dice perché. L'interfaccia non la lascia scegliere; qui si
 	// ricontrolla, così non dipende solo da lei.
-	crate::versione::controlla(ricetta, crate::claude::versione_per_il_lancio(&cli).await.as_deref())?;
+	let versione = crate::claude::versione_per_il_lancio(&cli).await;
+	crate::versione::controlla(ricetta, versione.as_deref())?;
 
 	// Gli argomenti dal modello di lancio della ricetta. Il messaggio sta negli argomenti solo per chi lo vuole lì
 	// (opencode, `{prompt}` in coda): gli altri lo leggono dallo stdin.
@@ -658,6 +671,56 @@ pub async fn agent_start(
 			Err(e) => eprintln!("[istruzioni] Antigravity parte senza la cartella-plugin di Reasonance: {e}"),
 		}
 	}
+	// #421 — Codex col processo della chat (`codex app-server`), se la ricetta lo dichiara: le istruzioni e il server MCP
+	// vanno nel thread, le immagini nel messaggio come file, il resto (account, chiave, coautore) nell'ambiente. Se non si può,
+	// si ripiega su `launch` qui sotto, come prima, e la pagina lo scrive nel registro.
+	if let Some(server) = ricetta
+		.session_server
+		.as_ref()
+		.filter(|s| s.protocol == crate::recipe::SessionServerProtocol::CodexAppServer)
+	{
+		let programma = crate::claude::resolve_program(&ricetta.binary).await;
+		let mut argomenti_immagini = Vec::new();
+		let mut testo = prompt.clone();
+		allega_le_immagini(ricetta.media.images, cwd.as_deref(), &images, &mut argomenti_immagini, &mut testo);
+		let immagini: Vec<String> = argomenti_immagini
+			.chunks(2)
+			.filter(|c| c.len() == 2 && c[0] == "-i")
+			.map(|c| c[1].clone())
+			.collect();
+		let canale = on_event.clone();
+		let ascolto: crate::codex_app_server::Ascolto = Arc::new(move |l| {
+			let _ = canale.send(l);
+		});
+		let richiesta = crate::codex_app_server::Richiesta {
+			chiave: &session_id,
+			riprendi: resume,
+			server,
+			programma: &programma,
+			versione: versione.as_deref(),
+			envs: &envs,
+			cwd: cwd.as_deref(),
+			istruzioni: &istruzioni,
+			mcp_url: if strumenti { mcp_url.as_deref() } else { None },
+			testo: &testo,
+			immagini: &immagini,
+			model: model.as_deref(),
+			effort: effort.as_deref(),
+		};
+		match crate::codex_app_server::turno_della_chat(&state.1, &richiesta, ascolto.clone()).await {
+			Ok(()) => return Ok(()),
+			Err(crate::codex_app_server::Esito::Ripiego(motivo)) => {
+				eprintln!("[codex] ripiego su exec: {motivo}");
+				ascolto(AgentLine::Ripiego { motivo });
+			}
+			Err(crate::codex_app_server::Esito::Errore(e)) => {
+				// il turno non è partito: lo si dice come quando `codex exec` usciva subito
+				ascolto(AgentLine::Stdout { line: parola!("rust_codex_turno_non_partito", e = e) });
+				ascolto(AgentLine::Exit { code: None });
+				return Ok(());
+			}
+		}
+	}
 	aggiungi_argomenti(&mut args, ricetta, extra);
 	envs.extend(crate::mcp_inject::opencode_config_env(opencode_cfg));
 
@@ -742,6 +805,8 @@ pub fn agent_stop(
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
 	stop_in(&state.0, &session_id);
+	// il processo di Codex della chat (#421): lasciare la chat lo spegne
+	state.1.ferma(&session_id);
 	Ok(())
 }
 
@@ -754,6 +819,11 @@ pub fn agent_interrupt(
 	state: State<'_, AgentState>,
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
+	// Codex col processo della chat (#421): `turn/interrupt`, e il processo resta per il messaggio dopo
+	if let Some(s) = state.1.trova(&session_id) {
+		s.ferma();
+		return Ok(());
+	}
 	interrupt_in(&state.0, &session_id)
 }
 

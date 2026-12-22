@@ -12,7 +12,13 @@
  * `collega()` durante l'inizializzazione e `ascolta()` al montaggio.
  */
 import { untrack } from 'svelte';
-import type { Adapter, AgentEvent, ImageAttachment } from '@reasonance/transport-contract';
+import type {
+	Adapter,
+	AgentEvent,
+	ImageAttachment,
+	RateLimitsEvent,
+	TokenUsageEvent
+} from '@reasonance/transport-contract';
 import type { ToolAction } from '@reasonance/addon-contract';
 import { avvisa } from '../avvisi.svelte';
 import { registra, registraErrore } from '../registro.svelte';
@@ -206,6 +212,12 @@ export class Turno {
 	turnStatus = $state('');
 	contextUsed = $state(0);
 	contextWindow = $state<number | undefined>(undefined);
+	/**
+	 * L'ultimo consumo di token del thread e gli ultimi limiti dell'abbonamento che la CLI ha detto (#421, Codex con
+	 * l'app-server): si tengono e basta, per #354. Nessuna parte dell'interfaccia li legge.
+	 */
+	consumo = $state.raw<TokenUsageEvent | undefined>(undefined);
+	limiti = $state.raw<RateLimitsEvent | undefined>(undefined);
 	/** L'annunciatore (#379): le frasi che il lettore di schermo deve sentire, che dopo un po' si tolgono. */
 	annunci = $state<{ id: number; testo: string }[]>([]);
 	copiedId = $state('');
@@ -1115,6 +1127,12 @@ export class Turno {
 			case 'usage':
 				if (e.contextTokens != null) this.contextUsed = e.contextTokens;
 				if (e.contextWindow != null) this.contextWindow = e.contextWindow;
+				break;
+			case 'token_usage':
+				this.consumo = e;
+				break;
+			case 'rate_limits':
+				this.limiti = e;
 				break;
 			case 'status':
 				break;

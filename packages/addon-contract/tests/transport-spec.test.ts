@@ -1068,3 +1068,55 @@ describe('0.9.0 — il livello di ragionamento: un segnaposto in più, e opencod
 		);
 	});
 });
+
+describe('0.10.0 — un processo per tutta la chat, col ripiego su `launch` (#421)', () => {
+	const SERVER = {
+		protocol: 'codex-app-server',
+		args: ['app-server'],
+		minVersion: '0.179.0',
+		autonomy: { approvalPolicy: 'never', sandbox: 'danger-full-access' }
+	} as const;
+	const CON_SERVER: TransportRecipe = { ...CODEX, sessionServer: SERVER };
+
+	it('Codex dichiara `codex app-server`, e `launch` resta (il ripiego)', () => {
+		expect(() => validateTransportRecipe(CON_SERVER, FIRST_PARTY)).not.toThrow();
+	});
+
+	it('il protocollo viene da un insieme chiuso', () => {
+		rifiuta({ ...CODEX, sessionServer: { ...SERVER, protocol: 'acp' } }, 'sessionServer.protocol');
+	});
+
+	it('il protocollo lo legge il dialetto della ricetta: un app-server di Codex non sta in una ricetta di opencode', () => {
+		rifiuta({ ...OPENCODE, sessionServer: SERVER }, 'sessionServer.protocol');
+	});
+
+	it('solo la modalità autonoma: niente approvazioni, niente sandbox', () => {
+		rifiuta(
+			{
+				...CODEX,
+				sessionServer: { ...SERVER, autonomy: { ...SERVER.autonomy, approvalPolicy: 'on-request' } }
+			},
+			'sessionServer.autonomy.approvalPolicy'
+		);
+		rifiuta(
+			{
+				...CODEX,
+				sessionServer: { ...SERVER, autonomy: { ...SERVER.autonomy, sandbox: 'workspace-write' } }
+			},
+			'sessionServer.autonomy.sandbox'
+		);
+		rifiuta(
+			{ ...CODEX, sessionServer: { ...SERVER, autonomy: undefined } },
+			'sessionServer.autonomy'
+		);
+	});
+
+	it('argomenti statici e una versione intera', () => {
+		rifiuta({ ...CODEX, sessionServer: { ...SERVER, args: ['{model}'] } }, 'sessionServer.args[0]');
+		rifiuta({ ...CODEX, sessionServer: { ...SERVER, args: [] } }, 'sessionServer.args');
+		rifiuta(
+			{ ...CODEX, sessionServer: { ...SERVER, minVersion: '0.179' } },
+			'sessionServer.minVersion'
+		);
+	});
+});

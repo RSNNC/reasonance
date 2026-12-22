@@ -9,6 +9,7 @@ import { tauriBridge, type AgentLine, type TauriBridge } from './tauri-adapter';
 import { dice, eventiAccessoPerso, segniDi, testoDaControllare } from './accesso-perso';
 import { conAzione } from './azioni';
 import { m } from '../paraglide/messages.js';
+import { registra } from '../registro.svelte';
 
 /** Il contratto minimo del parser per le CLI a id-catturato (antigravity, codex, opencode). */
 export interface CapturedIdParser {
@@ -28,6 +29,9 @@ export interface CapturedCliOptions {
 	/** true (opencode): exit 0 senza `done` = turno comunque riuscito (bug noto della CLI
 	 *  che può uscire prima dell'ultimo evento) → done ok, non un errore spaventoso. */
 	readonly exitZeroIsOk?: boolean;
+	/** Come si ferma il turno: `stop` (di serie) spegne il processo del turno; `interrupt` (Codex, #421) lo chiede al lato
+	 *  Rust, che ferma il turno nel processo della chat (`turn/interrupt`) o, col ripiego su `exec`, spegne il processo. */
+	readonly interruptVia?: 'stop' | 'interrupt';
 	readonly bridge?: TauriBridge;
 	readonly newSessionId?: () => string;
 }
@@ -60,6 +64,8 @@ export class CapturedIdCliAdapter implements Adapter {
 	/** Chiavi di turni finiti prima che la CLI assegnasse un id: per lei la conversazione non esiste, quindi il turno
 	 *  dopo ne apre una nuova invece di riprenderla (#200). */
 	private readonly nonAvviate = new Set<string>();
+	/** I ripieghi già scritti nel registro (#421): uno per motivo, non uno per messaggio. */
+	private readonly ripieghi = new Set<string>();
 
 	constructor(private readonly opts: CapturedCliOptions) {
 		this.bridge = opts.bridge ?? tauriBridge;
@@ -117,8 +123,7 @@ export class CapturedIdCliAdapter implements Adapter {
 		);
 		// «Ferma» arrivato mentre il processo partiva: l'arresto di allora può aver trovato il lato Rust ancora senza
 		// il processo (corsa vista dalla suite personas, 05/11/2026). Partito il processo, lo si ferma davvero.
-		if (state.interrupted && this.turns.get(key) === state)
-			await this.bridge.stop(key).catch(() => {});
+		if (state.interrupted && this.turns.get(key) === state) await this.ferma(key).catch(() => {});
 		return settledId;
 	}
 
@@ -126,7 +131,14 @@ export class CapturedIdCliAdapter implements Adapter {
 		const key = this.alias.get(sessionId) ?? sessionId;
 		const state = this.turns.get(key);
 		if (state) state.interrupted = true;
-		await this.bridge.stop(key);
+		await this.ferma(key);
+	}
+
+	/** «Ferma»: il processo del turno si spegne, o (Codex) il turno si ferma e il processo della chat resta (#421). */
+	private ferma(key: string): Promise<void> {
+		return this.opts.interruptVia === 'interrupt'
+			? this.bridge.interrupt(key)
+			: this.bridge.stop(key);
 	}
 
 	async stop(sessionId: string): Promise<void> {
@@ -157,6 +169,16 @@ export class CapturedIdCliAdapter implements Adapter {
 			}
 		} else if (line.kind === 'stderr') {
 			if (!state.accessoPerso) this.accessoPerso(key, state, line.line);
+		} else if (line.kind === 'ripiego') {
+			// il processo della chat non si è potuto usare: il turno va col modo di prima, e lo si scrive nel registro
+			if (!this.ripieghi.has(line.motivo)) {
+				this.ripieghi.add(line.motivo);
+				registra(
+					this.opts.displayName,
+					m.transport_cli_ripiego_registro({ nome: this.opts.displayName }),
+					line.motivo
+				);
+			}
 		} else if (line.kind === 'exit') {
 			const sessionId = state.parser.threadId() ?? key;
 			// la CLI non ha mai assegnato un id: la conversazione per lei non esiste

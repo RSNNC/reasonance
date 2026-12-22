@@ -28,6 +28,7 @@
  *  - `agent_message` arriva COMPLETO a fine item (niente delta) → un blocco testo per item.
  */
 import type { AgentEvent } from './events';
+import { CodexAppServerParser } from './codex-app-server';
 
 interface CodexItem {
 	id?: string;
@@ -60,6 +61,11 @@ export class CodexCliParser {
 	private capturedThreadId: string | null = null;
 	private plainLines: string[] = [];
 	private turnDone = false;
+	/**
+	 * Le righe di `codex app-server` (#421): JSON-RPC, con `method`. Il nucleo usa il processo della chat quando può e
+	 * ripiega su `exec` quando non può, e la pagina non deve saperlo: lo stesso lettore legge le due forme.
+	 */
+	private readonly appServer: CodexAppServerParser;
 
 	/** `prefix`: disambigua gli id fra TURNI diversi (ogni turno codex è un processo nuovo). */
 	constructor(
@@ -67,11 +73,12 @@ export class CodexCliParser {
 		private readonly prefix = ''
 	) {
 		this.sessionId = provisionalSessionId;
+		this.appServer = new CodexAppServerParser(provisionalSessionId, prefix);
 	}
 
 	/** Il thread id di codex, appena noto (= il session id vero da persistere/riprendere). */
 	threadId(): string | null {
-		return this.capturedThreadId;
+		return this.capturedThreadId ?? this.appServer.threadId();
 	}
 
 	/** Testo non-JSON accumulato (diagnostica in chiaro della CLI). */
@@ -82,7 +89,7 @@ export class CodexCliParser {
 
 	/** true se il turno ha già chiuso (turn.completed/failed): l'exit dopo è fisiologico. */
 	isTurnDone(): boolean {
-		return this.turnDone;
+		return this.turnDone || this.appServer.isTurnDone();
 	}
 
 	push(raw: string): AgentEvent[] {
@@ -99,6 +106,13 @@ export class CodexCliParser {
 			this.plainLines.push(line);
 			return [];
 		}
+		if (typeof v !== 'object' || v === null) {
+			this.plainLines.push(line);
+			return [];
+		}
+		// `codex app-server` (#421): le notifiche hanno `method`, la risposta dei limiti `risposta`
+		if ('method' in v || 'risposta' in v)
+			return this.appServer.pushJson(v as Record<string, unknown>);
 		switch (v.type) {
 			case 'thread.started':
 				if (v.thread_id) {

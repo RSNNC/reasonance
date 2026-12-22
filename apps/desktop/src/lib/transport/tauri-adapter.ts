@@ -19,7 +19,9 @@ import { preferences } from '../preferences.svelte';
 export type AgentLine =
 	| { kind: 'stdout'; line: string }
 	| { kind: 'stderr'; line: string }
-	| { kind: 'exit'; code: number | null };
+	| { kind: 'exit'; code: number | null }
+	/** Codex lavora con `exec` invece che col processo della chat (#421): perché, per il registro. */
+	| { kind: 'ripiego'; motivo: string };
 
 /** Confine verso l'IPC Tauri: iniettabile per testare l'adapter senza Tauri. */
 export interface TauriBridge {

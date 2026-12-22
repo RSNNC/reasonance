@@ -2,7 +2,17 @@ import { $, $$, browser, expect } from '@wdio/globals';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { campo, conClaude, log, perTesto } from '../aiuti.js';
+import {
+	aspettaAi,
+	campo,
+	conClaude,
+	log,
+	nuovaChat,
+	perTesto,
+	processiAppServer,
+	saltaPerCli,
+	sulPath
+} from '../aiuti.js';
 import { avviaFinto } from '../finti.mjs';
 
 // La giornata tipo (#426, regola 9 di CLAUDE.md): l'app VERA usata come la usa una persona, non come la prepara chi scrive la prova.
@@ -1117,5 +1127,51 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 			timeoutMsg: 'riportata col sito spento, il risultato non mostra la pagina spenta'
 		});
 		await foto('riportata-sito-spento');
+	});
+
+	// #421: la stessa giornata con Codex, che ora lavora con un processo per chat (`codex app-server`). Una chat nuova nel progetto, una
+	// domanda lenta, «Ferma» a metà (un gesto da persona impaziente), un'altra domanda nella stessa chat: un processo solo, sempre lo
+	// stesso; poi si cambia chat, e il processo di Codex si spegne (lasciare una chat ferma la sua AI). Alla fine, dopo il resto della
+	// giornata: la tessera del progetto riapre la sua ultima chat, e il passo «chiusa e riaperta» vuole quella di Claude.
+	const CON_CODEX =
+		'una chat con Codex nel progetto: «Ferma» a metà, un’altra domanda nello stesso processo, e cambiando chat si spegne (#421)';
+	it(CON_CODEX, async function () {
+		if (!sulPath('codex')) saltaPerCli(this, 'codex', CON_CODEX);
+		await nuovaChat();
+		await campo();
+		const pillola = (await $$('.conversazione__dove .testata__scelta'))[1];
+		await pillola.waitForClickable({ timeout: 10_000 });
+		await pillola.click();
+		await (await perTesto('#menu-ai .menu__voce b', 'Codex', { timeout: 30_000 })).click();
+		await aspettaAi('Codex');
+		const c = await campo();
+		await c.setValue('PROVA-LENTO 30 Che cosa c’è in questa cartella?');
+		await (await $('button[aria-label="Invia"]')).click();
+		await browser.waitUntil(
+			async () => (await (await log()).getAttribute('aria-busy')) === 'true',
+			{ timeout: 30_000, timeoutMsg: 'Codex non ha cominciato a lavorare' }
+		);
+		await pausa(1500);
+		await (await perTesto('#turni button', 'Ferma')).click();
+		await browser.waitUntil(
+			async () => (await (await log()).getAttribute('aria-busy')) === 'false',
+			{ timeout: 15_000, timeoutMsg: '«Ferma» non ha fermato Codex' }
+		);
+		const primo = processiAppServer();
+		assicura(primo.length === 1, `una chat con Codex, processi app-server: ${primo.length}`);
+		await (await campo()).setValue('Allora fammi solo un saluto');
+		await (await $('button[aria-label="Invia"]')).click();
+		await aspettaRisposta(2, { contiene: 'ok' });
+		assicura(
+			JSON.stringify(processiAppServer()) === JSON.stringify(primo),
+			`il secondo messaggio non è andato allo stesso processo: ${primo} → ${processiAppServer()}`
+		);
+		await foto('codex-due-domande-un-processo');
+		await nuovaChat();
+		await browser
+			.waitUntil(() => processiAppServer().length === 0, { timeout: 15_000, interval: 300 })
+			.catch(() => {
+				throw new Error(`cambiata chat, Codex è ancora acceso: ${processiAppServer()}`);
+			});
 	});
 });

@@ -6,6 +6,7 @@ mod archivio;
 mod audio;
 mod crash;
 mod claude;
+mod codex_app_server;
 mod da_fuori;
 mod dev_server;
 /// Diagnosi RAM (#235): strumenti di misura. FUORI dal binario di produzione — si compila solo

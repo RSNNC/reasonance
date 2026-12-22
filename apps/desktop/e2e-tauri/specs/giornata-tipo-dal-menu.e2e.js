@@ -2,7 +2,17 @@ import { $, $$, browser, expect } from '@wdio/globals';
 import { execFileSync } from 'node:child_process';
 import { readlinkSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { campo, conClaude, log, perTesto } from '../aiuti.js';
+import {
+	aspettaAi,
+	campo,
+	conClaude,
+	log,
+	nuovaChat,
+	perTesto,
+	processiAppServer,
+	saltaPerCli,
+	sulPath
+} from '../aiuti.js';
 import { avviaFinto } from '../finti.mjs';
 
 // La giornata tipo (#426), la seconda strada: l'app aperta **dal menu** del computer, come la apre chi non usa il terminale. Nessuna
@@ -317,5 +327,44 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 			timeout: 20_000,
 			timeoutMsg: 'la tessera non riporta alla chat del progetto con le sue due domande'
 		});
+	});
+
+	// #421: nel progetto nato dalla prima domanda, una chat con Codex (un processo per chat, `codex app-server`): due domande nello stesso
+	// processo, la seconda scritta mentre la prima è in corso (Invio a metà non la manda: parte a lavoro finito, e non apre un secondo processo).
+	const CON_CODEX =
+		'una chat con Codex nel progetto nuovo: la seconda domanda scritta mentre lavora parte dopo, nello stesso processo (#421)';
+	it(CON_CODEX, async function () {
+		if (!sulPath('codex')) saltaPerCli(this, 'codex', CON_CODEX);
+		await nuovaChat();
+		await campo();
+		const pillola = (await $$('.conversazione__dove .testata__scelta'))[1];
+		await pillola.waitForClickable({ timeout: 10_000 });
+		await pillola.click();
+		await (await perTesto('#menu-ai .menu__voce b', 'Codex', { timeout: 30_000 })).click();
+		await aspettaAi('Codex');
+		await (await campo()).setValue('PROVA-LENTO 4 Come si chiama questa cartella?');
+		await (await $('button[aria-label="Invia"]')).click();
+		await browser.waitUntil(
+			async () => (await (await log()).getAttribute('aria-busy')) === 'true',
+			{ timeout: 30_000, timeoutMsg: 'Codex non ha cominciato a lavorare' }
+		);
+		// la seconda domanda scritta mentre lavora, e Invio
+		await (await campo()).setValue('E quanti file ci sono?');
+		await browser.keys('Enter');
+		await aspettaRisposta(1, { contiene: 'ok' });
+		// Invio a metà non la perde e non la manda: a lavoro finito è ancora nel campo, e parte allo stesso processo
+		expect(await (await campo()).getValue()).toBe('E quanti file ci sono?');
+		const primo = processiAppServer();
+		expect(primo).toHaveLength(1);
+		await (await $('button[aria-label="Invia"]')).click();
+		await aspettaRisposta(2, { contiene: 'ok' });
+		expect(processiAppServer()).toEqual(primo);
+		await foto('codex-nel-progetto-nuovo');
+		await nuovaChat();
+		await browser
+			.waitUntil(() => processiAppServer().length === 0, { timeout: 15_000, interval: 300 })
+			.catch(() => {
+				throw new Error(`cambiata chat, Codex è ancora acceso: ${processiAppServer()}`);
+			});
 	});
 });

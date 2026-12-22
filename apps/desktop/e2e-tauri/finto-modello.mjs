@@ -634,6 +634,39 @@ function chat(res, j) {
 	]);
 }
 
+/** Una risposta dell'API Responses che chiama una funzione (`name`) con i suoi argomenti, e finisce lì (#421). */
+function chiamaUnaFunzione(res, risposta, id, callId, name, args, namespace) {
+	const chiamata = {
+		type: 'function_call',
+		id,
+		call_id: callId,
+		name,
+		...(namespace ? { namespace } : {}),
+		arguments: JSON.stringify(args),
+		status: 'completed'
+	};
+	return sse(
+		res,
+		[
+			{ type: 'response.created', response: risposta('in_progress', []) },
+			{
+				type: 'response.output_item.added',
+				output_index: 0,
+				item: { ...chiamata, arguments: '', status: 'in_progress' }
+			},
+			{
+				type: 'response.function_call_arguments.done',
+				item_id: id,
+				output_index: 0,
+				arguments: chiamata.arguments
+			},
+			{ type: 'response.output_item.done', output_index: 0, item: chiamata },
+			{ type: 'response.completed', response: risposta('completed', [chiamata]) }
+		],
+		true
+	);
+}
+
 function responses(res, j) {
 	// le parole della risposta: «ok», o quelle della domanda (#356, PROVA-DOMANDA…)
 	const finale =
@@ -670,7 +703,8 @@ function responses(res, j) {
 	// cambio di file, poi un comando qualunque); poi la risposta
 	const ingresso = j.input ?? [];
 	// PROVA-RAGIONA con Codex: un elemento `reasoning` col suo riassunto, poi il messaggio
-	if (chiedeRagionamento(ingresso.filter((i) => i.role === 'user'))) {
+	// solo se lo chiede l'ultima domanda della persona: nella stessa conversazione le domande dopo non ragionano (#421)
+	if (diceLaFrase(ingresso, RAGIONA)) {
 		const pensiero = {
 			type: 'reasoning',
 			id: 'rs_finto',
@@ -719,6 +753,69 @@ function responses(res, j) {
 		);
 	}
 	const fatti = ingresso.filter((i) => i.type === 'function_call_output').length;
+	// Gli elementi dopo l'ultima domanda della persona: le frasi-spia qui sotto valgono una volta per domanda (#421)
+	const ultimaDomanda = ingresso.findLastIndex(
+		(i) => i.role === 'user' && testoDi(i.content).trim() !== ''
+	);
+	const dopo = ingresso.slice(ultimaDomanda + 1);
+	const giaFatto = dopo.some((i) => i.type === 'function_call_output');
+	// PROVA-LENTO <secondi> con Codex (#421): il «modello» tarda prima di rispondere, per fermare il turno a metà («Ferma»)
+	const lento = Number(LENTO.exec(ultimaDellaPersona(ingresso))?.[1] ?? 0);
+	if (lento && !giaFatto && !j.__atteso) {
+		return void setTimeout(() => responses(res, { ...j, __atteso: true }), lento * 1000);
+	}
+	// PROVA-STRUMENTO con Codex (#421): il «modello» chiama lo strumento dell'anteprima che il server MCP offre. Codex 0.179 offre
+	// gli strumenti MCP dentro uno spazio di nomi (`{"type":"namespace","name":"mcp__reasonance_browser","tools":[…]}`), e la
+	// chiamata porta il nome dello strumento e il suo spazio; poi il «modello» risponde «ok»
+	const spazio = (j.tools ?? []).find(
+		(t) => t.type === 'namespace' && (t.tools ?? []).some((x) => x.name === 'browser_snapshot')
+	);
+	if (diceLaFrase(ingresso, 'PROVA-STRUMENTO') && !giaFatto && spazio)
+		return chiamaUnaFunzione(
+			res,
+			risposta,
+			'fc_anteprima',
+			'call_anteprima',
+			'browser_snapshot',
+			{},
+			spazio.name
+		);
+	// PROVA-CERCA con Codex (#421): il «modello» fa una ricerca sul web (lo strumento ospitato dall'API), poi risponde
+	if (diceLaFrase(ingresso, 'PROVA-CERCA')) {
+		const cerca = {
+			type: 'web_search_call',
+			id: 'ws_finto',
+			status: 'completed',
+			action: { type: 'search', query: 'orari biblioteca' }
+		};
+		return sse(
+			res,
+			[
+				{ type: 'response.created', response: risposta('in_progress', []) },
+				{
+					type: 'response.output_item.added',
+					output_index: 0,
+					item: { ...cerca, status: 'in_progress' }
+				},
+				{ type: 'response.output_item.done', output_index: 0, item: cerca },
+				{
+					type: 'response.output_item.added',
+					output_index: 1,
+					item: { ...item, status: 'in_progress', content: [] }
+				},
+				{
+					type: 'response.output_text.delta',
+					item_id: 'msg_finto',
+					output_index: 1,
+					content_index: 0,
+					delta: finale
+				},
+				{ type: 'response.output_item.done', output_index: 1, item },
+				{ type: 'response.completed', response: risposta('completed', [cerca, item]) }
+			],
+			true
+		);
+	}
 	// PROVA-DOMANDA-STRUMENTO (#356): il «modello» chiama lo strumento delle domande, se Codex glielo offre
 	const strumentoDomanda = strumentoDiDomanda(j);
 	if (fatti === 0 && diceLaFrase(ingresso, DOMANDA_STRUMENTO) && strumentoDomanda) {
@@ -808,13 +905,14 @@ function responses(res, j) {
 				content_index: 0,
 				part: { ...testo, text: '' }
 			},
-			{
+			// il testo arriva a pezzi, parola per parola, come da un modello vero (#421: l'app-server li inoltra uno per uno)
+			...(finale.match(/\S+\s*/g) ?? [finale]).map((delta) => ({
 				type: 'response.output_text.delta',
 				item_id: 'msg_finto',
 				output_index: 0,
 				content_index: 0,
-				delta: finale
-			},
+				delta
+			})),
 			{
 				type: 'response.output_text.done',
 				item_id: 'msg_finto',

@@ -15,6 +15,7 @@ const TURN_DONE =
 function fakeBridge() {
 	const starts: Array<{ sessionId: string; resume: boolean; cli?: string; effort?: string }> = [];
 	const stops: string[] = [];
+	const interrupts: string[] = [];
 	let onLine: ((l: AgentLine) => void) | undefined;
 	const bridge: TauriBridge = {
 		async start(args, cb) {
@@ -37,14 +38,16 @@ function fakeBridge() {
 				'un processo per turno: il livello va col turno, non con apply_flag_settings'
 			);
 		},
-		async interrupt() {
-			throw new Error('codex non usa la control-line di interrupt');
+		// #421: «Ferma» va al lato Rust, che ferma il turno nel processo della chat (`turn/interrupt`) o, col ripiego su
+		// `exec`, spegne il processo del turno
+		async interrupt(sid) {
+			interrupts.push(sid);
 		},
 		async stop(sid) {
 			stops.push(sid);
 		}
 	};
-	return { bridge, starts, stops, line: (l: AgentLine) => onLine?.(l) };
+	return { bridge, starts, stops, interrupts, line: (l: AgentLine) => onLine?.(l) };
 }
 
 test('send() si risolve col THREAD ID di codex; il turno dopo fa `exec resume <thread>`', async () => {
@@ -74,7 +77,7 @@ test('send() si risolve col THREAD ID di codex; il turno dopo fa `exec resume <t
 });
 
 test('interrupt col thread id raggiunge il PROCESSO (chiave provvisoria) → done cancelled', async () => {
-	const { bridge, stops, line } = fakeBridge();
+	const { bridge, stops, interrupts, line } = fakeBridge();
 	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
 	const events: AgentEvent[] = [];
 	adapter.onEvent((e) => events.push(e));
@@ -84,7 +87,8 @@ test('interrupt col thread id raggiunge il PROCESSO (chiave provvisoria) → don
 	const sid = await pending;
 
 	await adapter.interrupt(sid); // l'UI conosce solo il thread id
-	expect(stops).toEqual(['prov-1']); // …ma il kill va alla chiave del processo
+	expect(interrupts).toEqual(['prov-1']); // …ma «Ferma» va alla chiave del processo
+	expect(stops).toEqual([]); // e non lo spegne: col ripiego su exec lo spegne il lato Rust
 	line({ kind: 'exit', code: null });
 	const done = events.find((e) => e.type === 'done');
 	expect(done?.type === 'done' && done.status).toBe('cancelled');
@@ -171,4 +175,123 @@ test('#417 il livello va col lancio di ogni turno; Automatico non si passa', asy
 	expect(starts[0]?.effort).toBe('xhigh');
 	expect(starts[1]).toMatchObject({ resume: true });
 	expect(starts[1]?.effort).toBeUndefined();
+});
+
+// ── #421: `codex app-server`, le righe VERE di Codex 0.179.0 (le trascrizioni di `registra-codex-app-server.mjs`) ──
+
+import { vi } from 'vitest';
+import conversazione from '../../../packages/transport-contract/tests/fixtures/codex-app-server/conversazione.jsonl?raw';
+import senzaAccesso from '../../../packages/transport-contract/tests/fixtures/codex-app-server/senza-accesso.jsonl?raw';
+
+const TRASCRIZIONI: Record<string, string> = {
+	'conversazione.jsonl': conversazione,
+	'senza-accesso.jsonl': senzaAccesso
+};
+const registrate = (nome: string) =>
+	TRASCRIZIONI[nome]!.split('\n')
+		.filter((r) => r.trim())
+		.map(
+			(r) =>
+				JSON.parse(r) as {
+					dir: string;
+					msg: { method?: string; params?: { input?: { text: string }[] } };
+				}
+		);
+
+/** Le notifiche che il lato Rust inoltra per il turno che comincia col messaggio `testo`. */
+function notificheDel(nome: string, testo: string): string[] {
+	const righe = registrate(nome);
+	const i = righe.findIndex(
+		(r) =>
+			r.dir === '>' && r.msg.method === 'turn/start' && r.msg.params?.input?.[0]?.text === testo
+	);
+	const out: string[] = [];
+	for (const r of righe.slice(i + 1)) {
+		if (r.dir === '>' && r.msg.method === 'turn/start') break;
+		if (r.dir === '<' && r.msg.method) out.push(JSON.stringify(r.msg));
+	}
+	return out;
+}
+
+test('#421 app-server: due messaggi nello stesso processo, senza uscite; azioni, testo e fine come con exec', async () => {
+	const { bridge, starts, line } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
+	const events: AgentEvent[] = [];
+	adapter.onEvent((e) => events.push(e));
+
+	const primo = adapter.send({ prompt: 'ciao', channel: 'cli', cli: 'codex' });
+	for (const l of notificheDel('conversazione.jsonl', 'ciao')) line({ kind: 'stdout', line: l });
+	const sid = await primo;
+	expect(sid).not.toBe('prov-1');
+	expect(events.filter((e) => e.type === 'done').map((e) => e.status)).toEqual(['ok']);
+
+	// il secondo messaggio: nessuna uscita in mezzo (il processo resta acceso), la chiave è il thread
+	const secondo = adapter.send({ prompt: 'PROVA-AZIONI', sessionId: sid });
+	expect(starts[1]).toMatchObject({ sessionId: sid, resume: true });
+	for (const l of notificheDel('conversazione.jsonl', 'PROVA-AZIONI'))
+		line({ kind: 'stdout', line: l });
+	expect(await secondo).toBe(sid);
+	const azioni = events
+		.filter((e): e is Extract<AgentEvent, { type: 'tool_use' }> => e.type === 'tool_use')
+		.map((e) => e.action);
+	expect(azioni).toEqual([
+		expect.objectContaining({ kind: 'edit-file', paths: [expect.stringContaining('nota.txt')] }),
+		expect.objectContaining({ kind: 'run-command', command: "/bin/bash -lc 'echo ciao'" })
+	]);
+	expect(events.filter((e) => e.type === 'done').map((e) => e.status)).toEqual(['ok', 'ok']);
+	expect(events.some((e) => e.type === 'error')).toBe(false);
+	expect(events.every((e) => e.sessionId === sid)).toBe(true);
+});
+
+test('#421 app-server: «Ferma» chiede di fermare il turno, che finisce cancellato senza errori', async () => {
+	const { bridge, interrupts, stops, line } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
+	const events: AgentEvent[] = [];
+	adapter.onEvent((e) => events.push(e));
+	const sid = '01a29d22-0000-7000-8000-000000000000';
+	void adapter.send({ prompt: 'PROVA-LENTO 20', sessionId: sid });
+	// «Ferma» mentre il turno parte: lo chiede subito, e di nuovo appena il lato Rust ha il turno (il lato Rust lo ricorda)
+	await adapter.interrupt(sid);
+	expect(new Set(interrupts)).toEqual(new Set([sid]));
+	expect(stops).toEqual([]);
+	for (const l of notificheDel('conversazione.jsonl', 'PROVA-LENTO 20'))
+		line({ kind: 'stdout', line: l });
+	expect(events.filter((e) => e.type === 'done').map((e) => e.status)).toEqual(['cancelled']);
+	expect(events.some((e) => e.type === 'error')).toBe(false);
+});
+
+test('#421 app-server senza accesso: al primo avviso la chat dice «accesso perso» e il processo si spegne', async () => {
+	const { bridge, stops, line } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
+	const events: AgentEvent[] = [];
+	adapter.onEvent((e) => events.push(e));
+	void adapter.send({ prompt: 'ciao' });
+	for (const l of notificheDel('senza-accesso.jsonl', 'ciao')) line({ kind: 'stdout', line: l });
+	const errori = events.filter((e) => e.type === 'error');
+	expect(errori).toHaveLength(1);
+	expect(errori[0]).toMatchObject({ code: 'access_lost' });
+	expect(stops).toEqual(['prov-1']);
+});
+
+test('#421 il ripiego su exec si scrive nel registro, una volta per motivo', async () => {
+	const registro = await import('../src/lib/registro.svelte');
+	const spia = vi.spyOn(console, 'info').mockImplementation(() => {});
+	const { bridge, line } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
+	const prima = registro.registro.length;
+	void adapter.send({ prompt: 'ciao' });
+	line({ kind: 'ripiego', motivo: 'codex 0.150.0 è più vecchia di 0.179.0' });
+	line({ kind: 'stdout', line: THREAD });
+	line({ kind: 'stdout', line: TURN_DONE });
+	line({ kind: 'exit', code: 0 });
+	void adapter.send({ prompt: 'ancora', sessionId: '019f5277-a599-7512-9bb4-808609af998a' });
+	line({ kind: 'ripiego', motivo: 'codex 0.150.0 è più vecchia di 0.179.0' });
+	const nuove = registro.registro.slice(prima);
+	expect(nuove).toHaveLength(1);
+	expect(nuove[0]).toMatchObject({
+		area: 'Codex',
+		dettaglio: 'codex 0.150.0 è più vecchia di 0.179.0'
+	});
+	expect(nuove[0]!.testo).toContain('Codex');
+	spia.mockRestore();
 });

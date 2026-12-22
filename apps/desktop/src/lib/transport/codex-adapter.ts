@@ -14,6 +14,8 @@ export class CodexCliAdapter extends CapturedIdCliAdapter {
 			displayName: 'Codex',
 			loginHint: m.transport_codex_login_hint(),
 			makeParser: (id, prefix) => new CodexCliParser(id, prefix),
+			// «Ferma» ferma il turno nel processo della chat (`codex app-server`, #421); col ripiego su `exec` lo spegne
+			interruptVia: 'interrupt',
 			...options
 		});
 	}
