@@ -11,7 +11,8 @@
  * - «MUTO»: `turn/start` non riceve mai risposta. «SENZA-STARTED»: il turno non manda `turn/started` (l'id è solo nella
  *   risposta). «CHIUDI-STDOUT»: chiude lo stdout e resta acceso (il nucleo deve spegnerlo). «ERRORE»: `turn/start` risponde
  *   con un errore (il turno non parte, il processo resta). «COMPLETO-PRESTO»: il turno finisce prima della risposta a
- *   `turn/start`, che arriva dopo 700 ms, e senza `turn/started`.
+ *   `turn/start`, che arriva dopo 700 ms, e senza `turn/started`. «COMPLETO-ERRORE»: il turno finisce, poi `turn/start`
+ *   risponde con un errore. «SENZA-ID»: la risposta a `turn/start` non ha l'id del turno, e non c'è `turn/started`.
  * - Dopo ogni turno finito, a volte, una riga di stderr e un `turn/completed` ripetuto di un turno vecchio (notifiche tardive).
  * - `FINTO_VIOLAZIONI=<file>`: ci scrive ogni violazione (un `turn/start` con un turno ancora in volo nello stesso thread).
  * - `FINTO_PID=<file>`: ci aggiunge il suo pid all'avvio (la prova guarda che nessuno resti acceso).
@@ -103,6 +104,17 @@ createInterface({ input: process.stdin }).on('line', (riga) => {
 			}
 			if (testo.includes('ERRORE'))
 				return scrivi({ id: m.id, error: { code: -32600, message: 'turn/start refused' } });
+			if (testo.includes('COMPLETO-ERRORE')) {
+				inVolo.set(t, { id, modo: 'presto' });
+				finisci(t, id, 'completed');
+				return scrivi({ id: m.id, error: { code: -32603, message: 'turn/start failed late' } });
+			}
+			if (testo.includes('SENZA-ID')) {
+				inVolo.set(t, { id, modo: 'presto' });
+				scrivi({ id: m.id, result: {} });
+				setTimeout(() => finisci(t, id, 'completed'), caso() * RITARDO);
+				return;
+			}
 			if (testo.includes('COMPLETO-PRESTO')) {
 				inVolo.set(t, { id, modo: 'presto' });
 				finisci(t, id, 'completed');

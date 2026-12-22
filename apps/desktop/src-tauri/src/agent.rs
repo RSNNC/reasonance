@@ -755,13 +755,22 @@ pub async fn agent_start(
 		// le sue righe e la sua uscita); un errore è il ripiego su `exec`
 		match state.1.invia(richiesta, ascolto.clone()).await {
 			Ok(()) => return Ok(()),
-			Err(crate::codex_app_server::Rinvio { motivo, prima, dopo }) => {
+			Err(crate::codex_app_server::Rinvio { motivo, prima, dopo, generazione }) => {
 				eprintln!("[codex] ripiego su exec: {motivo}");
 				ascolto(AgentLine::Ripiego { motivo });
 				// i messaggi che erano in fila vanno a `exec` uno alla volta, nell'ordine: si aspetta che quello davanti sia
 				// finito (il suo processo è uscito, o non è nemmeno partito)
 				if let Some(prima) = prima {
 					let _ = prima.await;
+				}
+				// nel frattempo «Ferma» o la chat lasciata: il messaggio non parte, quello dietro sì (non partirà neanche lui), e
+				// la pagina chiude il turno come fermato
+				if !state.1.rinvio_vale(&session_id, generazione) {
+					if let Some(d) = dopo {
+						let _ = d.send(());
+					}
+					ascolto(AgentLine::Exit { code: None, thread: None, chat: false });
+					return Ok(());
 				}
 				dopo_il_ripiego = dopo;
 			}
@@ -856,8 +865,9 @@ pub fn agent_stop(
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
 	stop_in(&state.0, &session_id);
-	// il processo di Codex della chat (#421): lasciare la chat lo spegne
+	// il processo di Codex della chat (#421): lasciare la chat lo spegne, e i messaggi rinviati a `exec` in attesa non partono
 	state.1.chiudi(&session_id);
+	state.1.nuova_generazione(&session_id);
 	Ok(())
 }
 
@@ -870,7 +880,9 @@ pub fn agent_interrupt(
 	state: State<'_, AgentState>,
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
-	// Codex col processo della chat (#421): «Ferma» va all'attore della chat (il turno di adesso, o quello che sta partendo)
+	// Codex col processo della chat (#421): i messaggi rinviati a `exec` in attesa non partono; «Ferma» va all'attore della chat
+	// (il turno di adesso, o quello che sta partendo)
+	state.1.nuova_generazione(&session_id);
 	if state.1.ferma(&session_id) {
 		return Ok(());
 	}

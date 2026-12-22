@@ -554,7 +554,8 @@ async fn due_invii_insieme_un_solo_app_server_e_in_fila() {
 /// 200 sequenze casuali di Invia, Ferma, Chiudi, morte del processo e notifiche tardive, contro il finto con stato. Dalla
 /// revisione di e140c64 anche: turn/start senza risposta, un turno senza turn/started, lo stdout chiuso col processo vivo,
 /// le immagini di ogni messaggio; da quella di e8b6e57: turn/start rifiutato, un turno finito prima della risposta a
-/// turn/start, e i messaggi rinviati a `exec` che non partono mai insieme. Le invarianti: mai due turn/start in volo nello stesso thread (lo controlla il finto),
+/// turn/start, e i messaggi rinviati a `exec` che non partono mai insieme; da quella di 98676de: la risposta senza l'id del
+/// turno, il turno finito prima di una risposta d'errore, e i rinvii fermati da «Ferma» o dalla chat lasciata. Le invarianti: mai due turn/start in volo nello stesso thread (lo controlla il finto),
 /// ogni turno partito per la pagina riceve esattamente UN'uscita, nessun processo resta acceso, nessuna cartella di
 /// immagini resta.
 #[cfg(unix)]
@@ -599,13 +600,15 @@ async fn una_sequenza(seme: u64, dir: &Path) -> Result<(), String> {
 	for _ in 0..passi {
 		match caso(10) {
 			0..=4 => {
-				let testo = match caso(34) {
+				let testo = match caso(38) {
 					0..=9 => "LENTO",
 					10..=12 => "SENZA-STARTED",
 					13 => "CHIUDI-STDOUT",
 					14 => "MUTO",
 					15 | 16 => "ERRORE",
 					17 | 18 => "COMPLETO-PRESTO",
+					19 | 20 => "COMPLETO-ERRORE",
+					21 | 22 => "SENZA-ID",
 					_ => "ciao",
 				};
 				let mut m = messaggio(Path::new("-"), "prov", false, testo);
@@ -629,10 +632,14 @@ async fn una_sequenza(seme: u64, dir: &Path) -> Result<(), String> {
 				turni.push((r, tokio::spawn(async move { s2.invia(m, a).await })));
 			}
 			5 | 6 => {
+				// come `agent_interrupt`
+				s.nuova_generazione("prov");
 				s.ferma("prov");
 			}
 			7 => {
+				// come `agent_stop`
 				s.chiudi("prov");
+				s.nuova_generazione("prov");
 			}
 			8 => {
 				// la morte del processo
@@ -656,10 +663,18 @@ async fn una_sequenza(seme: u64, dir: &Path) -> Result<(), String> {
 				ripieghi.insert(i);
 				let attivi = in_exec.clone();
 				let sovrapposti = sovrapposti.clone();
+				let s2 = s.clone();
 				esecuzioni.push(tokio::spawn(async move {
-					let Rinvio { prima, dopo, .. } = rinvio;
+					let Rinvio { prima, dopo, generazione, .. } = rinvio;
 					if let Some(p) = prima {
 						let _ = p.await;
+					}
+					// come `agent_start`: dopo «Ferma» o la chat lasciata il messaggio non parte, e passa il testimone
+					if !s2.rinvio_vale("prov", generazione) {
+						if let Some(d) = dopo {
+							let _ = d.send(());
+						}
+						return;
 					}
 					if attivi.fetch_add(1, Ordering::SeqCst) > 0 {
 						sovrapposti.fetch_add(1, Ordering::SeqCst);
@@ -897,4 +912,106 @@ async fn col_ripiego_i_messaggi_in_fila_vanno_a_exec_uno_alla_volta() {
 	// il secondo non parte nemmeno (il suo `exec` fallisce): il terzo parte lo stesso
 	drop(rinvii[1].dopo.take());
 	assert!(tokio::time::timeout(Duration::from_secs(1), &mut prima3).await.is_ok());
+}
+
+// ── la revisione di 98676de ──
+
+/// Il turno «ciao» della trascrizione vera, rimaneggiato da `cambia` (le sue righe arrivate, fino alla richiesta dopo).
+fn turno_ciao_cambiato(nome: &str, cambia: impl FnOnce(&mut Vec<String>)) -> PathBuf {
+	trascrizione_cambiata(nome, "conversazione.jsonl", |r| {
+		let i = r.iter().position(|l| l.contains("\"turn/start\"") && l.contains("\"text\":\"ciao\"")).unwrap();
+		let fine = i + 1 + r[i + 1..].iter().position(|l| l.starts_with("{\"dir\":\">\"")).unwrap();
+		let mut turno: Vec<String> = r.drain(i + 1..fine).collect();
+		turno.retain(|l| !l.contains("\"turn/started\""));
+		cambia(&mut turno);
+		for (j, l) in turno.into_iter().enumerate() {
+			r.insert(i + 1 + j, l);
+		}
+	})
+}
+
+/// La risposta a turn/start del turno: la riga e il suo id JSON-RPC.
+fn la_risposta(turno: &[String]) -> usize {
+	turno.iter().position(|l| l.contains("\"result\":{\"turn\"")).unwrap()
+}
+
+/// 2: la risposta a turn/start è arrivata senza l'id del turno (e senza turn/started): il turn/completed che viene dopo
+/// chiude il turno di adesso.
+#[tokio::test]
+async fn senza_id_dopo_la_risposta_il_turn_completed_chiude_il_turno() {
+	let p = turno_ciao_cambiato("senza-id", |t| {
+		let i = la_risposta(t);
+		let mut v: Value = serde_json::from_str(&t[i]).unwrap();
+		v["msg"]["result"] = json!({});
+		t[i] = v.to_string();
+	});
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ciao"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	assert_eq!(uscite(&r), vec![(Some(0), Some(thread_registrato()))]);
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// 3: il turno è finito (turn/completed) ma la risposta a turn/start è un errore: il turno è partito, conta nel thread, e
+/// finisce normalmente.
+#[tokio::test]
+async fn finito_prima_di_una_risposta_d_errore_il_turno_e_partito() {
+	let p = turno_ciao_cambiato("finito-poi-errore", |t| {
+		let k = t.iter().position(|l| l.contains("\"turn/completed\"")).unwrap();
+		let completo = t.remove(k);
+		let i = la_risposta(t);
+		let mut v: Value = serde_json::from_str(&t[i]).unwrap();
+		let id = v["msg"]["id"].clone();
+		v["msg"] = json!({ "id": id, "error": { "code": -32603, "message": "turn/start failed late" } });
+		t[i] = v.to_string();
+		t.insert(i, completo);
+	});
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ciao"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	assert_eq!(uscite(&r), vec![(Some(0), Some(thread_registrato()))]);
+	assert!(metodi(&r).contains(&"turn/completed".to_string()));
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// 1: col ripiego, un messaggio in fila che ha avuto «Ferma» non va a exec: riceve la sua uscita (fermato).
+#[cfg(unix)]
+#[tokio::test]
+async fn col_ripiego_un_messaggio_fermato_non_va_a_exec() {
+	let s = Arc::new(Sessioni::default());
+	let fallisce = |testo: &str| {
+		let mut m = messaggio(&fixture("conversazione.jsonl"), "prov", false, testo);
+		m.programma = "sh".into();
+		m.args = vec!["-c".into(), "sleep 0.5; exit 1".into()];
+		m.versione = Some("t-ripiego-fermato".into());
+		m
+	};
+	let (a1, _r1) = ascolto();
+	let (a2, r2) = ascolto();
+	let s1 = s.clone();
+	let primo = tokio::spawn(async move { s1.invia(fallisce("primo"), a1).await });
+	tokio::time::sleep(Duration::from_millis(100)).await;
+	let s2 = s.clone();
+	let secondo = tokio::spawn(async move { s2.invia(fallisce("secondo"), a2).await });
+	tokio::time::sleep(Duration::from_millis(50)).await;
+	s.ferma("prov");
+	let _ = primo.await.unwrap();
+	assert!(secondo.await.unwrap().is_ok(), "il messaggio fermato è andato a exec");
+	assert_eq!(uscite(&r2).len(), 1);
+}
+
+/// 1 (revisione di 98676de): «Ferma» o la chat lasciata fanno crescere la generazione: un rinvio di prima non vale più, uno
+/// nuovo sì e non aspetta la catena vecchia.
+#[test]
+fn ferma_e_chiudi_fanno_cadere_i_rinvii_in_attesa() {
+	let s = Sessioni::default();
+	let vecchio = in_fila_per_exec(&s.testimoni, "prov", "x".into());
+	assert!(s.rinvio_vale("prov", vecchio.generazione));
+	s.nuova_generazione("prov");
+	assert!(!s.rinvio_vale("prov", vecchio.generazione), "un rinvio di prima di «Ferma» varrebbe ancora");
+	let nuovo = in_fila_per_exec(&s.testimoni, "prov", "x".into());
+	assert!(nuovo.prima.is_none(), "il rinvio nuovo aspetterebbe la catena caduta");
+	assert!(s.rinvio_vale("prov", nuovo.generazione));
 }
