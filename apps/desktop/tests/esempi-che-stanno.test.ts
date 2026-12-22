@@ -305,3 +305,36 @@ test('#441 B1: i progetti che vanno sotto il campo (o tornano) scivolano e sfuma
 	radice.removeAttribute('data-casa-scorre');
 	progettiDopo(senza);
 });
+
+test('#441 B1: col movimento pieno i progetti scivolano (translate) e sfumano, con meno movimento solo la dissolvenza', () => {
+	const radice = document.documentElement;
+	const casa = formaStretta();
+	casa.insertAdjacentHTML(
+		'beforeend',
+		'<section class="casa__progetti" style="display:block;height:60px">I tuoi progetti</section>'
+	);
+	const progetti = scena.querySelector<HTMLElement>('.casa__progetti')!;
+	const giro = (movimento: 'ridotto' | null): KeyframeEffect => {
+		for (const a of progetti.getAnimations()) a.cancel();
+		radice.removeAttribute('data-casa-scorre');
+		if (movimento) radice.setAttribute('data-movimento', movimento);
+		else radice.removeAttribute('data-movimento');
+		const prima = progettiPrima();
+		radice.setAttribute('data-casa-scorre', '');
+		progetti.style.marginTop = '40px';
+		progettiDopo(prima);
+		return progetti.getAnimations()[0]!.effect as KeyframeEffect;
+	};
+	const pieno = giro(null).getKeyframes();
+	expect(
+		pieno.some((k) => 'translate' in k && k.translate !== 'none'),
+		'scivolano'
+	).toBe(true);
+	expect(pieno.length, 'sfumano subito, poi arrivano al loro posto').toBe(3);
+	const ridotto = giro('ridotto').getKeyframes();
+	expect(
+		ridotto.some((k) => 'translate' in k && k.translate !== 'none'),
+		'con meno movimento non si spostano'
+	).toBe(false);
+	expect(ridotto.map((k) => k.opacity)).toEqual(['1', '0']);
+});

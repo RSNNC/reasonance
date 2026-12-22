@@ -167,8 +167,22 @@ test.describe('a P14 e b22: il nome del progetto non alza la riga', () => {
 		expect(h1['flex-shrink']).toBe('1');
 		expect(['0px', '0%']).toContain(h1['flex-basis']);
 		const nome = await stile(page, '.testata__progetto', ['max-width', 'text-align']);
-		expect(nome['max-width']).toBe('100%');
+		// #441 (punto 4, `percorso-v1.8.37`): il bottone del nome non ha più `max-width: 100%`: col margine negativo del foglio per la freccia toglieva 8 px
+		// alla riga e mandava la freccia a capo da sola (360×640 al 200%). Il bottone è un blocco in `h1`, che ha già `min-width: 0` e il suo spazio: non esce
+		expect(nome['max-width']).toBe('none');
 		expect(nome['text-align']).toMatch(/^(start|left)$/);
+		// il bottone ha un margine negativo (la sua zona di tocco): oltre quello non esce dal suo h1
+		const sulla = await page.evaluate(() => {
+			const el = document.querySelector<HTMLElement>('.testata__progetto')!;
+			const bottone = el.getBoundingClientRect();
+			const h1 = document.querySelector('.conversazione__progetto h1')!.getBoundingClientRect();
+			const cs = getComputedStyle(el);
+			const fuori = Math.max(0, -parseFloat(cs.marginRight) || 0, -parseFloat(cs.marginLeft) || 0);
+			return {
+				dentro: bottone.right <= h1.right + fuori + 0.5 && bottone.left >= h1.left - fuori - 0.5
+			};
+		});
+		expect(sulla.dentro, 'il bottone del nome non esce dal suo h1').toBe(true);
 	});
 });
 
