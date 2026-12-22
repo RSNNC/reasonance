@@ -73,7 +73,7 @@ function casa(conFinto) {
 	if (conFinto)
 		writeFileSync(
 			join(home, '.codex', 'config.toml'),
-			`model = "finto"\nmodel_reasoning_effort = "medium"\nmodel_provider = "finto"\n[model_providers.finto]\nname = "finto"\n` +
+			`model = "finto"\nmodel_provider = "finto"\n[model_providers.finto]\nname = "finto"\n` +
 				`base_url = "http://127.0.0.1:${PORTA}/v1"\nenv_key = "CODEX_API_KEY"\nwire_api = "responses"\n`
 		);
 	const progetto = join(home, 'progetto');
@@ -212,17 +212,6 @@ try {
 	});
 	if (t.error) throw new Error(`thread/start: ${JSON.stringify(t.error)}`);
 	const threadId = t.result.thread.id;
-	// i valori di serie (#421: «Automatico» dopo un modello o un livello scelti li manda espliciti, perché gli override di
-	// turn/start restano sul thread)
-	await c.manda('config/read', { cwd: c1.progetto });
-	await c.manda('model/list', {});
-	// un thread effimero (non resta su disco): il modello e il livello che un thread nuovo avrebbe adesso
-	await c.manda('thread/start', {
-		cwd: c1.progetto,
-		approvalPolicy: 'never',
-		sandbox: 'danger-full-access',
-		ephemeral: true
-	});
 	await turno(c, threadId, 'ciao');
 	await turno(c, threadId, 'PROVA-AZIONI', { effort: 'high' });
 	await turno(c, threadId, 'PROVA-RAGIONA');

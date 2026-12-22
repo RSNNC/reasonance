@@ -40,8 +40,13 @@ pub enum AgentLine {
 	Stdout { line: String },
 	/// Una riga di diagnostica dallo stderr.
 	Stderr { line: String },
-	/// Il processo è terminato (EOF su stdout).
-	Exit { code: Option<i32> },
+	/// Il processo è terminato (EOF su stdout). `thread`: col processo della chat di Codex (#421), la conversazione del turno
+	/// se esiste per la CLI; i processi a un turno solo non lo dicono (lo dice il loro flusso).
+	Exit {
+		code: Option<i32>,
+		#[serde(skip_serializing_if = "Option::is_none")]
+		thread: Option<String>,
+	},
 	/// Codex lavora con `exec` invece che col processo della chat (#421): perché, da scrivere nel registro.
 	Ripiego { motivo: String },
 	/// Il turno è finito e il processo resta (Codex con l'app-server, #421): la pagina chiude il turno come all'uscita di un
@@ -376,7 +381,7 @@ fn start_agent_process(
 			Some(mut proc) => proc.child.wait().await.ok().and_then(|s| s.code()),
 			None => None,
 		};
-		ev_out(AgentLine::Exit { code });
+		ev_out(AgentLine::Exit { code, thread: None });
 	});
 
 	Ok(())
@@ -825,7 +830,11 @@ pub fn agent_interrupt(
 	state: State<'_, AgentState>,
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
-	// Codex col processo della chat (#421): `turn/interrupt`, e il processo resta per il messaggio dopo
+	// Codex col processo della chat (#421): un messaggio che sta partendo si ferma prima di turn/start; uno in corso con
+	// `turn/interrupt`, e il processo resta per il messaggio dopo
+	if state.1.ferma_in_partenza(&session_id) {
+		return Ok(());
+	}
 	if let Some(s) = state.1.trova(&session_id) {
 		s.ferma();
 		return Ok(());
@@ -1330,7 +1339,7 @@ mod tests {
 		start_agent_process("cat", &[], &[], "so", "questo NON va su stdin".into(), vec![], vec![], None, TurnStyle::ArgvOnce, sessions.clone(), on_line)
 			.expect("spawn ok");
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: Some(0) }, "stdin chiuso subito, nessun input");
+		assert_eq!(l, AgentLine::Exit { code: Some(0), thread: None }, "stdin chiuso subito, nessun input");
 	}
 
 	#[test]
@@ -1418,7 +1427,7 @@ mod tests {
 			"la forma che agy accetta (senza `event`: «stream input message is missing the \"event\" field»)"
 		);
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: Some(0) }, "uscita pulita dopo la chiusura stdin");
+		assert_eq!(l, AgentLine::Exit { code: Some(0), thread: None }, "uscita pulita dopo la chiusura stdin");
 		assert!(!sessions.lock().unwrap().contains_key("sa"), "sessione rimossa all'EOF");
 	}
 
@@ -1438,7 +1447,7 @@ mod tests {
 		}
 		// EOF sullo stdin → cat termina spontaneamente (nessun kill).
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: Some(0) }, "uscita pulita dopo la chiusura stdin");
+		assert_eq!(l, AgentLine::Exit { code: Some(0), thread: None }, "uscita pulita dopo la chiusura stdin");
 		assert!(!sessions.lock().unwrap().contains_key("sg"), "sessione rimossa all'EOF");
 	}
 
@@ -1540,7 +1549,7 @@ mod tests {
 		// Kill (stesso giro di agent_stop) → il task stdout vede EOF e segnala Exit.
 		stop_in(&sessions, "s1");
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: None }, "ucciso da segnale → nessun exit code");
+		assert_eq!(l, AgentLine::Exit { code: None, thread: None }, "ucciso da segnale → nessun exit code");
 		assert!(!sessions.lock().unwrap().contains_key("s1"), "sessione rimossa");
 	}
 
@@ -1668,7 +1677,7 @@ mod tests {
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { .. })).await;
 		assert_eq!(l, AgentLine::Stdout { line: "ok".into() });
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: Some(7) }, "exit code recuperato via wait()");
+		assert_eq!(l, AgentLine::Exit { code: Some(7), thread: None }, "exit code recuperato via wait()");
 		assert!(!sessions.lock().unwrap().contains_key("s1"), "sessione rimossa all'EOF");
 	}
 
@@ -1781,7 +1790,7 @@ mod tests {
 
 		// Aspetta che il cleanup EOF di A sia COMPLETO (Exit è l'ultima cosa che fa).
 		let l = next_matching(&mut rx_a, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: None }, "A ucciso dalla sostituzione");
+		assert_eq!(l, AgentLine::Exit { code: None, thread: None }, "A ucciso dalla sostituzione");
 
 		// La sessione deve ancora appartenere a B, vivo e raggiungibile.
 		assert!(sessions.lock().unwrap().contains_key("s1"), "B ancora nella mappa");

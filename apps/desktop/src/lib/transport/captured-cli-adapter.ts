@@ -32,6 +32,9 @@ export interface CapturedCliOptions {
 	/** Come si ferma il turno: `stop` (di serie) spegne il processo del turno; `interrupt` (Codex, #421) lo chiede al lato
 	 *  Rust, che ferma il turno nel processo della chat (`turn/interrupt`) o, col ripiego su `exec`, spegne il processo. */
 	readonly interruptVia?: 'stop' | 'interrupt';
+	/** La CLI tiene sul thread l'ultimo livello di ragionamento passato, anche alla ripresa (Codex 0.179, con `exec` e con
+	 *  l'app-server, #421): «Automatico» dopo un livello scelto manda allora il livello di serie del modello (`effortDiSerie`). */
+	readonly livelloRestaSulThread?: boolean;
 	readonly bridge?: TauriBridge;
 	readonly newSessionId?: () => string;
 }
@@ -66,6 +69,9 @@ export class CapturedIdCliAdapter implements Adapter {
 	private readonly nonAvviate = new Set<string>();
 	/** I ripieghi già scritti nel registro (#421): uno per motivo, non uno per messaggio. */
 	private readonly ripieghi = new Set<string>();
+	/** Le conversazioni (chiavi e id) che hanno avuto un livello scelto, e quelle partite da questo adattatore (#421). */
+	private readonly livelliScelti = new Set<string>();
+	private readonly viste = new Set<string>();
 
 	constructor(private readonly opts: CapturedCliOptions) {
 		this.bridge = opts.bridge ?? tauriBridge;
@@ -88,6 +94,21 @@ export class CapturedIdCliAdapter implements Adapter {
 		const key = resume && options.sessionId ? options.sessionId : this.newSessionId();
 		const turn = (this.turnCount.get(key) ?? 0) + 1;
 		this.turnCount.set(key, turn);
+		const effort = this.livelloDelTurno(key, resume, options);
+		this.viste.add(key);
+		// un turno ancora in volo con la stessa chiave (il messaggio dopo che arriva prima della fine): si chiude fermato
+		// prima che parta il nuovo, se no le sue righe non parlerebbero più a nessuno e la chat resterebbe su «lavora» (#421)
+		const vecchio = this.turns.get(key);
+		if (vecchio?.inFlight) {
+			vecchio.inFlight = false;
+			const sid = vecchio.parser.threadId() ?? key;
+			this.dispatch({
+				type: 'done',
+				id: `${sid}-xsostituito`,
+				sessionId: sid,
+				status: 'cancelled'
+			});
+		}
 
 		let settle!: (sessionId: string) => void;
 		const settledId = new Promise<string>((r) => (settle = r));
@@ -110,9 +131,7 @@ export class CapturedIdCliAdapter implements Adapter {
 				...(options.profile ? { profile: options.profile } : {}),
 				...(options.model !== undefined ? { model: options.model } : {}),
 				// il livello di ragionamento (#417): queste CLI fanno un processo per turno, il livello va al lancio
-				...(options.effort !== undefined && options.effort !== 'default'
-					? { effort: options.effort }
-					: {}),
+				...(effort !== undefined ? { effort } : {}),
 				...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
 				// le immagini: il lato Rust le scrive nella cartella del progetto e le passa come la CLI le vuole (`-i`
 				// per Codex, `@percorso` nel testo per Antigravity). Prima qui mancavano, e non arrivavano mai (#304; prova
@@ -125,6 +144,20 @@ export class CapturedIdCliAdapter implements Adapter {
 		// il processo (corsa vista dalla suite personas, 05/11/2026). Partito il processo, lo si ferma davvero.
 		if (state.interrupted && this.turns.get(key) === state) await this.ferma(key).catch(() => {});
 		return settledId;
+	}
+
+	/**
+	 * Il livello che parte col turno: quello scelto; con «Automatico» niente, tranne dove la CLI tiene sul thread l'ultimo
+	 * livello (Codex, #421) e questa conversazione può averne avuto uno scelto (qui, o prima di un riavvio): allora il livello
+	 * di serie del modello, in chiaro.
+	 */
+	private livelloDelTurno(key: string, resume: boolean, o: SendOptions): string | undefined {
+		if (o.effort !== undefined && o.effort !== 'default') {
+			this.livelliScelti.add(key);
+			return o.effort;
+		}
+		if (!this.opts.livelloRestaSulThread || !resume || !o.effortDiSerie) return undefined;
+		return this.livelliScelti.has(key) || !this.viste.has(key) ? o.effortDiSerie : undefined;
 	}
 
 	/**
@@ -174,6 +207,8 @@ export class CapturedIdCliAdapter implements Adapter {
 			if (captured && !state.settled) {
 				state.settled = true;
 				if (captured !== key) this.alias.set(captured, key);
+				this.viste.add(captured);
+				if (this.livelliScelti.has(key)) this.livelliScelti.add(captured);
 				state.settle(captured);
 			}
 		} else if (line.kind === 'stderr') {
@@ -196,7 +231,11 @@ export class CapturedIdCliAdapter implements Adapter {
 			const sessionId = state.parser.threadId() ?? key;
 			// la CLI non ha mai assegnato un id: la conversazione per lei non esiste, e il messaggio dopo ne apre una nuova. Con
 			// la `fine` lo dice il lato Rust: il thread c'è (un turno ripreso che non è partito) o non c'è più (#421)
-			const conosciuta = line.kind === 'fine' ? (line.thread ?? null) : state.parser.threadId();
+			// con l'uscita di un processo a un turno solo (exec) lo dice il suo flusso, come su main
+			const dalRust =
+				line.kind === 'fine' || line.thread !== undefined ? (line.thread ?? null) : undefined;
+			const conosciuta =
+				dalRust !== undefined ? (dalRust ?? state.parser.threadId()) : state.parser.threadId();
 			if (!conosciuta) this.nonAvviate.add(key);
 			if (state.inFlight) {
 				if (state.interrupted) {

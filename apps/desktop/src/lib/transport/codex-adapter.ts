@@ -16,6 +16,8 @@ export class CodexCliAdapter extends CapturedIdCliAdapter {
 			makeParser: (id, prefix) => new CodexCliParser(id, prefix),
 			// «Ferma» ferma il turno nel processo della chat (`codex app-server`, #421); col ripiego su `exec` lo spegne
 			interruptVia: 'interrupt',
+			// Codex tiene sul thread l'ultimo livello passato, anche alla ripresa (0.179, #421)
+			livelloRestaSulThread: true,
 			...options
 		});
 	}

@@ -1666,7 +1666,15 @@ export class Turno {
 			}
 			// il livello di ragionamento (#417) va con ogni turno di una CLI, anche Automatico: così si torna indietro
 			if (routing.channel === 'subscription' || routing.channel === 'cli')
-				routing = { ...routing, effort: this.livello };
+				routing = {
+					...routing,
+					effort: this.livello,
+					// il livello di serie del modello che parte, come lo dice la CLI: il trasporto lo manda dove la CLI tiene sul
+					// thread l'ultimo livello passato e la persona è tornata ad «Automatico» (Codex, #421)
+					...(this.livelliDelModello.predefinito
+						? { effortDiSerie: this.livelliDelModello.predefinito }
+						: {})
+				};
 			const cwd = this.#currentProjectDir;
 			const history = flattenHistory(messages.slice(0, -1));
 			const conDocumenti = foldTextDocuments(

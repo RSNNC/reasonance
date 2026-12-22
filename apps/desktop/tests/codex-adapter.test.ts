@@ -419,3 +419,59 @@ test('#421 app-server: la fine senza thread (il primo messaggio non è partito) 
 	void adapter.send({ prompt: 'riprovo', sessionId: k });
 	expect(starts[1]).toMatchObject({ sessionId: 'prov-2', resume: false });
 });
+
+// ── #421, terza revisione ──
+
+test('#421 Automatico dopo un livello scelto manda il livello di serie del modello (Codex lo terrebbe sul thread)', async () => {
+	const { bridge, starts, line } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
+	const primo = adapter.send({ prompt: 'ciao', effort: 'high', effortDiSerie: 'low' });
+	line({ kind: 'stdout', line: THREAD });
+	const sid = await primo;
+	line({ kind: 'stdout', line: TURN_DONE });
+	line({ kind: 'exit', code: 0 });
+	void adapter.send({ prompt: 'e poi', sessionId: sid, effort: 'default', effortDiSerie: 'low' });
+	expect(starts[0]?.effort).toBe('high');
+	expect(starts[1]?.effort).toBe('low');
+});
+
+test('#421 Automatico in una conversazione nuova non manda livelli; in una ripresa dopo il riavvio sì', async () => {
+	const { bridge, starts } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
+	void adapter.send({ prompt: 'ciao', effort: 'default', effortDiSerie: 'low' });
+	expect(starts[0]?.effort).toBeUndefined();
+	// una chat di prima del riavvio: questo adattatore non sa che cosa ha avuto il thread
+	void adapter.send({
+		prompt: 'ancora',
+		sessionId: 'thread-di-ieri',
+		effort: 'default',
+		effortDiSerie: 'low'
+	});
+	expect(starts[1]?.effort).toBe('low');
+});
+
+test('#421 app-server: l’uscita del processo col thread (un turno ripreso) non fa aprire una conversazione nuova', async () => {
+	const { bridge, starts, line } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-nuova' });
+	const sid = '019f5277-a599-7512-9bb4-808609af998a';
+	const p = adapter.send({ prompt: 'ancora', sessionId: sid });
+	// il processo della chat muore prima di ogni notifica: il lato Rust dice il thread nell'uscita
+	line({ kind: 'exit', code: null, thread: sid } as AgentLine);
+	await p;
+	void adapter.send({ prompt: 'riprovo', sessionId: sid });
+	expect(starts[1]).toMatchObject({ sessionId: sid, resume: true });
+});
+
+test('#421 un messaggio nuovo con la stessa chiave chiude il turno ancora in volo (cancellato) prima di partire', async () => {
+	const { bridge, line } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
+	const events: AgentEvent[] = [];
+	adapter.onEvent((e) => events.push(e));
+	const sid = '019f5277-a599-7512-9bb4-808609af998a';
+	void adapter.send({ prompt: 'PROVA-LENTO 20', sessionId: sid });
+	line({ kind: 'stdout', line: THREAD });
+	void adapter.send({ prompt: 'un altro', sessionId: sid });
+	expect(events.filter((e) => e.type === 'done')).toEqual([
+		expect.objectContaining({ status: 'cancelled', sessionId: sid })
+	]);
+});

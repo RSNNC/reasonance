@@ -19,7 +19,11 @@ import { preferences } from '../preferences.svelte';
 export type AgentLine =
 	| { kind: 'stdout'; line: string }
 	| { kind: 'stderr'; line: string }
-	| { kind: 'exit'; code: number | null }
+	| {
+			kind: 'exit';
+			code: number | null;
+			/** col processo della chat di Codex (#421): il thread, se c'è */ thread?: string | null;
+	  }
 	/** Codex lavora con `exec` invece che col processo della chat (#421): perché, per il registro. */
 	| { kind: 'ripiego'; motivo: string }
 	/** Il turno è finito e il processo resta (Codex con l'app-server, #421). `thread`: la conversazione che il turno ha usato,
