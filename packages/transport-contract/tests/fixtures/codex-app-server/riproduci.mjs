@@ -12,7 +12,8 @@
  * (la configurazione, i limiti, l'account) si cercano in tutta la trascrizione e non spostano il punto a cui si è arrivati. Una richiesta che la trascrizione non ha
  * riceve un errore JSON-RPC. Lo stdin chiuso: esce. Con `RIPRODUCI_REGISTRO=<file>` scrive lì, una per riga, le richieste
  * arrivate (le prove guardano che cosa ha mandato il driver). Con `RIPRODUCI_STDERR_DOPO=<testo>` scrive quel testo sullo
- * stderr subito dopo ogni `turn/completed`.
+ * stderr subito dopo ogni `turn/completed`. Con `RIPRODUCI_DIARIO=<file>` scrive lì, in ordine, ciò che arriva (`>`) e ciò che
+ * esce (`<`): metodo e, per l'avvio dei server MCP, lo stato (le prove guardano che cosa viene prima).
  */
 import { appendFileSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
@@ -25,7 +26,17 @@ let cursore = 0;
 /** id registrato → id di adesso */
 const ids = new Map();
 
-const scrivi = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
+const diario = (dir, msg) => {
+	if (process.env.RIPRODUCI_DIARIO)
+		appendFileSync(
+			process.env.RIPRODUCI_DIARIO,
+			JSON.stringify({ dir, method: msg.method, status: msg.params?.status }) + '\n'
+		);
+};
+const scrivi = (msg) => {
+	diario('<', msg);
+	process.stdout.write(JSON.stringify(msg) + '\n');
+};
 const testo = (p) => p?.input?.[0]?.text;
 
 /** Le richieste che leggono e basta: si cercano in tutta la trascrizione e non spostano il punto a cui si è arrivati. */
@@ -83,6 +94,7 @@ function rispondi(j) {
 createInterface({ input: process.stdin }).on('line', (riga) => {
 	if (!riga.trim()) return;
 	const msg = JSON.parse(riga);
+	diario('>', msg);
 	if (process.env.RIPRODUCI_REGISTRO) appendFileSync(process.env.RIPRODUCI_REGISTRO, riga + '\n');
 	if (!msg.method) return; // la risposta del client a una richiesta del server
 	const lettura = LETTURE.has(msg.method);

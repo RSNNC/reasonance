@@ -912,3 +912,100 @@ async fn una_risposta_senza_id_e_un_turno_non_partito() {
 	assert_ne!(s.pid("prov"), Some(vecchio));
 	s.chiudi_e_attendi("prov").await;
 }
+
+// ── il server MCP di Reasonance prima del primo turno (giro intero della 2.3.0) ──
+
+/// La conversazione vera con l'avvio del server MCP subito dopo `thread/start`, come fa Codex: `starting`, poi (dopo
+/// `pausa` ms, se `pronto`) `ready`. Ciò che il finto riceve e scrive, in ordine, va nel diario.
+fn con_l_mcp_lento(nome: &str, pausa: u64, pronto: bool) -> (PathBuf, PathBuf) {
+	let p = trascrizione_cambiata(nome, "conversazione.jsonl", |r| {
+		let stato = |r: &[String], s: &str| r.iter().position(|l| l.contains("mcpServer/startupStatus/updated") && l.contains(s)).unwrap();
+		let i = stato(r, "\"ready\"");
+		let pronta = r.remove(i);
+		let i = stato(r, "\"starting\"");
+		let avvio = r.remove(i);
+		let dopo_thread = 1 + r.iter().position(|l| l.contains("\"result\":{\"thread\"")).unwrap();
+		let mut nuove = vec![avvio, format!("{{\"dir\":\"pausa\",\"ms\":{pausa}}}")];
+		if pronto {
+			nuove.push(pronta);
+		}
+		for (j, l) in nuove.into_iter().enumerate() {
+			r.insert(dopo_thread + j, l);
+		}
+	});
+	let diario = p.with_file_name("diario.jsonl");
+	(p, diario)
+}
+
+fn col_mcp(p: &Path, diario: &Path, testo: &str) -> Richiesta {
+	let mut m = messaggio(p, "prov", false, testo);
+	m.mcp_url = Some("http://127.0.0.1:1/mcp".into());
+	m.envs = vec![("RIPRODUCI_DIARIO".into(), diario.to_string_lossy().into_owned())];
+	m
+}
+
+fn diario(d: &Path) -> Vec<String> {
+	std::fs::read_to_string(d)
+		.unwrap_or_default()
+		.lines()
+		.filter_map(|l| serde_json::from_str::<Value>(l).ok())
+		.map(|v| format!("{} {} {}", v["dir"].as_str().unwrap_or(""), v["method"].as_str().unwrap_or(""), v["status"].as_str().unwrap_or("")))
+		.collect()
+}
+
+fn registri(r: &Righe) -> usize {
+	r.lock().unwrap().iter().filter(|l| matches!(l, AgentLine::Registro { .. })).count()
+}
+
+/// Il server MCP di Reasonance è lento a collegarsi (a macchina carica): il primo `turn/start` del processo parte quando
+/// Codex dice che è pronto, non prima (Codex da solo aspetta circa un secondo, poi comincia senza gli strumenti).
+#[tokio::test]
+async fn il_primo_turno_aspetta_il_server_mcp_di_reasonance() {
+	let (p, d) = con_l_mcp_lento("mcp-lento", 800, true);
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(col_mcp(&p, &d, "ciao"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	let righe = diario(&d);
+	let pronto = righe.iter().position(|l| l == "< mcpServer/startupStatus/updated ready").expect("il finto non l'ha scritto");
+	let turno = righe.iter().position(|l| l.starts_with("> turn/start")).expect("turn/start non è partito");
+	assert!(pronto < turno, "turn/start è partito prima che il server MCP fosse pronto: {righe:?}");
+	assert_eq!(registri(&r), 0, "nessun avviso: il server è arrivato in tempo");
+	assert_eq!(uscite(&r), vec![(Some(0), Some(thread_registrato()))]);
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// Il server MCP non dice mai di essere pronto: il turno parte lo stesso dopo `ATTESA_MCP`, e il registro lo dice.
+#[tokio::test]
+async fn senza_il_server_mcp_il_turno_parte_dopo_il_tetto_e_lo_scrive() {
+	let (p, d) = con_l_mcp_lento("mcp-mai", 0, false);
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	let prima = std::time::Instant::now();
+	s.invia(col_mcp(&p, &d, "ciao"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	assert!(prima.elapsed() >= ATTESA_MCP);
+	assert_eq!(registri(&r), 1);
+	assert_eq!(uscite(&r), vec![(Some(0), Some(thread_registrato()))]);
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// «Ferma» mentre si aspetta il server MCP: il turno non parte e riceve subito la sua uscita, senza aspettare il tetto.
+#[tokio::test]
+async fn ferma_mentre_si_aspetta_il_server_mcp_non_aspetta() {
+	let (p, d) = con_l_mcp_lento("mcp-ferma", 0, false);
+	let s = Arc::new(Sessioni::default());
+	let (a, r) = ascolto();
+	let prima = std::time::Instant::now();
+	let s2 = s.clone();
+	let m = col_mcp(&p, &d, "ciao");
+	let invio = tokio::spawn(async move { s2.invia(m, a).await });
+	tokio::time::sleep(Duration::from_millis(400)).await;
+	s.ferma("prov");
+	invio.await.unwrap().unwrap();
+	fino_all_uscita(&r).await;
+	assert!(prima.elapsed() < ATTESA_MCP, "«Ferma» ha aspettato il server MCP");
+	assert_eq!(uscite(&r).len(), 1);
+	assert!(!diario(&d).iter().any(|l| l.starts_with("> turn/start")), "il turno fermato è partito");
+	s.chiudi_e_attendi("prov").await;
+}

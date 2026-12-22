@@ -25,6 +25,9 @@
 //! 2. Tocca a lui: se il processo c'è ma con un'altra impronta (ambiente, istruzioni, server MCP, cartella), lo si spegne e
 //!    si aspetta che sia uscito. Se non c'è, si accende (`initialize`, `initialized`, una `config/read` breve, poi
 //!    `thread/start` o `thread/resume`). Ciò che va storto qui è un **ripiego** su `exec`: l'attore risponde e se ne va.
+//!    Acceso il processo, il primo turno aspetta che Codex dica com'è andato l'avvio del server MCP di Reasonance
+//!    (`mcpServer/startupStatus/updated`), al più `ATTESA_MCP`: Codex da solo aspetta circa un secondo (provato su 0.179 con
+//!    un server lento, e `codex exec` fa lo stesso), poi comincia senza gli strumenti dell'anteprima.
 //! 3. Subito prima di `turn/start` si guarda la «Ferma» in attesa: se c'è, il turno non parte. Poi `turn/start`; la risposta
 //!    sblocca `agent_start`. L'id del turno arriva con `turn/started` o con la risposta, che deve averlo (senza, è un errore
 //!    di protocollo: il turno non è partito); una «Ferma» arrivata prima parte appena c'è.
@@ -78,6 +81,15 @@ pub(crate) const ATTESA_INIZIO: Duration = Duration::from_secs(15);
 const ATTESA_RICHIESTA: Duration = Duration::from_secs(60);
 #[cfg(test)]
 const ATTESA_RICHIESTA: Duration = Duration::from_secs(4);
+/// Quanto si aspetta, prima del primo turno di un processo, che il server MCP di Reasonance (l'anteprima) sia collegato
+/// (`mcpServer/startupStatus/updated`): Codex da solo aspetta circa un secondo, poi il turno parte senza i suoi strumenti. Oltre,
+/// il turno parte lo stesso e il registro lo dice (nelle prove meno).
+#[cfg(not(test))]
+const ATTESA_MCP: Duration = Duration::from_secs(10);
+#[cfg(test)]
+const ATTESA_MCP: Duration = Duration::from_millis(1500);
+/// Il nome del server MCP di Reasonance nella configurazione di Codex (`mcp_inject::codex_mcp_args`).
+const NOME_MCP: &str = "reasonance_browser";
 /// Quanto si aspetta `config/read` (una volta per processo; se non risponde, niente).
 const ATTESA_CONFIG: Duration = Duration::from_secs(3);
 /// Quanto ha un turno fermato per finire dopo `turn/interrupt`, prima che il processo si spenga.
@@ -300,6 +312,9 @@ struct Attore {
 	seq: u64,
 	fila: VecDeque<InFila>,
 	chiuso: bool,
+	/// Lo stato di avvio del server MCP di Reasonance nel thread di questo processo (`starting`, `ready`, `failed`,
+	/// `cancelled`); `None` finché Codex non lo dice.
+	mcp: Option<String>,
 }
 
 /// L'impronta di ciò con cui un processo parte e apre il thread.
@@ -353,6 +368,7 @@ impl Attore {
 			seq: 0,
 			fila: VecDeque::new(),
 			chiuso: false,
+			mcp: None,
 		}
 	}
 
@@ -594,6 +610,10 @@ impl Attore {
 				return;
 			}
 			self.impronta = Some(impronta);
+			// il primo turno del processo parte quando gli strumenti dell'anteprima ci sono (o non ci saranno)
+			if r.mcp_url.is_some() {
+				self.aspetta_il_server_mcp(&ascolto).await;
+			}
 		}
 		if self.chiuso || self.turno.is_none() {
 			let _ = risposta.send(Ok(()));
@@ -743,6 +763,7 @@ impl Attore {
 			autonomia: &r.autonomia,
 		};
 		let metodo = if riprendi.is_some() { "thread/resume" } else { "thread/start" };
+		self.mcp = None;
 		let id = self.richiesta(metodo, parametri_thread(riprendi.as_deref(), &opzioni), Scopo::Interno);
 		let t = match self.pompa(id, ATTESA_RICHIESTA).await {
 			Ok(t) => t,
@@ -762,6 +783,31 @@ impl Attore {
 		self.thread = Some(thread.clone());
 		self.mappa.lock().unwrap().insert(thread, self.maniglia.clone());
 		Ok(())
+	}
+
+	/// Aspetta che Codex dica com'è andato l'avvio del server MCP di Reasonance (`ready`, `failed`, `cancelled`), al più
+	/// `ATTESA_MCP`, trattando intanto la coda: «Ferma» e `Chiudi` non aspettano. Scaduto il tempo, lo scrive nel registro.
+	async fn aspetta_il_server_mcp(&mut self, ascolto: &Ascolto) {
+		let scadenza = tokio::time::Instant::now() + ATTESA_MCP;
+		while matches!(self.mcp.as_deref(), None | Some("starting")) {
+			if !self.vivo || self.chiuso || self.turno.as_ref().is_none_or(|t| t.ferma) {
+				return;
+			}
+			match tokio::time::timeout_at(scadenza, self.rx.recv()).await {
+				Ok(Some(m)) => self.tratta(m).await,
+				Ok(None) => return,
+				Err(_) => {
+					eprintln!("[codex app-server] il server MCP di Reasonance non è pronto dopo {ATTESA_MCP:?}");
+					ascolto(AgentLine::Registro {
+						testo: parola!("rust_codex_mcp_non_pronto", s = ATTESA_MCP.as_secs().max(1)),
+					});
+					return;
+				}
+			}
+		}
+		if self.mcp.as_deref() != Some("ready") {
+			eprintln!("[codex app-server] il server MCP di Reasonance: {:?}", self.mcp);
+		}
 	}
 
 	// ── la coda ──
@@ -923,6 +969,12 @@ impl Attore {
 
 	fn notifica(&mut self, metodo: &str, msg: &Value, riga: String) {
 		let params = msg.get("params");
+		// l'avvio del server MCP di Reasonance: si guarda anche prima che si sappia il thread (un thread per processo)
+		if metodo == "mcpServer/startupStatus/updated"
+			&& params.and_then(|p| p.get("name")).and_then(Value::as_str) == Some(NOME_MCP)
+		{
+			self.mcp = params.and_then(|p| p.get("status")).and_then(Value::as_str).map(str::to_string);
+		}
 		let del = params.and_then(|p| p.get("threadId")).and_then(Value::as_str);
 		if del.is_some_and(|t| self.thread.as_deref() != Some(t)) {
 			return;
