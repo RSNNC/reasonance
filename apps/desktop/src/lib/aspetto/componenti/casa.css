@@ -156,7 +156,7 @@ a.tessera:not([aria-disabled="true"]):hover .tessera__figura, button.tessera:hov
    quando il sito si vede in grande): niente riquadro vuoto sotto «La pagina, com'è adesso». Quando la foto c'è arriva la figurina (app.js, fotoArriva). */
 .tessera__segno { display: none; }
 .tessera--progetto.tessera--riga { display: flex; }
-:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .casa__inizio > .tessera--progetto, .tessera--progetto.tessera--riga, .casa__inizio > .tessera--progetto[data-senza-foto] {
+:root[data-prima-domanda]:is([data-schermo-basso], [data-altezza-corta], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .casa__inizio > .tessera--progetto, .tessera--progetto.tessera--riga, .casa__inizio > .tessera--progetto[data-senza-foto], .casa__inizio > .tessera--progetto[data-documenti] {
   --tessera-progetto-forma: flex; /* solo dove la figurina si vede (sopra): qui cambia la forma, non se c'è */ flex-wrap: wrap; align-items: baseline; column-gap: var(--s-2); width: 100%; position: relative;
   padding: var(--s-2) var(--s-3) var(--s-2) calc(var(--s-3) + var(--icona) + var(--s-2)); border-radius: var(--r-comando); box-shadow: inset 0 0 0 var(--filetto) var(--c-linea-forte);
 } /* una riga sola quando ci sta (nome e stato uno accanto all'altro): al telefono girato ogni riga conta; col testo grande va a capo, intera. Terzo giudizio N6: sempre larga quanto la colonna, in ogni stato (con lo stato breve si stringeva sul contenuto, con quello lungo prendeva tutta la colonna: il riquadro cambiava forma da uno stato all'altro) */
@@ -166,10 +166,10 @@ a.tessera:not([aria-disabled="true"]):hover .tessera__figura, button.tessera:hov
    telefono girato la colonna è già quella della casa. */
 :root[data-prima-domanda]:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .casa__inizio { gap: var(--s-2); }
 :root[data-prima-domanda]:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto + .casa__saluto { margin-top: 0; }
-:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto .tessera__figura, .tessera--riga .tessera__figura, .tessera--progetto[data-senza-foto] .tessera__figura { display: none; }
-:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto .tessera__segno, .tessera--riga .tessera__segno, .tessera--progetto[data-senza-foto] .tessera__segno { display: block; position: absolute; left: var(--s-3); top: 50%; translate: 0 -50%; color: var(--c-testo-3); } /* il segno fuori dal flusso: se lo stato va a capo, comincia sotto il nome */
-:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto > b, .tessera--riga > b, .tessera--progetto[data-senza-foto] > b { margin-top: 0; }
-:root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto:hover, .tessera--riga:hover, .tessera--progetto[data-senza-foto]:hover { background: var(--c-superficie-alta); }
+:root[data-prima-domanda]:is([data-schermo-basso], [data-altezza-corta], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto .tessera__figura, .tessera--riga .tessera__figura, .tessera--progetto[data-senza-foto] .tessera__figura, .tessera--progetto[data-documenti] .tessera__figura { display: none; }
+:root[data-prima-domanda]:is([data-schermo-basso], [data-altezza-corta], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto .tessera__segno, .tessera--riga .tessera__segno, .tessera--progetto[data-senza-foto] .tessera__segno, .tessera--progetto[data-documenti] .tessera__segno { display: block; position: absolute; left: var(--s-3); top: 50%; translate: 0 -50%; color: var(--c-testo-3); } /* il segno fuori dal flusso: se lo stato va a capo, comincia sotto il nome */
+:root[data-prima-domanda]:is([data-schermo-basso], [data-altezza-corta], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto > b, .tessera--riga > b, .tessera--progetto[data-senza-foto] > b, .tessera--progetto[data-documenti] > b { margin-top: 0; }
+:root[data-prima-domanda]:is([data-schermo-basso], [data-altezza-corta], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .tessera--progetto:hover, .tessera--riga:hover, .tessera--progetto[data-senza-foto]:hover, .tessera--progetto[data-documenti]:hover { background: var(--c-superficie-alta); }
 /* #434 (giudizio dell'app #426): al telefono alto (390×844) la riga senza foto stava in basso, attaccata al saluto, e sopra restava un vuoto di 210 px
    dove la figurina con la foto ha il suo posto. La riga sale in cima alla colonna, sotto «Lavoriamo nella cartella …» di cui mostra la pagina; il saluto, la
    frase e gli esempi restano in basso, vicino al campo, dove stanno in ogni casa. Provato accanto a «tutto in alto» e «com'era» (foto/abbozzi-riga-390.png).
@@ -179,6 +179,11 @@ a.tessera:not([aria-disabled="true"]):hover .tessera__figura, button.tessera:hov
 :root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .casa__inizio > .tessera--progetto { margin-top: 0; width: 100%; align-content: center; } /* le righe di testo al centro del riquadro alto un tocco, come il segno (prima stavano 4 px sopra) */
 :root[data-prima-domanda] .casa__inizio > .tessera--progetto[data-senza-foto] + .casa__saluto,
 :root[data-prima-domanda]:is([data-schermo-basso], [data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .casa__inizio > .tessera--progetto + .casa__saluto { margin-top: auto; }
+/* #441 (giudizio I1): la riga della cartella di documenti e quella della finestra corta (520×740) restano attaccate al saluto, come la figurina che
+   sostituiscono (v1.8.35: 24 px fra figurina e saluto): con la riga in cima e il saluto in basso restavano 118-159 px vuoti nella colonna. La riga in
+   cima resta dove c'era nella v1.8.35 (la riga senza foto, lo schermo basso, il testo grande: #434). */
+:root[data-prima-domanda] .casa__inizio > .tessera--progetto[data-documenti],
+:root[data-prima-domanda][data-altezza-corta] .casa__inizio > .tessera--progetto { width: 100%; align-content: center; }
 /* #434: al telefono col testo grande (dal 150%) gli esempi stavano tutti sotto il campo, nella casa col progetto e in quella senza cartella. Lì la frase sotto
    il saluto non c'è: il campo, subito sotto, chiede già «Che cosa facciamo? Scrivilo con parole tue», e il saluto resta. Così al 175% (e al 200% nella casa
    senza cartella) il primo esempio si vede intero sopra il campo; quelli che non ci stanno interi non si mostrano (app.js, esempiCheStanno). Al 200%
@@ -191,3 +196,33 @@ a.tessera:not([aria-disabled="true"]):hover .tessera__figura, button.tessera:hov
    vede l'orlo sopra il campo. La sfumatura al bordo, messa dopo il primo giudizio, non diceva che continua (secondo giudizio) ed è tolta: resta
    l'esempio tagliato netto, come nella casa scelta dal proprietario, e la barra che compare passandoci sopra. Una barra sempre in vista non è
    un segno affidabile (nascosta nel browser senza testa, sovrapposta e sfuggente in WebKitGTK); un segno nuovo con parole è del proprietario. */
+
+/* #441 punto 3: la figurina del progetto diventa la riga anche nella finestra corta ([data-altezza-corta], forma.js: sotto i 48 rem), non solo sullo schermo
+   basso (42 rem): a 520×740 la figurina con la pagina (240 px) mandava tutti gli esempi sotto il campo, con e senza l'avviso; con la riga ci stanno i tre.
+   A 390×844 e 430×932 resta la figurina (misure/casa-2 di porting/testo-grande-441). */
+/* #441 punto 6: [data-documenti] (app.js, figurinaDelProgetto): la cartella di documenti è la riga col segno della cartella a ogni misura, come la
+   tessera senza foto ([data-senza-foto]), e come lei si vede solo dove la figurina si vede (al telefono e nella finestra stretta). */
+
+/* #441 punti 2 e 3, rifatti dopo il giudizio (porting/testo-grande-441/giudizio.md, B1, B2, I1): al telefono e nella finestra stretta la colonna della casa
+   non scorre da sé, mai. Di solito la casa è quella della v1.8.35: la colonna prende lo spazio fra la testata e «I tuoi progetti», sopra il campo, e
+   app.js (esempiCheStanno) mostra gli esempi che ci stanno interi; ciò che avanza (il bordo in basso, pochi px) è tagliato, non scorre. Solo quando
+   la colonna non ci sta nemmeno così (360×640 con «Le chat non si salvano sul disco», 520×740 con l'avviso: il saluto o la frase tagliati, nessun
+   esempio) app.js mette [data-casa-scorre]: «I tuoi progetti» vanno sotto il campo e si raggiungono scorrendo la finestra intera, e la colonna prende
+   tutto lo spazio fino al campo. I progetti stanno in una riga alta zero dopo il campo, e ne escono in basso: non tolgono spazio alla colonna, e fra
+   la colonna, il campo e i progetti non resta nessuna fascia vuota (prima, v1.8.36, la riga della colonna alta almeno quanto lo schermo lasciava
+   fino a 249 px vuoti, e all'arrivo i progetti comparivano e finivano sotto il campo). Con la colonna più alta dello schermo il campo resta attaccato
+   in basso (sticky). Col testo grande vale primo.css, come nella v1.8.35. */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) { :root:is([data-scena="casa"], [data-prima-domanda]) .casa__inizio { overflow-y: clip; } }
+:root:where([data-stretta]):is([data-scena="casa"], [data-prima-domanda]) .casa__inizio { overflow-y: clip; }
+:root[data-casa-scorre] .app__corpo { overflow-y: auto; grid-template-rows: auto minmax(max-content, 1fr) auto 0; }
+:root[data-casa-scorre][data-scena="casa"] .app__corpo { grid-template-areas: "testa" "turni" "campo" "anteprima"; }
+:root[data-casa-scorre] .casa__inizio { overflow: visible; }
+:root[data-casa-scorre] .casa__progetti { align-self: start; }
+:root[data-casa-scorre] .conversazione__campo { position: sticky; bottom: 0; z-index: 2; pointer-events: none; }
+:root[data-casa-scorre] .conversazione__campo > * { pointer-events: auto; }
+:root[data-casa-scorre][data-prima-domanda] .app__corpo { grid-template-rows: auto minmax(max-content, 1fr) auto auto; } /* la casa col progetto non ha «I tuoi progetti»: le sue righe restano testa, colonna, linea (nascosta), campo */
+/* #441 (giudizio m2): un occhio solo. Quando in testata «La pagina» / «La cartella» è solo l'occhio (il testo grande al telefono, app.js mette
+   [data-testata-occhio]), la riga del progetto non ha il suo occhio accanto al nome: due occhi uno sotto l'altro aprivano la stessa cosa. La riga resta
+   un comando (il nome e lo stato), con il margine a sinistra di una riga senza segno. */
+:root[data-testata-occhio][data-prima-domanda] .casa__inizio > .tessera--progetto .tessera__segno { display: none; }
+:root[data-testata-occhio][data-prima-domanda] .casa__inizio > .tessera--progetto { padding-inline-start: var(--s-3); }

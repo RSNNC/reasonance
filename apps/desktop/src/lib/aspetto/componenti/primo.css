@@ -579,3 +579,26 @@
   .avanzamento { height: var(--s-2); border: var(--filetto) solid var(--fc-bordo); }
   .avanzamento > span { forced-color-adjust: none; background: var(--fc-evidenza); }
 }
+
+/* #441 punto 4 (RSNNC/reasonance-archivio#441): la testata al telefono col testo grande. Il disegno prende dall'app la regola del nome lungo (aspetto.css
+   dell'app, b22: al telefono il nome prende lo spazio che resta accanto a «La pagina» e va a capo lui, la testata non cresce di una riga per «La pagina»).
+   Con il testo grande, però, a 360×640 al 200% «Nuova chat» restava largo 82 px: due righe per il nome e la freccia del menu sola su una terza. Quando
+   «La pagina» (o «La cartella») accanto al nome non lascia posto a «Nuova chat ⌄», il comando mostra solo il suo segno, l'occhio, alto un tocco: il nome
+   resta «La pagina» per il lettore di schermo e per la voce (il testo c'è, a misura zero). Così il titolo va al massimo su due righe con la freccia
+   attaccata all'ultima parola, e la testata è più bassa di 52 px (240 invece di 292 nell'app). Provato accanto a «niente b22 col testo grande» (il nome
+   su una riga, ma «La pagina» su una riga sua: testata 344 px, a 360×640 al 200% il primo schermo restava testata e campo) e alla freccia in una
+   colonna sua (il nome tagliato a una lettera): porting/testo-grande-441/foto/abbozzi-testata. La soglia: «Nuova chat ⌄» accanto a «La pagina»
+   misura 15,5-15,7 em della testata al 150, 175 e 200% (472 px su 30 px al 200%); le query dei contenitori non leggono i token. */
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) { .conversazione__progetto h1 { flex: 1 1 0; min-width: 0; } }
+:where(:root[data-stretta]) .conversazione__progetto h1 { flex: 1 1 0; min-width: 0; } /* P12: lo stesso con la misura vera ([data-stretta]) */
+/* la freccia del menu non va mai a capo da sola: il nome finisce con un margine largo quanto la freccia, che resta attaccato all'ultima parola (fra una
+   parola e il suo margine non si va a capo), e la freccia sta in quel margine, nel punto dove il nome finisce (la posizione statica di un pezzo tolto
+   dal flusso). Provati prima white-space: nowrap sul bottone e un «word joiner» in fondo al nome: Chrome va a capo lo stesso prima dell'icona. Solo
+   dove il nome è testo in riga (il testo grande al telefono, la finestra strettissima: sopra). */
+:root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto > span { padding-inline-end: calc(var(--icona) + var(--s-1)); }
+:root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto { position: relative; } /* la freccia si misura dal bottone, e scorre con lui */
+:root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto > .icona { position: absolute; margin-inline-start: calc(-1 * var(--icona)); translate: 0 calc((1lh - var(--icona)) / 2); }
+.conversazione__progetto { container: testata / inline-size; }
+@container testata (width < 16em) {
+  .conversazione__progetto [data-apri-anteprima] { font-size: 0; gap: 0; justify-content: center; min-width: var(--comando-tocco); padding-inline: 0; }
+}

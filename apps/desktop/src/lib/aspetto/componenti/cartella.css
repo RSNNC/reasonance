@@ -176,6 +176,16 @@
    «Vedi i dettagli» sotto; la frase non si vede ma resta per il lettore di schermo (come .solo-lettore) */
 .avviso[data-corto] .avviso__testo { position: absolute; width: var(--filetto); height: var(--filetto); overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: calc(-1 * var(--filetto)); }
 .avviso[data-corto] { row-gap: var(--s-1); padding-block: var(--s-3); }
+/* #441 decisione 1 (il disegno insegue l'app, Avviso.svelte della 2.2.6): la riga della casa non si restringe mai. Sta nella colonna flex della casa, e le
+   regole della pila in basso (:root[data-avvisi-in-basso] .avviso: max-height, overflow-y) valgono per ogni .avviso: a 360×640 col testo al 200% l'app la
+   schiacciava a 48 px di 222 (giudizio dell'app #436, B-app1). Nessun tetto, nessuno scorrimento suo: la colonna scorre se non sta. */
+#casa-inizio > .avviso[data-in-riga] { flex-shrink: 0; max-height: none; overflow: visible; }
+#casa-inizio > .avviso[data-in-riga]:first-child { margin-top: auto; } /* #441 (giudizio I1): la colonna sta in basso, vicino al campo, anche con la riga in cima: lo spazio che avanza va sopra la riga, non sotto gli esempi */
+/* #441 decisione 1 (Avviso.svelte): l'avviso corto senza il vuoto della frase nascosta (giudizio 2 di #436, m-n1). La × non prende una colonna né
+   un'altezza: sta nell'angolo in alto e solo la prima riga del titolo le fa posto, come già nell'avviso in basso col testo grande (sopra). */
+.avviso[data-corto] { grid-template-columns: minmax(0, 1fr); }
+.avviso[data-corto] > .avviso__chiudi { position: absolute; grid-area: auto; top: calc(var(--s-3) - var(--s-2)); right: calc(var(--s-4) - var(--s-2)); margin: 0; }
+.avviso[data-corto]:has(> .avviso__chiudi:not([hidden])) .avviso__titolo::before { content: ""; float: right; width: calc(var(--comando-tocco) - var(--s-2)); height: 1lh; }
 
 /* i nomi di file nella risposta: dicono prima dove si apriranno (D11) */
 .turno__file { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); font-size: var(--testo-piccolo); }
@@ -346,3 +356,6 @@
   .albero__voce[aria-current="true"] { forced-color-adjust: none; background: var(--fc-evidenza); color: var(--fc-testo-evidenza); }
   .albero__voce[aria-current="true"] * { color: inherit; }
 }
+/* #441 punto 7: il posto dell'avviso fermo in fondo alla chat, quando la pila sta in basso sopra il campo (cartella.js, riserva): il margine sopra il campo è
+   alto quanto la pila più un passo sopra e uno sotto, e la chat finisce sopra la carta. Fuori dal lavoro (la casa, «Progetti e chat») vale 0. */
+:root[data-avvisi-in-basso] .conversazione__campo { margin-block-start: var(--avvisi-riserva, 0); }
