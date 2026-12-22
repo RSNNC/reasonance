@@ -9,7 +9,9 @@
  * - `turn/start` col testo «LENTO» non finisce finché non arriva `turn/interrupt`; con «MAI» non finisce nemmeno allora (un
  *   turno bloccato); gli altri finiscono dopo pochi millisecondi (`FINTO_RITARDO`, il massimo, di serie 15).
  * - «MUTO»: `turn/start` non riceve mai risposta. «SENZA-STARTED»: il turno non manda `turn/started` (l'id è solo nella
- *   risposta). «CHIUDI-STDOUT»: chiude lo stdout e resta acceso (il nucleo deve spegnerlo).
+ *   risposta). «CHIUDI-STDOUT»: chiude lo stdout e resta acceso (il nucleo deve spegnerlo). «ERRORE»: `turn/start` risponde
+ *   con un errore (il turno non parte, il processo resta). «COMPLETO-PRESTO»: il turno finisce prima della risposta a
+ *   `turn/start`, che arriva dopo 700 ms, e senza `turn/started`.
  * - Dopo ogni turno finito, a volte, una riga di stderr e un `turn/completed` ripetuto di un turno vecchio (notifiche tardive).
  * - `FINTO_VIOLAZIONI=<file>`: ci scrive ogni violazione (un `turn/start` con un turno ancora in volo nello stesso thread).
  * - `FINTO_PID=<file>`: ci aggiunge il suo pid all'avvio (la prova guarda che nessuno resti acceso).
@@ -97,6 +99,17 @@ createInterface({ input: process.stdin }).on('line', (riga) => {
 			if (testo.includes('CHIUDI-STDOUT')) {
 				process.stdout.end();
 				setInterval(() => {}, 1000);
+				return;
+			}
+			if (testo.includes('ERRORE'))
+				return scrivi({ id: m.id, error: { code: -32600, message: 'turn/start refused' } });
+			if (testo.includes('COMPLETO-PRESTO')) {
+				inVolo.set(t, { id, modo: 'presto' });
+				finisci(t, id, 'completed');
+				setTimeout(
+					() => scrivi({ id: m.id, result: { turn: turno(t, id, 'inProgress').turn } }),
+					700
+				);
 				return;
 			}
 			const modo = testo.includes('MAI') ? 'mai' : testo.includes('LENTO') ? 'lento' : 'presto';

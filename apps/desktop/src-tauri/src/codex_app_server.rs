@@ -108,7 +108,17 @@ pub(crate) struct Richiesta {
 #[derive(Debug, Clone)]
 pub(crate) struct Ripiego(pub String);
 
-type Risposta = oneshot::Sender<Result<(), Ripiego>>;
+/// Il messaggio va a `exec` (il ripiego), con il suo posto nella fila: `prima` si sblocca quando il messaggio davanti a lui
+/// ha finito il suo `exec` (il suo processo è uscito); `dopo` lo sblocca il suo, per il messaggio dietro (#421, revisione di
+/// e8b6e57: i messaggi in fila al ripiego partivano tutti insieme sulla stessa sessione). Il primo non aspetta nessuno.
+#[derive(Debug)]
+pub(crate) struct Rinvio {
+	pub motivo: String,
+	pub prima: Option<oneshot::Receiver<()>>,
+	pub dopo: Option<oneshot::Sender<()>>,
+}
+
+type Risposta = oneshot::Sender<Result<(), Rinvio>>;
 
 enum Msg {
 	Invia(Box<Richiesta>, Ascolto, Risposta),
@@ -137,6 +147,18 @@ static PROSSIMO_ATTORE: AtomicU64 = AtomicU64::new(1);
 #[derive(Default)]
 pub struct Sessioni {
 	mappa: Arc<Mutex<HashMap<String, Maniglia>>>,
+	/// Per chiave, il segnale dell'ultimo messaggio rinviato a `exec`: chi viene rinviato dopo lo aspetta (uno alla volta,
+	/// nell'ordine), anche fra attori diversi della stessa chat.
+	testimoni: Testimoni,
+}
+
+type Testimoni = Arc<Mutex<HashMap<String, oneshot::Receiver<()>>>>;
+
+/// Il posto in fila di un messaggio rinviato a `exec`: aspetta l'ultimo rinviato prima di lui, e diventa l'ultimo.
+fn in_fila_per_exec(testimoni: &Testimoni, chiave: &str, motivo: String) -> Rinvio {
+	let (dopo, suo) = oneshot::channel();
+	let prima = testimoni.lock().unwrap().insert(chiave.to_string(), suo);
+	Rinvio { motivo, prima, dopo: Some(dopo) }
 }
 
 impl Sessioni {
@@ -148,14 +170,14 @@ impl Sessioni {
 		let (tx, rx) = mpsc::unbounded_channel();
 		let m = Maniglia { id: PROSSIMO_ATTORE.fetch_add(1, Ordering::SeqCst), tx: tx.clone(), figlio: Arc::new(Mutex::new(None)) };
 		mappa.insert(chiave.to_string(), m.clone());
-		let attore = Attore::nuovo(chiave, rx, tx, self.mappa.clone(), m.clone());
+		let attore = Attore::nuovo(chiave, rx, tx, self.mappa.clone(), self.testimoni.clone(), m.clone());
 		tokio::spawn(attore.vivi());
 		m
 	}
 
 	/// Un messaggio della persona. Torna quando il turno è partito (o non partirà: fermato, rifiutato, chiuso: allora la pagina
 	/// ha già ricevuto le sue righe e l'`Exit`); `Err` = ripiego su `exec`, e la pagina non ha ricevuto niente.
-	pub(crate) async fn invia(&self, r: Richiesta, ascolto: Ascolto) -> Result<(), Ripiego> {
+	pub(crate) async fn invia(&self, r: Richiesta, ascolto: Ascolto) -> Result<(), Rinvio> {
 		for _ in 0..3 {
 			let m = self.attore(&r.chiave);
 			let (tx, rx) = oneshot::channel();
@@ -168,7 +190,7 @@ impl Sessioni {
 				Err(_) => continue,
 			}
 		}
-		Err(Ripiego("l'attore della chat non risponde".into()))
+		Err(in_fila_per_exec(&self.testimoni, &r.chiave, "l'attore della chat non risponde".into()))
 	}
 
 	/// «Ferma» per la chat di questa chiave: `true` se la chat ha un attore (allora non c'è un `exec` da fermare).
@@ -252,6 +274,8 @@ struct Turno {
 	ferma: bool,
 	/// Il suo `turn/completed` è arrivato: è nella grazia.
 	finito: bool,
+	/// Un `turn/completed` arrivato prima che si sapesse l'id del turno: si confronta quando arriva la risposta a turn/start.
+	completo_in_attesa: Option<(Option<String>, String)>,
 }
 
 struct InFila {
@@ -266,6 +290,7 @@ struct Attore {
 	rx: mpsc::UnboundedReceiver<Msg>,
 	tx: mpsc::UnboundedSender<Msg>,
 	mappa: Arc<Mutex<HashMap<String, Maniglia>>>,
+	testimoni: Testimoni,
 	maniglia: Maniglia,
 	scrivi: Option<mpsc::UnboundedSender<String>>,
 	/// La generazione del processo: le righe di un processo spento non contano.
@@ -314,6 +339,7 @@ impl Attore {
 		rx: mpsc::UnboundedReceiver<Msg>,
 		tx: mpsc::UnboundedSender<Msg>,
 		mappa: Arc<Mutex<HashMap<String, Maniglia>>>,
+		testimoni: Testimoni,
 		maniglia: Maniglia,
 	) -> Attore {
 		Attore {
@@ -321,6 +347,7 @@ impl Attore {
 			rx,
 			tx,
 			mappa,
+			testimoni,
 			maniglia,
 			scrivi: None,
 			generazione: 0,
@@ -381,24 +408,26 @@ impl Attore {
 	}
 
 	/// Aspetta la risposta `id`, trattando intanto ogni altro messaggio della coda (le `Invia` vanno in fila).
-	async fn pompa(&mut self, id: u64, entro: Duration) -> Result<Value, String> {
+	async fn pompa(&mut self, id: u64, entro: Duration) -> Result<Value, Mancata> {
 		let scadenza = tokio::time::Instant::now() + entro;
 		loop {
 			if let Some(r) = self.risposte.remove(&id) {
-				return r.map_err(|e| e.get("message").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| e.to_string()));
+				return r.map_err(|e| {
+					Mancata::Errore(e.get("message").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| e.to_string()))
+				});
 			}
 			if !self.vivo {
-				return Err("l'app-server è uscito".into());
+				return Err(Mancata::Errore("l'app-server è uscito".into()));
 			}
 			if self.chiuso {
-				return Err("la chat è stata chiusa".into());
+				return Err(Mancata::Errore("la chat è stata chiusa".into()));
 			}
 			match tokio::time::timeout_at(scadenza, self.rx.recv()).await {
 				Ok(Some(m)) => self.tratta(m).await,
-				Ok(None) => return Err("coda chiusa".into()),
+				Ok(None) => return Err(Mancata::Errore("coda chiusa".into())),
 				Err(_) => {
 					self.attese.remove(&id);
-					return Err(format!("nessuna risposta in {} s", entro.as_secs()));
+					return Err(Mancata::Scaduta(format!("nessuna risposta in {} s", entro.as_secs())));
 				}
 			}
 		}
@@ -541,6 +570,7 @@ impl Attore {
 			partito: false,
 			ferma,
 			finito: false,
+			completo_in_attesa: None,
 		});
 		let impronta = impronta(&r);
 		if self.vivo && self.impronta != Some(impronta) {
@@ -562,11 +592,12 @@ impl Attore {
 				}
 				self.spegni();
 				self.chiuso = true;
+				// uno alla volta, nell'ordine di arrivo: ognuno aspetta che il suo `exec` davanti sia finito
+				let _ = risposta.send(Err(in_fila_per_exec(&self.testimoni, &self.chiave, ripiego.0.clone())));
 				while let Some(x) = self.fila.pop_front() {
 					togli_gli_allegati(&x.r.allegati);
-					let _ = x.risposta.send(Err(ripiego.clone()));
+					let _ = x.risposta.send(Err(in_fila_per_exec(&self.testimoni, &self.chiave, ripiego.0.clone())));
 				}
-				let _ = risposta.send(Err(ripiego));
 				return;
 			}
 			self.impronta = Some(impronta);
@@ -617,7 +648,18 @@ impl Attore {
 				if let Some((id, seq)) = da_fermare {
 					self.interrompi(&id, seq);
 				}
+				// il turno è partito: conta prima che la sua uscita possa partire (porta il thread)
 				self.turni_nel_thread += 1;
+				// un turn/completed arrivato prima di questa risposta, tenuto da parte: adesso l'id c'è, e si confronta
+				let tenuto = self.turno.as_mut().and_then(|t| t.completo_in_attesa.take());
+				if let Some((id_suo, riga)) = tenuto {
+					let adesso = self.turno.as_ref().and_then(|t| t.id.clone());
+					if adesso.is_none() || adesso.as_deref() == id_suo.as_deref() {
+						self.completa_il_turno(id_suo, riga);
+					} else {
+						eprintln!("[codex app-server] turn/completed di un altro turno ({id_suo:?}): solo nel log");
+					}
+				}
 				let _ = risposta.send(Ok(()));
 				if !self.limiti_chiesti {
 					self.limiti_chiesti = true;
@@ -625,10 +667,14 @@ impl Attore {
 				}
 			}
 			Err(e) => {
-				// nessuna risposta: Codex potrebbe farlo partire dopo, mentre la pagina lo dà per non partito. Il processo si spegne
-				// (aspettando che esca) e il messaggio dopo riprende il thread in uno nuovo
-				if self.vivo && !self.chiuso {
+				// nessuna risposta in tempo: Codex potrebbe farlo partire dopo, mentre la pagina lo dà per non partito. Il processo
+				// si spegne (aspettando che esca) e il messaggio dopo riprende il thread in uno nuovo. Un errore vero, invece, vuol
+				// dire che il turno non è partito: il processo resta
+				if matches!(e, Mancata::Scaduta(_)) && self.vivo && !self.chiuso {
 					self.spegni_e_attendi().await;
+				}
+				if let Some(t) = self.turno.as_mut() {
+					t.completo_in_attesa = None;
 				}
 				// il turno non è partito: come quando `codex exec` usciva subito (se è già chiuso, l'ha chiuso la morte)
 				if let Some(t) = self.turno.as_ref()
@@ -810,6 +856,22 @@ impl Attore {
 		}
 	}
 
+	/// Il `turn/completed` del turno di adesso: passa alla pagina, e dopo la grazia il turno riceve la sua uscita.
+	fn completa_il_turno(&mut self, id_turno: Option<String>, riga: String) {
+		let Some(t) = self.turno.as_mut() else { return };
+		t.finito = true;
+		let seq = t.seq;
+		(t.ascolto)(AgentLine::Stdout { line: riga });
+		if let Some(i) = id_turno {
+			self.finiti.insert(i);
+		}
+		let tx = self.tx.clone();
+		tokio::spawn(async move {
+			tokio::time::sleep(GRAZIA_FINE_TURNO).await;
+			let _ = tx.send(Msg::Grazia(seq));
+		});
+	}
+
 	fn leggi(&mut self, riga: String) {
 		let Ok(msg) = serde_json::from_str::<Value>(&riga) else {
 			if let Some(t) = self.turno.as_ref().filter(|t| t.partito) {
@@ -892,30 +954,36 @@ impl Attore {
 				}
 			}
 			"turn/completed" => {
-				// solo il suo: un turn/completed vecchio, o arrivato prima di turn/started, va solo nel log
-				// senza id (né dalla risposta né da turn/started) vale se non è di un turno già finito in questo processo
+				// solo il suo: un turn/completed vecchio va solo nel log; uno arrivato prima che si sappia l'id (né dalla
+				// risposta a turn/start né da turn/started) si tiene da parte finché la risposta lo dice
 				let vecchio = id_turno.as_ref().is_some_and(|i| self.finiti.contains(i));
-				let suo = match &t.id {
-					Some(id) => Some(id) == id_turno.as_ref(),
-					None => !vecchio,
-				};
-				if t.finito || !suo {
+				if t.finito || vecchio {
 					eprintln!("[codex app-server] turn/completed di un altro turno ({id_turno:?}): solo nel log");
 					return;
 				}
-				t.finito = true;
-				let seq = t.seq;
-				if let Some(i) = id_turno.clone() {
-					self.finiti.insert(i);
+				match &t.id {
+					None => t.completo_in_attesa = Some((id_turno, riga)),
+					Some(id) if Some(id) == id_turno.as_ref() => self.completa_il_turno(id_turno, riga),
+					Some(_) => eprintln!("[codex app-server] turn/completed di un altro turno ({id_turno:?}): solo nel log"),
 				}
-				ascolto(AgentLine::Stdout { line: riga });
-				let tx = self.tx.clone();
-				tokio::spawn(async move {
-					tokio::time::sleep(GRAZIA_FINE_TURNO).await;
-					let _ = tx.send(Msg::Grazia(seq));
-				});
 			}
 			_ => ascolto(AgentLine::Stdout { line: riga }),
+		}
+	}
+}
+
+/// Perché una richiesta non ha avuto la sua risposta: il tempo è scaduto (la richiesta può ancora avere effetto), o è
+/// arrivato un errore (o il processo è uscito, o la chat è chiusa).
+#[derive(Debug)]
+enum Mancata {
+	Scaduta(String),
+	Errore(String),
+}
+
+impl std::fmt::Display for Mancata {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self {
+			Mancata::Scaduta(e) | Mancata::Errore(e) => write!(f, "{e}"),
 		}
 	}
 }

@@ -553,7 +553,8 @@ async fn due_invii_insieme_un_solo_app_server_e_in_fila() {
 
 /// 200 sequenze casuali di Invia, Ferma, Chiudi, morte del processo e notifiche tardive, contro il finto con stato. Dalla
 /// revisione di e140c64 anche: turn/start senza risposta, un turno senza turn/started, lo stdout chiuso col processo vivo,
-/// le immagini di ogni messaggio. Le invarianti: mai due turn/start in volo nello stesso thread (lo controlla il finto),
+/// le immagini di ogni messaggio; da quella di e8b6e57: turn/start rifiutato, un turno finito prima della risposta a
+/// turn/start, e i messaggi rinviati a `exec` che non partono mai insieme. Le invarianti: mai due turn/start in volo nello stesso thread (lo controlla il finto),
 /// ogni turno partito per la pagina riceve esattamente UN'uscita, nessun processo resta acceso, nessuna cartella di
 /// immagini resta.
 #[cfg(unix)]
@@ -589,17 +590,22 @@ async fn una_sequenza(seme: u64, dir: &Path) -> Result<(), String> {
 	let violazioni = dir.join("violazioni");
 	let pids = dir.join("pid");
 	let s = Arc::new(Sessioni::default());
-	let mut turni: Vec<(Righe, tokio::task::JoinHandle<Result<(), Ripiego>>)> = Vec::new();
+	let mut turni: Vec<(Righe, tokio::task::JoinHandle<Result<(), Rinvio>>)> = Vec::new();
 	let mut ripieghi = HashSet::new();
+	let in_exec = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+	let sovrapposti = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+	let mut esecuzioni = Vec::new();
 	let passi = 3 + caso(8);
 	for _ in 0..passi {
 		match caso(10) {
 			0..=4 => {
-				let testo = match caso(30) {
+				let testo = match caso(34) {
 					0..=9 => "LENTO",
 					10..=12 => "SENZA-STARTED",
 					13 => "CHIUDI-STDOUT",
 					14 => "MUTO",
+					15 | 16 => "ERRORE",
+					17 | 18 => "COMPLETO-PRESTO",
 					_ => "ciao",
 				};
 				let mut m = messaggio(Path::new("-"), "prov", false, testo);
@@ -644,13 +650,38 @@ async fn una_sequenza(seme: u64, dir: &Path) -> Result<(), String> {
 	for (i, (_, h)) in turni.iter_mut().enumerate() {
 		match tokio::time::timeout(Duration::from_secs(20), h).await {
 			Ok(Ok(Ok(()))) => {}
-			// il processo ucciso mentre si accendeva: il turno va a `exec`, e l'attore non gli manda niente
-			Ok(Ok(Err(Ripiego(_)))) => {
+			// il processo ucciso mentre si accendeva: il turno va a `exec`, e l'attore non gli manda niente. Il suo `exec` si
+			// simula: aspetta quello davanti, lavora un poco, poi sblocca quello dietro; mai due insieme
+			Ok(Ok(Err(rinvio))) => {
 				ripieghi.insert(i);
+				let attivi = in_exec.clone();
+				let sovrapposti = sovrapposti.clone();
+				esecuzioni.push(tokio::spawn(async move {
+					let Rinvio { prima, dopo, .. } = rinvio;
+					if let Some(p) = prima {
+						let _ = p.await;
+					}
+					if attivi.fetch_add(1, Ordering::SeqCst) > 0 {
+						sovrapposti.fetch_add(1, Ordering::SeqCst);
+					}
+					tokio::time::sleep(Duration::from_millis(5)).await;
+					attivi.fetch_sub(1, Ordering::SeqCst);
+					if let Some(d) = dopo {
+						let _ = d.send(());
+					}
+				}));
 			}
 			Ok(Err(e)) => return Err(format!("seme {seme}: {e}")),
 			Err(_) => return Err(format!("seme {seme}: un invio non è mai tornato")),
 		}
+	}
+	for e in esecuzioni {
+		if tokio::time::timeout(Duration::from_secs(10), e).await.is_err() {
+			return Err(format!("seme {seme}: un messaggio rinviato a exec non è mai partito"));
+		}
+	}
+	if sovrapposti.load(Ordering::SeqCst) > 0 {
+		return Err(format!("seme {seme}: due messaggi rinviati a exec sono partiti insieme"));
 	}
 	tokio::time::sleep(Duration::from_millis(700)).await;
 	s.chiudi_e_attendi("prov").await;
@@ -781,4 +812,89 @@ async fn stdout_chiuso_col_processo_vivo_lo_spegne() {
 		tokio::time::sleep(Duration::from_millis(20)).await;
 	}
 	assert!(!vivo(pid), "il processo con lo stdout chiuso è rimasto acceso");
+}
+
+// ── la revisione di e8b6e57 ──
+
+/// 2: una risposta d'errore vera a turn/start (il turno non parte) non spegne il processo della chat.
+#[tokio::test]
+async fn un_errore_vero_di_turn_start_non_spegne_il_processo() {
+	let p = fixture("conversazione.jsonl");
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ciao"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	let pid = s.pid("prov");
+	let (a, r) = ascolto();
+	// un testo che la trascrizione non ha: il finto risponde con un errore JSON-RPC
+	s.invia(messaggio(&p, "prov", false, "non registrato"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	assert_eq!(uscite(&r), vec![(None, Some(thread_registrato()))]);
+	assert_eq!(s.pid("prov"), pid, "un errore vero di turn/start ha spento il processo");
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// 3: un turn/completed arrivato prima della risposta a turn/start (e senza turn/started): si tiene da parte finché la
+/// risposta dà l'id, e l'uscita porta il thread.
+#[tokio::test]
+async fn un_turn_completed_prima_della_risposta_aspetta_l_id() {
+	let p = trascrizione_cambiata("completo-presto", "conversazione.jsonl", |r| {
+		let i = r.iter().position(|l| l.contains("\"turn/start\"") && l.contains("\"text\":\"ciao\"")).unwrap();
+		let fine = i + 1 + r[i + 1..].iter().position(|l| l.starts_with("{\"dir\":\">\"")).unwrap();
+		let mut turno: Vec<String> = r.drain(i + 1..fine).collect();
+		turno.retain(|l| !l.contains("\"turn/started\""));
+		let k = turno.iter().position(|l| l.contains("\"turn/completed\"")).unwrap();
+		let completo = turno.remove(k);
+		let risposta = turno.iter().position(|l| l.contains("\"result\":{\"turn\"")).unwrap();
+		// e la risposta arriva tardi, dopo la grazia della fine del turno
+		turno.insert(risposta, "{\"dir\":\"pausa\",\"ms\":900}".to_string());
+		turno.insert(risposta, completo);
+		for (j, l) in turno.into_iter().enumerate() {
+			r.insert(i + 1 + j, l);
+		}
+	});
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ciao"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	assert_eq!(uscite(&r), vec![(Some(0), Some(thread_registrato()))]);
+	s.chiudi_e_attendi("prov").await;
+}
+
+/// 1 (revisione di e8b6e57): col ripiego, i messaggi in fila vanno a `exec` uno alla volta e nell'ordine di arrivo: ognuno
+/// parte quando il suo `exec` davanti ha finito.
+#[cfg(unix)]
+#[tokio::test]
+async fn col_ripiego_i_messaggi_in_fila_vanno_a_exec_uno_alla_volta() {
+	let s = Arc::new(Sessioni::default());
+	let fallisce = |testo: &str| {
+		let mut m = messaggio(&fixture("conversazione.jsonl"), "prov", false, testo);
+		m.programma = "sh".into();
+		m.args = vec!["-c".into(), "sleep 0.5; exit 1".into()];
+		m.versione = Some("t-ripiego-uno-alla-volta".into());
+		m
+	};
+	let mut compiti = Vec::new();
+	for (i, t) in ["primo", "secondo", "terzo"].into_iter().enumerate() {
+		let s2 = s.clone();
+		let m = fallisce(t);
+		compiti.push(tokio::spawn(async move { s2.invia(m, ascolto().0).await }));
+		tokio::time::sleep(Duration::from_millis(if i == 0 { 100 } else { 50 })).await;
+	}
+	let mut rinvii = Vec::new();
+	for c in compiti {
+		rinvii.push(c.await.unwrap().expect_err("doveva andare a exec"));
+	}
+	assert!(rinvii[0].prima.is_none(), "il primo non aspetta nessuno");
+	// (un messaggio rinviato dopo, anche da un attore nuovo, si mette in coda dietro il terzo: la prova di forza)
+	let mut prima2 = rinvii[1].prima.take().expect("il secondo aspetta il primo");
+	let mut prima3 = rinvii[2].prima.take().expect("il terzo aspetta il secondo");
+	assert!(prima2.try_recv().is_err() && prima3.try_recv().is_err(), "nessuno parte prima del suo turno");
+	// finisce il primo: parte il secondo, il terzo aspetta ancora
+	let _ = rinvii[0].dopo.take().unwrap().send(());
+	assert!(tokio::time::timeout(Duration::from_secs(1), &mut prima2).await.is_ok());
+	assert!(prima3.try_recv().is_err());
+	// il secondo non parte nemmeno (il suo `exec` fallisce): il terzo parte lo stesso
+	drop(rinvii[1].dopo.take());
+	assert!(tokio::time::timeout(Duration::from_secs(1), &mut prima3).await.is_ok());
 }

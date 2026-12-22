@@ -47,21 +47,36 @@ function trova(msg, da = cursore) {
 	return -1;
 }
 
-/** Le righe che Codex aveva mandato dopo la richiesta `j`, fino alla richiesta registrata seguente. */
+/** Le righe si scrivono in ordine, una dopo l'altra, anche quando la trascrizione dice di aspettare. */
+let catena = Promise.resolve();
+const dopo = (f) => (catena = catena.then(f));
+
+/**
+ * Le righe che Codex aveva mandato dopo la richiesta `j`, fino alla richiesta registrata seguente. Una riga
+ * `{"dir":"pausa","ms":N}` (che le prove mettono in una trascrizione vera) fa aspettare N millisecondi prima delle righe dopo.
+ */
 function rispondi(j) {
 	let k = j + 1;
-	while (k < righe.length && righe[k].dir === '<') {
-		const r = { ...righe[k].msg };
-		k++;
-		if (r.method === undefined && r.id !== undefined) {
-			if (!ids.has(r.id)) continue;
-			r.id = ids.get(r.id);
+	const da = [];
+	while (k < righe.length && (righe[k].dir === '<' || righe[k].dir === 'pausa'))
+		da.push(righe[k++]);
+	dopo(async () => {
+		for (const riga of da) {
+			if (riga.dir === 'pausa') {
+				await new Promise((ok) => setTimeout(ok, riga.ms));
+				continue;
+			}
+			const r = { ...riga.msg };
+			if (r.method === undefined && r.id !== undefined) {
+				if (!ids.has(r.id)) continue;
+				r.id = ids.get(r.id);
+			}
+			scrivi(r);
+			// una riga di stderr subito dopo la fine del turno (stdout e stderr non hanno un ordine fra loro)
+			if (r.method === 'turn/completed' && process.env.RIPRODUCI_STDERR_DOPO)
+				process.stderr.write(process.env.RIPRODUCI_STDERR_DOPO + '\n');
 		}
-		scrivi(r);
-		// una riga di stderr subito dopo la fine del turno (stdout e stderr non hanno un ordine fra loro)
-		if (r.method === 'turn/completed' && process.env.RIPRODUCI_STDERR_DOPO)
-			process.stderr.write(process.env.RIPRODUCI_STDERR_DOPO + '\n');
-	}
+	});
 	return k;
 }
 
@@ -74,14 +89,16 @@ createInterface({ input: process.stdin }).on('line', (riga) => {
 	const j = lettura ? trova(msg, 0) : trova(msg);
 	if (j < 0) {
 		if (msg.id !== undefined)
-			scrivi({
-				id: msg.id,
-				error: { code: -32601, message: `${msg.method}: not in the transcript` }
-			});
+			dopo(() =>
+				scrivi({
+					id: msg.id,
+					error: { code: -32601, message: `${msg.method}: not in the transcript` }
+				})
+			);
 		return;
 	}
 	if (msg.id !== undefined && righe[j].msg.id !== undefined) ids.set(righe[j].msg.id, msg.id);
-	const dopo = rispondi(j);
-	if (!lettura) cursore = dopo;
+	const fine = rispondi(j);
+	if (!lettura) cursore = fine;
 });
-process.stdin.on('end', () => process.exit(0));
+process.stdin.on('end', () => dopo(() => process.exit(0)));
