@@ -315,4 +315,46 @@ describe('La giornata tipo in una cartella di documenti (#426)', () => {
 		expect(await testo(await $('#palco'))).not.toMatch(GERGO);
 		await foto('aperto-col-programma-del-computer');
 	});
+	it('col testo al 200%, da una chat con le sue risposte «Nuova chat» (Ctrl N) riporta alla casa dall’inizio: la testata si vede (#441, B-app1)', async function () {
+		this.timeout(90_000);
+		await browser.execute(() => localStorage.setItem('reasonance-font-size', 'double'));
+		await browser.refresh();
+		await campo();
+		await pausa(2500);
+		// la chat delle due risposte: a testo grande scorre tutta la finestra, e si ferma sull'ultima richiesta
+		const nelLavoro = await browser.execute(() => ({
+			righe: document.querySelectorAll('#turni > li.turno').length,
+			scorsa: document.querySelector('.app__corpo')?.scrollTop ?? 0
+		}));
+		await foto('testo-grande-la-chat');
+		await browser.keys(['Control', 'n']);
+		await pausa(2500);
+		const casa = await browser.execute(() => {
+			const c = document.querySelector('#casa-inizio');
+			return {
+				inVista: !!c && c.getClientRects().length > 0,
+				scorsa: document.querySelector('.app__corpo')?.scrollTop ?? -1,
+				testata:
+					document.querySelector('.conversazione__testa')?.getBoundingClientRect().top ?? -999
+			};
+		});
+		await foto('testo-grande-la-casa-di-ritorno');
+		// il testo torna normale anche se una verifica cade
+		await browser.execute(() => localStorage.removeItem('reasonance-font-size'));
+		await browser.refresh();
+		await campo();
+		await pausa(1000);
+		// (`expect` di WebdriverIO prende un solo argomento: il motivo sta nei nomi delle voci)
+		expect({
+			'la chat aveva le sue risposte': nelLavoro.righe >= 2,
+			'la casa è in vista': casa.inVista,
+			'la casa è in cima': casa.scorsa === 0,
+			'la testata si vede': casa.testata >= 0
+		}).toEqual({
+			'la chat aveva le sue risposte': true,
+			'la casa è in vista': true,
+			'la casa è in cima': true,
+			'la testata si vede': true
+		});
+	});
 });
