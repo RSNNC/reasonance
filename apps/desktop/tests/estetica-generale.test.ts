@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { baseLocale, overwriteGetLocale } from '../src/lib/paraglide/runtime.js';
 import { ora } from '../src/lib/chat/ore';
 import { oraDelLimite, spiegaErrore, classificaErrore } from '../src/lib/chat/lavoro';
@@ -192,5 +193,30 @@ describe('l’uscita del passo (b15)', () => {
 		document.body.append(fermo);
 		arriva(fermo, false);
 		expect(fermo.hasAttribute('data-arriva')).toBe(false);
+	});
+	test('il fuoco da tastiera fa arrivare subito il pezzo; quello del clic no (#438)', async () => {
+		const pezzo = () => {
+			const el = document.createElement('div');
+			el.style.setProperty('--t-entrata', '60000ms');
+			el.style.setProperty('--spostamento-entrata', '8px');
+			el.innerHTML = '<button type="button">Copia</button>';
+			document.body.append(el);
+			arriva(el, true);
+			return el;
+		};
+		// col clic il pezzo resta com'è: niente salti fra la pressione e il rilascio
+		const cliccato = pezzo();
+		await userEvent.click(cliccato.querySelector('button')!);
+		expect(cliccato.hasAttribute('data-arriva')).toBe(true);
+		expect(cliccato.getAnimations().length).toBeGreaterThan(0);
+		// col Tab, ciò che è tagliato si mostra: l'arrivo finisce
+		const conTab = pezzo();
+		(document.activeElement as HTMLElement | null)?.blur();
+		cliccato.remove();
+		await userEvent.tab();
+		expect(document.activeElement?.closest('div')).toBe(conTab);
+		expect(conTab.hasAttribute('data-arriva')).toBe(false);
+		expect(conTab.getAnimations().length).toBe(0);
+		conTab.remove();
 	});
 });

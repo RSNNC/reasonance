@@ -1,5 +1,6 @@
 import { test, expect, afterEach } from 'vitest';
 import {
+	MARGINE_DEL_TETTO,
 	passaggioPrimaDomanda,
 	passaggioVersoIlProgetto,
 	passaggioVersoLaCasa
@@ -78,4 +79,21 @@ test('verso la casa: la scena cambia solo quando risultato, esempi e frase della
 test('la prima domanda: la scena cambia solo quando la casa e la frase della linea sono sparite', async () => {
 	pezzo(`<div id="casa-inizio"></div><p class="linea__vuota">frase</p>`);
 	await provaCheAspetta((cambia) => passaggioPrimaDomanda(cambia, null));
+});
+
+test('la prima domanda si chiude anche se un’uscita non dice mai di aver finito: un tetto oltre la sua fine prevista (#438)', async () => {
+	pezzo(`<div id="casa-inizio"></div><p class="linea__vuota">frase</p>`);
+	// le uscite vere, ma ferme: `finished` non arriva mai
+	Element.prototype.animate = function (...a: Parameters<typeof originale>) {
+		const anim = originale.apply(this, a);
+		anim.pause();
+		return anim;
+	};
+	let cambiata = false;
+	const prima = performance.now();
+	await passaggioPrimaDomanda(async () => {
+		cambiata = true;
+	}, null);
+	expect(cambiata).toBe(true);
+	expect(performance.now() - prima).toBeLessThan(MARGINE_DEL_TETTO + 1500);
 });
