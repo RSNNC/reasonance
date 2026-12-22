@@ -48,12 +48,21 @@ const CLIENT_NAME: &str = "reasonance";
 /// Le sessioni vive, per chiave di chat. Una sessione sta sotto due chiavi: quella provvisoria con cui la pagina ha
 /// cominciato la chat, e l'id del thread che Codex le ha dato (la pagina usa quello dal secondo messaggio in poi).
 #[derive(Default)]
-pub struct Sessioni(Arc<Mutex<HashMap<String, Arc<Sessione>>>>);
+pub struct Sessioni {
+	mappa: Arc<Mutex<HashMap<String, Arc<Sessione>>>>,
+	/// Un lucchetto per chiave mentre si cerca, si accende e si registra la sessione (#421, revisione: due messaggi ravvicinati
+	/// della stessa chat accendevano due app-server, e uno restava orfano).
+	avvii: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+}
 
 impl Sessioni {
+	fn lucchetto(&self, chiave: &str) -> Arc<tokio::sync::Mutex<()>> {
+		self.avvii.lock().unwrap().entry(chiave.to_string()).or_default().clone()
+	}
+
 	/// La sessione viva di una chiave; una morta si toglie.
 	pub(crate) fn trova(&self, chiave: &str) -> Option<Arc<Sessione>> {
-		let mut mappa = self.0.lock().unwrap();
+		let mut mappa = self.mappa.lock().unwrap();
 		match mappa.get(chiave) {
 			Some(s) if s.viva() => Some(s.clone()),
 			Some(_) => {
@@ -65,13 +74,13 @@ impl Sessioni {
 	}
 
 	pub(crate) fn metti(&self, chiave: &str, s: &Arc<Sessione>) {
-		self.0.lock().unwrap().insert(chiave.to_string(), s.clone());
+		self.mappa.lock().unwrap().insert(chiave.to_string(), s.clone());
 	}
 
 	/// Spegne la sessione di una chiave, con tutte le sue chiavi. Idempotente.
 	pub(crate) fn ferma(&self, chiave: &str) -> bool {
 		let tolta = {
-			let mut mappa = self.0.lock().unwrap();
+			let mut mappa = self.mappa.lock().unwrap();
 			let Some(s) = mappa.remove(chiave) else { return false };
 			mappa.retain(|_, altra| !Arc::ptr_eq(altra, &s));
 			s
@@ -82,7 +91,7 @@ impl Sessioni {
 
 	/// Spegne tutte le sessioni e aspetta (uscita dell'app, aggiornamento).
 	pub(crate) fn abbatti_tutte(&self) {
-		let tutte: Vec<Arc<Sessione>> = self.0.lock().unwrap().drain().map(|(_, s)| s).collect();
+		let tutte: Vec<Arc<Sessione>> = self.mappa.lock().unwrap().drain().map(|(_, s)| s).collect();
 		let mut viste: Vec<Arc<Sessione>> = Vec::new();
 		for s in tutte {
 			if viste.iter().any(|v| Arc::ptr_eq(v, &s)) {
@@ -95,7 +104,7 @@ impl Sessioni {
 
 	#[cfg(test)]
 	pub(crate) fn quante(&self) -> usize {
-		let mappa = self.0.lock().unwrap();
+		let mappa = self.mappa.lock().unwrap();
 		let mut viste: Vec<&Arc<Sessione>> = Vec::new();
 		for s in mappa.values() {
 			if !viste.iter().any(|v| Arc::ptr_eq(v, s)) {
@@ -129,9 +138,72 @@ pub(crate) struct Sessione {
 	ascolto: Mutex<Option<Ascolto>>,
 	/// I limiti dell'abbonamento si chiedono una volta per processo.
 	limiti_chiesti: AtomicBool,
+	/// L'impronta di ciò con cui il processo è partito e il thread si è aperto (ambiente, istruzioni, server MCP, cartella):
+	/// se un messaggio arriva con altro, il processo si riaccende e riprende il thread (#421, revisione).
+	impronta: AtomicU64,
+	/// Questo processo ha mandato un modello o un livello scelti, o ha ripreso un thread che può averli: «Automatico» allora
+	/// manda i valori di serie, perché gli override di turn/start restano sul thread (#421, revisione).
+	sovrascritto: AtomicBool,
+	/// I valori di serie (modello, livello), chiesti una volta a Codex quando servono.
+	predefiniti: tokio::sync::OnceCell<Predefiniti>,
+	/// I turni partiti in questo processo.
+	turni_partiti: AtomicU64,
 	/// Le richieste del server già viste e risolte (per le prove e il registro).
 	#[cfg(test)]
 	richieste_risolte: Mutex<Vec<String>>,
+}
+
+/// Perché un turno non è partito.
+#[derive(Debug)]
+pub(crate) enum ErroreTurno {
+	/// Il turno di prima non si è fermato dopo `turn/interrupt`: il processo è stato spento, se ne accende un altro.
+	Bloccato,
+	Altro(String),
+}
+
+impl std::fmt::Display for ErroreTurno {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self {
+			ErroreTurno::Bloccato => write!(f, "il turno di prima non si è fermato"),
+			ErroreTurno::Altro(e) => write!(f, "{e}"),
+		}
+	}
+}
+
+/// I valori di serie di Codex: il modello della configurazione (o quello di serie dell'elenco), e il livello della
+/// configurazione (o quello di serie del modello).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(crate) struct Predefiniti {
+	modello: Option<String>,
+	livello: Option<String>,
+	/// modello → il suo livello di serie (`model/list`, `defaultReasoningEffort`)
+	livelli: HashMap<String, String>,
+}
+
+impl Predefiniti {
+	/// Da `config/read` (`config`) e `model/list` (`data`).
+	pub(crate) fn da(config: &Value, modelli: &Value) -> Predefiniti {
+		let mut livelli = HashMap::new();
+		let mut di_serie = None;
+		for m in modelli.as_array().into_iter().flatten() {
+			let nome = m.get("model").or_else(|| m.get("id")).and_then(Value::as_str);
+			if let (Some(n), Some(l)) = (nome, m.get("defaultReasoningEffort").and_then(Value::as_str)) {
+				livelli.insert(n.to_string(), l.to_string());
+			}
+			if m.get("isDefault").and_then(Value::as_bool) == Some(true) {
+				di_serie = nome.map(str::to_string);
+			}
+		}
+		let testo = |k: &str| config.get(k).and_then(Value::as_str).map(str::to_string);
+		Predefiniti { modello: testo("model").or(di_serie), livello: testo("model_reasoning_effort"), livelli }
+	}
+
+	/// Il modello e il livello di «Automatico», dato il modello scelto (se c'è).
+	pub(crate) fn per(&self, scelto: Option<&str>) -> (Option<String>, Option<String>) {
+		let modello = scelto.map(str::to_string).or_else(|| self.modello.clone());
+		let livello = self.livello.clone().or_else(|| modello.as_ref().and_then(|m| self.livelli.get(m).cloned()));
+		(self.modello.clone(), livello)
+	}
 }
 
 /// Perché non si è potuto usare l'app-server: si ripiega su `exec` e lo si scrive nel registro.
@@ -179,6 +251,10 @@ impl Sessione {
 			in_corso,
 			ascolto: Mutex::new(None),
 			limiti_chiesti: AtomicBool::new(false),
+			impronta: AtomicU64::new(0),
+			sovrascritto: AtomicBool::new(false),
+			predefiniti: tokio::sync::OnceCell::new(),
+			turni_partiti: AtomicU64::new(0),
 			#[cfg(test)]
 			richieste_risolte: Mutex::new(Vec::new()),
 		});
@@ -201,6 +277,10 @@ impl Sessione {
 				let mut righe = BufReader::new(stderr).lines();
 				while let Ok(Some(line)) = righe.next_line().await {
 					let Some(s) = s.upgrade() else { break };
+					if s.ascolto.lock().unwrap().is_none() {
+						// fra un turno e l'altro: solo nel registro del processo, mai nella chat
+						eprintln!("[codex app-server] {line}");
+					}
 					s.a_chi_ascolta(AgentLine::Stderr { line });
 				}
 			});
@@ -348,6 +428,9 @@ impl Sessione {
 				self.a_chi_ascolta(AgentLine::Stdout { line: riga });
 				if del_thread && m == "turn/completed" {
 					*self.turno.lock().unwrap() = StatoTurno::default();
+					// finito il turno non ascolta più nessuno: le righe fra un turno e l'altro (lo stderr con «refresh token»)
+					// non sono di un turno, e nella chat direbbero «accesso perso» (#421, revisione)
+					*self.ascolto.lock().unwrap() = None;
 					let _ = self.in_corso.send_replace(false);
 				}
 			}
@@ -389,30 +472,98 @@ impl Sessione {
 			.ok_or_else(|| format!("{metodo}: nessun thread nella risposta"))?
 			.to_string();
 		*self.thread.lock().unwrap() = Some(id.clone());
+		if riprendi.is_some() {
+			// il thread ripreso ricorda il modello e il livello dell'ultimo turno, anche scelti
+			self.sovrascritto.store(true, Ordering::SeqCst);
+		}
 		Ok(id)
+	}
+
+	/// Il modello e il livello di serie di Codex, per «Automatico» (`config/read` nella cartella, poi `model/list`): quelli
+	/// che userebbe un `codex exec` senza `-m` e senza `-c`. Ciò che Codex non dice resta `None`.
+	async fn predefiniti(&self, cwd: Option<&str>) -> &Predefiniti {
+		self.predefiniti
+			.get_or_init(|| async {
+				let config = self
+					.richiesta("config/read", json!({ "cwd": cwd }))
+					.await
+					.ok()
+					.and_then(|r| r.get("config").cloned())
+					.unwrap_or(Value::Null);
+				let modelli = self
+					.richiesta("model/list", json!({}))
+					.await
+					.ok()
+					.and_then(|r| r.get("data").cloned())
+					.unwrap_or(Value::Null);
+				Predefiniti::da(&config, &modelli)
+			})
+			.await
 	}
 
 	/// Un messaggio della persona: `turn/start` nel thread della chat. Torna quando Codex l'ha accettato; il resto arriva
 	/// a `ascolto` come notifiche, fino a `turn/completed`. Se un turno è ancora in corso lo si ferma prima e si aspetta che
 	/// finisca: mai due turni nello stesso thread insieme.
-	pub(crate) async fn turno(&self, input: Vec<Value>, model: Option<&str>, effort: Option<&str>, ascolto: Ascolto) -> Result<(), String> {
-		let thread = self.thread().ok_or("nessun thread aperto")?;
+	/// Il turno senza la cartella (per i valori di serie): lo usano le prove; `turno_della_chat` chiama `turno_in`.
+	#[cfg(test)]
+	pub(crate) async fn turno(
+		&self,
+		input: Vec<Value>,
+		model: Option<&str>,
+		effort: Option<&str>,
+		ascolto: Ascolto,
+	) -> Result<(), ErroreTurno> {
+		self.turno_in(input, model, effort, None, ascolto).await
+	}
+
+	async fn turno_in(
+		&self,
+		input: Vec<Value>,
+		model: Option<&str>,
+		effort: Option<&str>,
+		cwd: Option<&str>,
+		ascolto: Ascolto,
+	) -> Result<(), ErroreTurno> {
+		let thread = self.thread().ok_or_else(|| ErroreTurno::Altro("nessun thread aperto".into()))?;
 		if *self.in_corso.borrow() {
 			self.ferma();
 			let mut rx = self.in_corso.subscribe();
 			let finito = tokio::time::timeout(ATTESA_FINE_TURNO, rx.wait_for(|v| !*v)).await;
 			if !matches!(finito, Ok(Ok(_))) {
-				return Err("il turno di prima non si è fermato".into());
+				// il turno di prima non si ferma: questo processo non serve più (#421, revisione); chi chiama ne accende un altro
+				let _ = self.in_corso.send_replace(false);
+				self.abbatti();
+				return Err(ErroreTurno::Bloccato);
+			}
+		}
+		let scelto = |v: Option<&str>| v.filter(|v| !v.is_empty() && *v != "default").map(str::to_string);
+		let (mut model, mut effort) = (scelto(model), scelto(effort));
+		if model.is_some() || effort.is_some() {
+			self.sovrascritto.store(true, Ordering::SeqCst);
+		}
+		// «Automatico» dopo un modello o un livello scelti: i valori di serie, espliciti (gli override restano sul thread)
+		if (model.is_none() || effort.is_none()) && self.sovrascritto.load(Ordering::SeqCst) {
+			let p = self.predefiniti(cwd).await;
+			let (m, e) = p.per(model.as_deref());
+			if model.is_none() {
+				model = m;
+			}
+			if effort.is_none() {
+				effort = e;
 			}
 		}
 		*self.ascolto.lock().unwrap() = Some(ascolto);
 		*self.turno.lock().unwrap() = StatoTurno::default();
 		let _ = self.in_corso.send_replace(true);
-		match self.richiesta("turn/start", parametri_turno(&thread, input, model, effort)).await {
-			Ok(_) => Ok(()),
+		match self.richiesta("turn/start", parametri_turno(&thread, input, model.as_deref(), effort.as_deref())).await {
+			Ok(_) => {
+				self.turni_partiti.fetch_add(1, Ordering::SeqCst);
+				Ok(())
+			}
 			Err(e) => {
 				let _ = self.in_corso.send_replace(false);
-				Err(e)
+				*self.ascolto.lock().unwrap() = None;
+				Err(ErroreTurno::Altro(e))
 			}
 		}
 	}
@@ -592,55 +743,114 @@ pub(crate) struct Richiesta<'a> {
 	pub effort: Option<&'a str>,
 }
 
-/// Il messaggio di una chat a Codex: nel processo della chat se c'è, se no in uno nuovo (stretta di mano, poi il thread
-/// nuovo o quello di prima). Ciò che va storto prima che il thread sia aperto è un ripiego su `exec`.
-pub(crate) async fn turno_della_chat(sessioni: &Sessioni, r: &Richiesta<'_>, ascolto: Ascolto) -> Result<(), Esito> {
-	let s = match sessioni.trova(r.chiave) {
-		Some(s) => s,
-		None => {
-			if let Some(v) = r.versione.filter(|v| crate::versione::troppo_vecchia(v, &r.server.min_version)) {
-				return Err(Esito::Ripiego(format!(
-					"{} {v} è più vecchia di {}, la prima con `{}`",
-					r.programma,
-					r.server.min_version,
-					r.server.args.join(" ")
-				)));
-			}
-			let segno = format!("{}@{}", r.programma, r.versione.unwrap_or("?"));
-			if non_parte(&segno) {
-				return Err(Esito::Ripiego(format!("`{} {}` non è partito prima: niente nuovi tentativi fino al riavvio", r.programma, r.server.args.join(" "))));
-			}
-			let s = match Sessione::avvia(r.programma, &r.server.args, r.envs, r.cwd, ATTESA_INIZIO).await {
-				Ok(s) => s,
-				Err(Ripiego(motivo)) => {
-					segna_non_parte(&segno);
-					return Err(Esito::Ripiego(motivo));
-				}
-			};
-			let opzioni = OpzioniThread { cwd: r.cwd, istruzioni: r.istruzioni, mcp_url: r.mcp_url, autonomia: &r.server.autonomy };
-			let thread = match s.apri_thread(r.riprendi.then_some(r.chiave), &opzioni).await {
-				Ok(id) => id,
-				Err(e) => {
-					s.abbatti();
-					let metodo = if r.riprendi { "thread/resume" } else { "thread/start" };
-					return Err(Esito::Ripiego(format!("{metodo}: {e}")));
-				}
-			};
-			sessioni.metti(r.chiave, &s);
-			sessioni.metti(&thread, &s);
-			s
+/// L'impronta di ciò con cui un processo parte e apre il thread: l'ambiente (account, chiave, coautore), le istruzioni, il
+/// server MCP e la cartella. Uguale = si può riusare il processo; diversa = si riaccende e riprende il thread.
+fn impronta(r: &Richiesta<'_>) -> u64 {
+	use std::hash::{Hash, Hasher};
+	let mut h = std::collections::hash_map::DefaultHasher::new();
+	let mut envs: Vec<&(String, String)> = r.envs.iter().collect();
+	envs.sort();
+	envs.hash(&mut h);
+	r.istruzioni.hash(&mut h);
+	r.mcp_url.hash(&mut h);
+	r.cwd.hash(&mut h);
+	h.finish()
+}
+
+/// Un processo nuovo per la chat, col thread aperto (`riprendi`: quello di prima) e registrato sotto le sue chiavi.
+async fn accendi(sessioni: &Sessioni, r: &Richiesta<'_>, riprendi: Option<&str>) -> Result<Arc<Sessione>, Esito> {
+	if let Some(v) = r.versione.filter(|v| crate::versione::troppo_vecchia(v, &r.server.min_version)) {
+		return Err(Esito::Ripiego(format!(
+			"{} {v} è più vecchia di {}, la prima con `{}`",
+			r.programma,
+			r.server.min_version,
+			r.server.args.join(" ")
+		)));
+	}
+	let segno = format!("{}@{}", r.programma, r.versione.unwrap_or("?"));
+	if non_parte(&segno) {
+		return Err(Esito::Ripiego(format!(
+			"`{} {}` non è partito prima: niente nuovi tentativi fino al riavvio",
+			r.programma,
+			r.server.args.join(" ")
+		)));
+	}
+	let s = match Sessione::avvia(r.programma, &r.server.args, r.envs, r.cwd, ATTESA_INIZIO).await {
+		Ok(s) => s,
+		Err(Ripiego(motivo)) => {
+			segna_non_parte(&segno);
+			return Err(Esito::Ripiego(motivo));
 		}
 	};
-	let mut input = vec![testo_utente(r.testo)];
-	input.extend(r.immagini.iter().map(|p| immagine_locale(p)));
-	let nuova = s.thread().is_some() && !s.limiti_chiesti.swap(true, Ordering::SeqCst);
-	s.turno(input, r.model, r.effort, ascolto).await.map_err(Esito::Errore)?;
-	// i limiti dell'abbonamento, una volta per processo, mentre il turno lavora (#354: si raccolgono e basta)
-	if nuova {
-		let s = s.clone();
-		tokio::spawn(async move { s.chiedi_i_limiti().await });
+	let opzioni = OpzioniThread { cwd: r.cwd, istruzioni: r.istruzioni, mcp_url: r.mcp_url, autonomia: &r.server.autonomy };
+	let thread = match s.apri_thread(riprendi, &opzioni).await {
+		Ok(id) => id,
+		Err(e) => {
+			s.abbatti();
+			let metodo = if riprendi.is_some() { "thread/resume" } else { "thread/start" };
+			return Err(Esito::Ripiego(format!("{metodo}: {e}")));
+		}
+	};
+	s.impronta.store(impronta(r), Ordering::SeqCst);
+	sessioni.metti(r.chiave, &s);
+	sessioni.metti(&thread, &s);
+	Ok(s)
+}
+
+/// Il messaggio di una chat a Codex: nel processo della chat se c'è, se no in uno nuovo (stretta di mano, poi il thread
+/// nuovo o quello di prima). Ciò che va storto prima che il thread sia aperto è un ripiego su `exec`.
+///
+/// Dalla revisione del 22/12 (#421): la ricerca e l'accensione stanno sotto un lucchetto per chiave (due messaggi ravvicinati,
+/// un processo); un processo partito con un altro ambiente, altre istruzioni o un altro server MCP si riaccende e riprende il
+/// thread; un turno di prima che non si ferma fa spegnere il processo e riprendere il thread in uno nuovo; il primo messaggio
+/// di una chat nuova che non parte non lascia il suo processo acceso.
+pub(crate) async fn turno_della_chat(sessioni: &Sessioni, r: &Richiesta<'_>, ascolto: Ascolto) -> Result<(), Esito> {
+	let lucchetto = sessioni.lucchetto(r.chiave);
+	let _tenuto = lucchetto.lock().await;
+	let mut riprendi: Option<String> = r.riprendi.then(|| r.chiave.to_string());
+	let mut s = match sessioni.trova(r.chiave) {
+		Some(s) if s.impronta.load(Ordering::SeqCst) == impronta(r) => Some(s),
+		Some(vecchia) => {
+			riprendi = vecchia.thread().or(riprendi);
+			sessioni.ferma(r.chiave);
+			None
+		}
+		None => None,
+	};
+	let mut tentativi = 0;
+	loop {
+		let sessione = match s.take() {
+			Some(s) => s,
+			None => accendi(sessioni, r, riprendi.as_deref()).await?,
+		};
+		let nuova = riprendi.is_none() && sessione.turni_partiti.load(Ordering::SeqCst) == 0;
+		let mut input = vec![testo_utente(r.testo)];
+		input.extend(r.immagini.iter().map(|p| immagine_locale(p)));
+		let limiti = !sessione.limiti_chiesti.swap(true, Ordering::SeqCst);
+		match sessione.turno_in(input, r.model, r.effort, r.cwd, ascolto.clone()).await {
+			Ok(()) => {
+				// i limiti dell'abbonamento, una volta per processo, mentre il turno lavora (#354: si raccolgono e basta)
+				if limiti {
+					let s = sessione.clone();
+					tokio::spawn(async move { s.chiedi_i_limiti().await });
+				}
+				return Ok(());
+			}
+			Err(ErroreTurno::Bloccato) if tentativi == 0 => {
+				tentativi += 1;
+				riprendi = sessione.thread().or(riprendi);
+				sessioni.ferma(r.chiave);
+			}
+			Err(e) => {
+				// il primo messaggio di una chat nuova non è partito: per la pagina la conversazione non esiste, e il processo
+				// non serve più (il messaggio dopo apre un thread nuovo)
+				if nuova {
+					sessioni.ferma(r.chiave);
+				}
+				return Err(Esito::Errore(e.to_string()));
+			}
+		}
 	}
-	Ok(())
 }
 
 /// Gli app-server che non sono partiti, per programma e versione: per tutta la vita dell'app quella chat e le altre
@@ -941,5 +1151,201 @@ mod tests {
 		let esiste = unsafe { libc::kill(pid, 0) } == 0;
 		let zombi = std::fs::read_to_string(format!("/proc/{pid}/stat")).map(|s| s.contains(") Z ")).unwrap_or(true);
 		assert!(!esiste || zombi, "l'app-server è ancora vivo dopo l'uscita dell'app");
+	}
+
+	// ── #421, revisione del 22/12: i sette difetti, ciascuno con la prova che cadeva prima della correzione ──
+
+	/// Una trascrizione fatta di pezzi delle trascrizioni vere (in una cartella temporanea): `taglia` toglie tutto ciò che
+	/// viene dopo la prima riga che la contiene (compresa).
+	fn trascrizione_composta(nome: &str, pezzi: &[(&str, Option<&str>)]) -> PathBuf {
+		let mut righe = String::new();
+		for (file, taglia) in pezzi {
+			let t = std::fs::read_to_string(fixture(file)).unwrap();
+			for l in t.lines() {
+				if taglia.is_some_and(|x| l.contains(x)) {
+					break;
+				}
+				righe.push_str(l);
+				righe.push('\n');
+			}
+		}
+		let dir = std::env::temp_dir().join(format!("reasonance-421-{nome}-{}", std::process::id()));
+		std::fs::create_dir_all(&dir).unwrap();
+		let p = dir.join("trascrizione.jsonl");
+		std::fs::write(&p, righe).unwrap();
+		p
+	}
+
+	fn server_finto(trascrizione: &std::path::Path) -> crate::recipe::SessionServer {
+		crate::recipe::SessionServer {
+			protocol: crate::recipe::SessionServerProtocol::CodexAppServer,
+			args: vec![
+				fixture("riproduci.mjs").to_string_lossy().into_owned(),
+				trascrizione.to_string_lossy().into_owned(),
+			],
+			min_version: "0.0.0".into(),
+			autonomy: yolo(),
+		}
+	}
+
+	fn richiesta<'a>(
+		server: &'a crate::recipe::SessionServer,
+		chiave: &'a str,
+		riprendi: bool,
+		testo: &'a str,
+		istruzioni: &'a str,
+		envs: &'a [(String, String)],
+	) -> Richiesta<'a> {
+		Richiesta {
+			chiave,
+			riprendi,
+			server,
+			programma: "node",
+			// una versione per prova: un app-server «non partito» in una prova non deve fermare le altre
+			versione: None,
+			envs,
+			cwd: None,
+			istruzioni,
+			mcp_url: None,
+			testo,
+			immagini: &[],
+			model: None,
+			effort: None,
+		}
+	}
+
+	/// Il thread della trascrizione `conversazione.jsonl`.
+	fn thread_registrato() -> String {
+		let t = std::fs::read_to_string(fixture("conversazione.jsonl")).unwrap();
+		let r: Value = serde_json::from_str(t.lines().find(|l| l.contains("\"thread/started\"")).unwrap()).unwrap();
+		r["msg"]["params"]["thread"]["id"].as_str().unwrap().to_string()
+	}
+
+	async fn fino_a_fine(sessioni: &Sessioni, chiave: &str) {
+		let s = sessioni.trova(chiave).expect("la sessione c'è");
+		fino_a_fine_turno(&s).await;
+	}
+
+	/// #7: finito il turno, chi lo ascoltava non riceve più niente: una riga fra un turno e l'altro (lo stderr con «refresh
+	/// token») non deve finire nella chat come «accesso perso».
+	#[tokio::test]
+	async fn finito_il_turno_nessuno_ascolta_piu() {
+		let a = yolo();
+		let s = finto("conversazione.jsonl").await;
+		s.apri_thread(None, &opzioni(&a)).await.unwrap();
+		let (ascolta, _righe) = ascolto();
+		s.turno(vec![testo_utente("ciao")], None, None, ascolta).await.unwrap();
+		fino_a_fine_turno(&s).await;
+		assert!(s.ascolto.lock().unwrap().is_none(), "l'ascolto del turno finito è ancora attaccato");
+		s.abbatti();
+	}
+
+	/// #5: due messaggi ravvicinati della stessa chat, senza un processo acceso: un solo app-server.
+	#[tokio::test]
+	async fn due_invii_insieme_accendono_un_solo_app_server() {
+		let server = server_finto(&fixture("conversazione.jsonl"));
+		let sessioni = Sessioni::default();
+		// ogni app-server finto scrive qui le richieste che riceve: gli `initialize` contano i processi accesi (lo stesso
+		// thread registrato li farebbe sembrare uno solo nella mappa, e l'altro resterebbe orfano)
+		let registro = std::env::temp_dir().join(format!("reasonance-421-insieme-{}.jsonl", std::process::id()));
+		let _ = std::fs::remove_file(&registro);
+		let envs = vec![("RIPRODUCI_REGISTRO".to_string(), registro.to_string_lossy().into_owned())];
+		let (a1, _r1) = ascolto();
+		let (a2, _r2) = ascolto();
+		let r1 = richiesta(&server, "prov", false, "ciao", "x", &envs);
+		let r2 = richiesta(&server, "prov", false, "dopo il ferma", "x", &envs);
+		let (e1, e2) = tokio::join!(turno_della_chat(&sessioni, &r1, a1), turno_della_chat(&sessioni, &r2, a2));
+		sessioni.abbatti_tutte();
+		assert!(e1.is_ok() && e2.is_ok(), "{e1:?} {e2:?}");
+		let accesi = std::fs::read_to_string(&registro).unwrap().matches("\"initialize\"").count();
+		assert_eq!(accesi, 1, "due app-server per la stessa chat");
+	}
+
+	/// #6: la sessione riusata con istruzioni (o ambiente, o server MCP) diverse si riaccende e riprende il thread.
+	#[tokio::test]
+	async fn istruzioni_nuove_riaccendono_il_processo_e_riprendono_il_thread() {
+		let p = trascrizione_composta("impronta", &[("conversazione.jsonl", None), ("ripresa.jsonl", None)]);
+		let server = server_finto(&p);
+		let sessioni = Sessioni::default();
+		let thread = thread_registrato();
+		let (a1, _r1) = ascolto();
+		turno_della_chat(&sessioni, &richiesta(&server, "prov", false, "ciao", "prima", &[]), a1).await.unwrap();
+		fino_a_fine(&sessioni, "prov").await;
+		let pid1 = sessioni.trova(&thread).unwrap().pid();
+		let (a2, righe2) = ascolto();
+		turno_della_chat(&sessioni, &richiesta(&server, &thread, true, "ancora qui?", "dopo", &[]), a2).await.unwrap();
+		fino_a_fine(&sessioni, &thread).await;
+		let pid2 = sessioni.trova(&thread).unwrap().pid();
+		sessioni.abbatti_tutte();
+		assert_ne!(pid1, pid2, "il processo vecchio ha ricevuto il turno con le istruzioni nuove");
+		assert!(metodi(&righe2).contains(&"turn/completed".to_string()));
+	}
+
+	/// #4: il turno di prima non finisce dopo `turn/interrupt`: il processo si spegne e il messaggio nuovo riparte in un
+	/// processo nuovo che riprende il thread, invece di fallire per sempre.
+	#[tokio::test]
+	async fn un_turno_che_non_si_ferma_non_blocca_la_chat() {
+		let p = trascrizione_composta(
+			"bloccato",
+			&[("conversazione.jsonl", Some("\"turn/steer\"")), ("ripresa.jsonl", None)],
+		);
+		let server = server_finto(&p);
+		let sessioni = Sessioni::default();
+		let thread = thread_registrato();
+		let (a1, _r1) = ascolto();
+		// la trascrizione è tagliata prima di turn/steer: il turno lento non finisce mai
+		turno_della_chat(&sessioni, &richiesta(&server, "prov", false, "PROVA-LENTO 20", "x", &[]), a1).await.unwrap();
+		let pid1 = sessioni.trova("prov").unwrap().pid();
+		let (a2, righe2) = ascolto();
+		let e = turno_della_chat(&sessioni, &richiesta(&server, &thread, true, "ancora qui?", "x", &[]), a2).await;
+		assert!(e.is_ok(), "{e:?}");
+		fino_a_fine(&sessioni, &thread).await;
+		let pid2 = sessioni.trova(&thread).unwrap().pid();
+		sessioni.abbatti_tutte();
+		assert_ne!(pid1, pid2);
+		assert!(metodi(&righe2).contains(&"turn/completed".to_string()));
+	}
+
+	/// #3: il primo messaggio di una chat nuova non parte (turn/start rifiutato): il processo non resta acceso orfano.
+	#[tokio::test]
+	async fn un_primo_messaggio_che_non_parte_non_lascia_il_processo_acceso() {
+		let server = server_finto(&fixture("conversazione.jsonl"));
+		let sessioni = Sessioni::default();
+		let (a1, _r1) = ascolto();
+		let e = turno_della_chat(&sessioni, &richiesta(&server, "prov", false, "non registrato", "x", &[]), a1).await;
+		let quante = sessioni.quante();
+		sessioni.abbatti_tutte();
+		assert!(matches!(e, Err(Esito::Errore(_))), "{e:?}");
+		assert_eq!(quante, 0, "il processo del messaggio che non è partito è rimasto acceso");
+	}
+
+	/// #2: gli override di turn/start restano sul thread. Dopo un modello e un livello scelti, «Automatico» manda i valori
+	/// di serie (dalla configurazione di Codex, `config/read`), come faceva `exec` senza `-m` e senza `-c`.
+	#[tokio::test]
+	async fn automatico_dopo_un_modello_scelto_torna_ai_valori_di_serie() {
+		let server = server_finto(&fixture("conversazione.jsonl"));
+		let sessioni = Sessioni::default();
+		let registro = std::env::temp_dir().join(format!("reasonance-421-richieste-{}.jsonl", std::process::id()));
+		let _ = std::fs::remove_file(&registro);
+		let envs = vec![("RIPRODUCI_REGISTRO".to_string(), registro.to_string_lossy().into_owned())];
+		let (a1, _r1) = ascolto();
+		let mut r1 = richiesta(&server, "prov", false, "ciao", "x", &envs);
+		r1.model = Some("gpt-6.2-sol");
+		r1.effort = Some("max");
+		turno_della_chat(&sessioni, &r1, a1).await.unwrap();
+		fino_a_fine(&sessioni, "prov").await;
+		let (a2, _r2) = ascolto();
+		turno_della_chat(&sessioni, &richiesta(&server, "prov", false, "PROVA-AZIONI", "x", &envs), a2).await.unwrap();
+		fino_a_fine(&sessioni, "prov").await;
+		sessioni.abbatti_tutte();
+		let mandate: Vec<Value> = std::fs::read_to_string(&registro)
+			.unwrap()
+			.lines()
+			.map(|l| serde_json::from_str(l).unwrap())
+			.filter(|m: &Value| m["method"] == "turn/start")
+			.collect();
+		assert_eq!(mandate[0]["params"]["model"], "gpt-6.2-sol");
+		assert_eq!(mandate[1]["params"]["model"], "finto", "{}", mandate[1]);
+		assert_eq!(mandate[1]["params"]["effort"], "medium", "{}", mandate[1]);
 	}
 }

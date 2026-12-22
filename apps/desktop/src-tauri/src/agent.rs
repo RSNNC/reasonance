@@ -62,10 +62,11 @@ pub(crate) enum TurnStyle {
 	/// antigravity (#359): UNA riga `{"event":"user","message":{…}}` su stdin, poi lo stdin si CHIUDE; la CLI finisce
 	/// il turno ed esce. Un processo = un turno. Il testo in chiaro non vale («empty prompt», agy 1.5.0).
 	EventJsonOnce,
-	/// codex: testo grezzo su stdin, poi lo stdin si CHIUDE (la CLI legge fino a EOF). Un processo = un turno.
+	/// codex (`exec`) e opencode: testo grezzo su stdin, poi lo stdin si CHIUDE (la CLI legge fino a EOF). Un processo = un
+	/// turno.
 	PlainTextOnce,
-	/// opencode: il prompt è già negli ARGS (posizionale); su stdin non si scrive
-	/// nulla e lo si chiude subito. Un processo = un turno.
+	/// Il prompt è già negli ARGS (posizionale); su stdin non si scrive nulla e lo si chiude subito. Un processo = un turno.
+	/// Nessuna ricetta di serie dal 22/12/2026 (#421): opencode chiudeva fra virgolette il messaggio con uno spazio.
 	ArgvOnce,
 }
 
@@ -1056,11 +1057,11 @@ mod tests {
 			"antigravity" => build_antigravity_args(sid, resume, m),
 			"qwen" => build_qwen_args(sid, resume, m),
 			"codex" => build_codex_args(sid, resume, m),
-			// opencode: il messaggio posizionale lo appendeva `agent_start`, in coda
+			// opencode: dal 22/12/2026 (#421) il messaggio va sullo stdin, non più in coda agli argomenti: come argomento
+			// `opencode run` lo chiudeva fra virgolette quando aveva uno spazio (1.17.12 e 1.19.6)
 			"opencode" => {
-				let mut a = build_opencode_args(sid, resume, m);
-				a.push(prompt.to_string());
-				a
+				let _ = prompt;
+				build_opencode_args(sid, resume, m)
 			}
 			_ => unreachable!(),
 		}
@@ -1110,10 +1111,14 @@ mod tests {
 
 	#[test]
 	fn gli_argomenti_in_piu_stanno_prima_del_messaggio_dove_il_messaggio_e_l_ultimo() {
+		// nessuna ricetta di serie ha più il messaggio negli argomenti (opencode lo legge dallo stdin dal 22/12/2026, #421): gli
+		// argomenti in più vanno in coda, e il messaggio non c'è
 		let opencode = crate::recipe::get("opencode").unwrap();
-		let mut a = vec!["run".to_string(), "il messaggio".to_string()];
+		let v = crate::recipe::LaunchValues { session_id: "s", model: None, effort: None, prompt: Some("il messaggio") };
+		let mut a = crate::recipe::build_launch_args(opencode, false, &v);
 		aggiungi_argomenti(&mut a, opencode, vec!["--x".into()]);
-		assert_eq!(a, ["run", "--x", "il messaggio"]);
+		assert_eq!(a.last().map(String::as_str), Some("--x"));
+		assert!(!a.iter().any(|x| x.contains("il messaggio")), "{a:?}");
 		let claude = crate::recipe::get("claude").unwrap();
 		let mut b = vec!["-p".to_string()];
 		aggiungi_argomenti(&mut b, claude, crate::istruzioni::args_append_system_prompt("testo"));
@@ -1240,7 +1245,8 @@ mod tests {
 		}
 		assert_eq!(stile("antigravity"), TurnStyle::EventJsonOnce);
 		assert_eq!(stile("codex"), TurnStyle::PlainTextOnce);
-		assert_eq!(stile("opencode"), TurnStyle::ArgvOnce);
+		// il messaggio sullo stdin (#421): come argomento opencode lo chiudeva fra virgolette
+		assert_eq!(stile("opencode"), TurnStyle::PlainTextOnce);
 		assert!(crate::recipe::get("claude").unwrap().refuses_root(), "claude rifiuta la modalità autonoma da root");
 		assert!(!crate::recipe::get("qoder").unwrap().refuses_root());
 	}

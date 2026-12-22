@@ -295,3 +295,60 @@ test('#421 il ripiego su exec si scrive nel registro, una volta per motivo', asy
 	expect(nuove[0]!.testo).toContain('Codex');
 	spia.mockRestore();
 });
+
+// ── #421, revisione del 22/12 ──
+
+test('#421 «Ferma» mentre parte il secondo messaggio ferma il secondo, non il primo già finito', async () => {
+	const avvii: Array<{ ok: () => void }> = [];
+	const interrupts: string[] = [];
+	let onLine: ((l: AgentLine) => void) | undefined;
+	const bridge: TauriBridge = {
+		start(_args, cb) {
+			onLine = cb;
+			// il lato Rust risponde quando Codex ha accettato il turno: qui lo decide la prova
+			return new Promise<void>((ok) => avvii.push({ ok }));
+		},
+		async send() {},
+		async setModel() {
+			return false;
+		},
+		async setEffort() {
+			return false;
+		},
+		async interrupt(sid) {
+			interrupts.push(sid);
+		},
+		async stop() {}
+	};
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-1' });
+	const events: AgentEvent[] = [];
+	adapter.onEvent((e) => events.push(e));
+	const primo = adapter.send({ prompt: 'ciao' });
+	avvii[0]!.ok();
+	for (const l of notificheDel('conversazione.jsonl', 'ciao')) onLine!({ kind: 'stdout', line: l });
+	const sid = await primo;
+	// il secondo messaggio parte; «Ferma» arriva prima che il lato Rust l'abbia accettato
+	void adapter.send({ prompt: 'PROVA-LENTO 20', sessionId: sid });
+	await adapter.interrupt(sid);
+	avvii[1]!.ok();
+	await new Promise((r) => setTimeout(r, 0));
+	// arrivato il turno, il lato Rust riceve «Ferma» per QUESTO turno (la chiave del secondo messaggio è il thread)
+	expect(interrupts.filter((k) => k === sid).length).toBeGreaterThanOrEqual(2);
+	expect(interrupts).not.toContain('prov-1');
+});
+
+test('#421 un messaggio ripreso che non parte non fa aprire un thread nuovo al messaggio dopo', async () => {
+	const { bridge, starts, line } = fakeBridge();
+	const adapter = new CodexCliAdapter({ bridge, newSessionId: () => 'prov-nuova' });
+	const sid = '019f5277-a599-7512-9bb4-808609af998a';
+	const p = adapter.send({ prompt: 'ancora', sessionId: sid });
+	// il lato Rust: il turno non è partito (una riga in chiaro, poi l'uscita), prima di ogni notifica del thread
+	line({
+		kind: 'stdout',
+		line: 'Codex non ha cominciato il turno: nessuna risposta a turn/start in 60 s'
+	});
+	line({ kind: 'exit', code: null });
+	await p;
+	void adapter.send({ prompt: 'riprovo', sessionId: sid });
+	expect(starts[1]).toMatchObject({ sessionId: sid, resume: true });
+});

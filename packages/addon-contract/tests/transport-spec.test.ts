@@ -292,7 +292,7 @@ const OPENCODE: TransportRecipe = {
 	binary: 'opencode',
 	detect: { args: ['--version'] },
 	dialect: 'opencode-cli',
-	turnDelivery: 'argv-once',
+	turnDelivery: 'stdin-plain-once',
 	interrupt: 'kill',
 	mcpInject: 'env-opencode',
 	systemInstructions: 'env-opencode-instructions',
@@ -303,15 +303,14 @@ const OPENCODE: TransportRecipe = {
 	access: { args: ['models'], reader: 'lists-lines' },
 	sessionIdOwner: 'cli', // l'id lo assegna opencode: il nostro NON si passa (agent.rs:808)
 	launch: {
-		// agent.rs:262-276 (verificato vivo su opencode 1.17.13): ripresa `-s`, prompt POSIZIONALE
-		// in coda (dopo l'eventuale -m, come lo appende agent_start).
+		// agent.rs:262-276 (verificato vivo su opencode 1.17.13): ripresa `-s`. Il messaggio va sullo stdin dalla 0.10.0: come
+		// argomento `opencode run` lo chiude fra virgolette quando ha uno spazio (1.17.12 e 1.19.6, #421).
 		newSession: [
 			'run',
 			'--format',
 			'json',
 			'--auto',
-			{ when: 'model', skipIf: SKIP_AUTOMATICO, args: ['-m', '{model}'] },
-			'{prompt}'
+			{ when: 'model', skipIf: SKIP_AUTOMATICO, args: ['-m', '{model}'] }
 		],
 		resume: [
 			'run',
@@ -320,10 +319,9 @@ const OPENCODE: TransportRecipe = {
 			'--auto',
 			'-s',
 			'{sessionId}',
-			{ when: 'model', skipIf: SKIP_AUTOMATICO, args: ['-m', '{model}'] },
-			'{prompt}'
+			{ when: 'model', skipIf: SKIP_AUTOMATICO, args: ['-m', '{model}'] }
 		],
-		placeholders: ['sessionId', 'model', 'prompt']
+		placeholders: ['sessionId', 'model']
 	}
 };
 
@@ -482,12 +480,21 @@ describe('coerenza incrociata — le regole che evitano processi appesi o leak',
 		expect(() => validateTransportRecipe(r, FIRST_PARTY)).toThrow(/process listing/);
 	});
 
-	it('argv-once SENZA {prompt} non consegnerebbe mai il turno: respinto', () => {
-		const r = {
-			...OPENCODE,
-			launch: { ...OPENCODE.launch, newSession: ['run', '--format', 'json'] }
-		};
-		expect(() => validateTransportRecipe(r, FIRST_PARTY)).toThrow(/requires "\{prompt\}"/);
+	it('opencode col messaggio sugli argomenti (argv-once) è respinto: dalla 0.10.0 va sullo stdin (#421)', () => {
+		expect(DELIVERY_BY_DIALECT['opencode-cli']).toBe('stdin-plain-once');
+		rifiuta(
+			{
+				...OPENCODE,
+				turnDelivery: 'argv-once',
+				launch: {
+					...OPENCODE.launch,
+					newSession: [...OPENCODE.launch.newSession, '{prompt}'],
+					resume: [...OPENCODE.launch.resume, '{prompt}'],
+					placeholders: [...OPENCODE.launch.placeholders, 'prompt']
+				}
+			},
+			'turnDelivery'
+		);
 	});
 
 	it('se l’id lo assegna la CLI, {sessionId} in newSession è respinto (opencode, agent.rs:808)', () => {
@@ -495,7 +502,7 @@ describe('coerenza incrociata — le regole che evitano processi appesi o leak',
 			...OPENCODE,
 			launch: {
 				...OPENCODE.launch,
-				newSession: ['run', '--format', 'json', '--session', '{sessionId}', '{prompt}']
+				newSession: ['run', '--format', 'json', '--session', '{sessionId}']
 			}
 		};
 		expect(() => validateTransportRecipe(r, FIRST_PARTY)).toThrow(/the CLI assigns the id/);

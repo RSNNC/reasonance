@@ -24,10 +24,11 @@ pub(crate) enum TurnDelivery {
     /// Un processo per turno, UNA riga evento `{"event":"user",…}` su stdin e poi EOF (antigravity).
     #[serde(rename = "stdin-event-json-once")]
     StdinEventJsonOnce,
-    /// Un processo per turno, testo su stdin fino a EOF (codex).
+    /// Un processo per turno, testo su stdin fino a EOF (codex con `exec`, opencode).
     #[serde(rename = "stdin-plain-once")]
     StdinPlainOnce,
-    /// Un processo per turno, il messaggio negli argomenti (opencode).
+    /// Un processo per turno, il messaggio negli argomenti (nessuna ricetta di serie dal 22/12/2026: opencode lo legge dallo
+    /// stdin, #421).
     #[serde(rename = "argv-once")]
     ArgvOnce,
 }
@@ -500,7 +501,8 @@ mod tests {
             let a = build_launch_args(get("opencode").unwrap(), resume, &con);
             let i = a.iter().position(|x| x == "--variant").expect("opencode --variant");
             assert_eq!(a[i + 1], "high");
-            assert_eq!(a.last().map(String::as_str), Some("ciao"), "il messaggio resta in coda");
+            // il messaggio va sullo stdin (#421): mai negli argomenti
+            assert!(!a.iter().any(|x| x == "ciao"), "{a:?}");
             for cli in ["claude", "codex", "opencode", "qwen", "qoder", "antigravity"] {
                 let a = build_launch_args(get(cli).unwrap(), resume, &auto);
                 assert!(!a.iter().any(|x| x == "--effort" || x == "--variant" || x.contains("reasoning")), "{cli} Automatico: {a:?}");

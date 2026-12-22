@@ -96,6 +96,11 @@
 > `token_usage` and `rate_limits` (Codex `thread/tokenUsage/updated`, `account/rateLimits/read|updated`): collected, not shown
 > (#354).
 >
+> Also in 0.10.0: the **`opencode-cli` dialect is delivered on stdin** (`DELIVERY_BY_DIALECT['opencode-cli'] = 'stdin-plain-once'`, no
+> `{prompt}` on argv). `opencode run` wraps a message argument that holds a space in quotes, and the model received `"…"` instead of the
+> person's words (verified on 1.17.12 and 1.19.6 with the fake model; found by `domande.e2e.js`, red since then); from stdin the text
+> arrives as written. `argv-once` stays in the closed set, and no first-party dialect uses it.
+>
 > **Upd. 2026-12-09 — `login.methods[].failSigns` (additive, the contract stays at 0.8.0):** a `link-code` or `link-wait` login method can
 > say **why its CLI's login stopped**, in the CLI's own words: `failSigns: { replaced?: string[]; busy?: string[] }`, regular expressions
 > (1 to 6 per cause, at most 200 characters, matched case-insensitively) on the lines the login command wrote before it ended with an

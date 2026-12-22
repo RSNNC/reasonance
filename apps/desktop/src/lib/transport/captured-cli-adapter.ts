@@ -44,6 +44,8 @@ interface TurnState {
 	settled: boolean;
 	/** La CLI ha detto di aver perso l'accesso (#200). */
 	accessoPerso: boolean;
+	/** Il turno riprende una conversazione che la CLI conosce già: la chiave è il suo id (#421). */
+	readonly ripreso: boolean;
 }
 
 /**
@@ -97,7 +99,8 @@ export class CapturedIdCliAdapter implements Adapter {
 			interrupted: false,
 			settle,
 			settled: false,
-			accessoPerso: false
+			accessoPerso: false,
+			ripreso: resume
 		};
 		this.turns.set(key, state);
 
@@ -127,8 +130,17 @@ export class CapturedIdCliAdapter implements Adapter {
 		return settledId;
 	}
 
+	/**
+	 * La chiave del processo di una sessione: prima quella esatta di un turno in corso (il secondo messaggio di Codex usa già
+	 * il thread come chiave), poi l'alias del primo turno (#421: con l'app-server il primo turno non esce, e il suo alias
+	 * resterebbe a puntare alla chiave provvisoria).
+	 */
+	private chiave(sessionId: string): string {
+		return this.turns.has(sessionId) ? sessionId : (this.alias.get(sessionId) ?? sessionId);
+	}
+
 	async interrupt(sessionId: string): Promise<void> {
-		const key = this.alias.get(sessionId) ?? sessionId;
+		const key = this.chiave(sessionId);
 		const state = this.turns.get(key);
 		if (state) state.interrupted = true;
 		await this.ferma(key);
@@ -142,7 +154,7 @@ export class CapturedIdCliAdapter implements Adapter {
 	}
 
 	async stop(sessionId: string): Promise<void> {
-		const key = this.alias.get(sessionId) ?? sessionId;
+		const key = this.chiave(sessionId);
 		await this.bridge.stop(key);
 		this.turns.delete(key);
 		this.alias.delete(sessionId);
@@ -160,6 +172,21 @@ export class CapturedIdCliAdapter implements Adapter {
 				if (testo !== null && this.accessoPerso(key, state, testo)) break;
 				if (event.type === 'done') state.inFlight = false;
 				this.dispatch(event);
+			}
+			// Il turno è finito. Con `codex app-server` il processo non esce (#421): l'alias e il turno si tolgono qui, se no
+			// «Ferma» o lo spegnimento del messaggio dopo andrebbero al turno vecchio, e le righe fra un turno e l'altro (lo
+			// stderr) gli parlerebbero ancora. Con `exec` l'uscita che segue non ha più niente da fare.
+			if (!state.inFlight && state.parser.isTurnDone()) {
+				const captured = state.parser.threadId();
+				if (!state.settled) {
+					state.settled = true;
+					state.settle(captured ?? key);
+				}
+				// finito senza che la CLI desse un id: per lei la conversazione non esiste (come all'uscita, qui sotto)
+				if (!captured && !state.ripreso) this.nonAvviate.add(key);
+				if (captured) this.alias.delete(captured);
+				this.turns.delete(key);
+				return;
 			}
 			const captured = state.parser.threadId();
 			if (captured && !state.settled) {
@@ -181,8 +208,9 @@ export class CapturedIdCliAdapter implements Adapter {
 			}
 		} else if (line.kind === 'exit') {
 			const sessionId = state.parser.threadId() ?? key;
-			// la CLI non ha mai assegnato un id: la conversazione per lei non esiste
-			if (!state.parser.threadId()) this.nonAvviate.add(key);
+			// la CLI non ha mai assegnato un id: la conversazione per lei non esiste. Non vale per un turno ripreso: la chiave è
+			// già l'id della conversazione, che esiste anche se questo turno non è partito (#421)
+			if (!state.parser.threadId() && !state.ripreso) this.nonAvviate.add(key);
 			if (state.inFlight) {
 				if (state.interrupted) {
 					this.dispatch({

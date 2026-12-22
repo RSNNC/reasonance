@@ -34,8 +34,9 @@ export type TransportDialect =
  * - `stdin-event-json-once`: ONE event line `{"event":"user","message":{…}}`, then stdin closes and the CLI
  *   finishes the turn and exits (agy `--input-format stream-json -p=''`, verified live on 1.5.0: plain text on
  *   stdin is «empty prompt»);
- * - `stdin-plain-once`: plain text to EOF (codex);
- * - `argv-once`: the prompt on argv (opencode).
+ * - `stdin-plain-once`: plain text to EOF (codex; opencode since 0.10.0: `opencode run` wraps a message argument that holds a
+ *   space in quotes, and the model received `"…"`, verified on 1.17.12 and 1.19.6; from stdin the text arrives as written);
+ * - `argv-once`: the prompt on argv (no first-party CLI uses it since 0.10.0).
  */
 export type TurnDelivery =
 	'stdin-stream-json' | 'stdin-event-json-once' | 'stdin-plain-once' | 'argv-once';
@@ -49,7 +50,7 @@ export const DELIVERY_BY_DIALECT: Readonly<Record<TransportDialect, TurnDelivery
 	'claude-stream-json': 'stdin-stream-json',
 	'antigravity-cli': 'stdin-event-json-once',
 	'codex-cli': 'stdin-plain-once',
-	'opencode-cli': 'argv-once'
+	'opencode-cli': 'stdin-plain-once'
 };
 
 /**

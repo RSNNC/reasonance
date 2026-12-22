@@ -8,10 +8,12 @@
  * A ogni richiesta che arriva sullo stdin cerca, nella trascrizione, la prossima richiesta registrata con lo stesso metodo
  * (per `turn/start` con lo stesso testo, per `thread/resume` con lo stesso thread, se c'è) e scrive le righe che Codex
  * aveva mandato dopo, fino alla richiesta registrata seguente. Gli id delle risposte diventano quelli delle richieste di
- * adesso; una risposta a una richiesta che adesso non è arrivata non si scrive. Una richiesta che la trascrizione non ha
- * riceve un errore JSON-RPC. Lo stdin chiuso: esce.
+ * adesso; una risposta a una richiesta che adesso non è arrivata non si scrive. Le richieste che leggono e basta
+ * (`config/read`, `model/list`, i limiti) si cercano in tutta la trascrizione e non spostano il punto a cui si è arrivati. Una richiesta che la trascrizione non ha
+ * riceve un errore JSON-RPC. Lo stdin chiuso: esce. Con `RIPRODUCI_REGISTRO=<file>` scrive lì, una per riga, le richieste
+ * arrivate (le prove guardano che cosa ha mandato il driver).
  */
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const righe = readFileSync(process.argv[2], 'utf8')
@@ -25,8 +27,11 @@ const ids = new Map();
 const scrivi = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
 const testo = (p) => p?.input?.[0]?.text;
 
-function trova(msg) {
-	for (let j = cursore; j < righe.length; j++) {
+/** Le richieste che leggono e basta: si cercano in tutta la trascrizione e non spostano il punto a cui si è arrivati. */
+const LETTURE = new Set(['config/read', 'model/list', 'account/read', 'account/rateLimits/read']);
+
+function trova(msg, da = cursore) {
+	for (let j = da; j < righe.length; j++) {
 		const r = righe[j];
 		if (r.dir !== '>' || r.msg.method !== msg.method) continue;
 		if (msg.method === 'turn/start' && testo(msg.params) !== testo(r.msg.params)) continue;
@@ -41,11 +46,28 @@ function trova(msg) {
 	return -1;
 }
 
+/** Le righe che Codex aveva mandato dopo la richiesta `j`, fino alla richiesta registrata seguente. */
+function rispondi(j) {
+	let k = j + 1;
+	while (k < righe.length && righe[k].dir === '<') {
+		const r = { ...righe[k].msg };
+		k++;
+		if (r.method === undefined && r.id !== undefined) {
+			if (!ids.has(r.id)) continue;
+			r.id = ids.get(r.id);
+		}
+		scrivi(r);
+	}
+	return k;
+}
+
 createInterface({ input: process.stdin }).on('line', (riga) => {
 	if (!riga.trim()) return;
 	const msg = JSON.parse(riga);
+	if (process.env.RIPRODUCI_REGISTRO) appendFileSync(process.env.RIPRODUCI_REGISTRO, riga + '\n');
 	if (!msg.method) return; // la risposta del client a una richiesta del server
-	const j = trova(msg);
+	const lettura = LETTURE.has(msg.method);
+	const j = lettura ? trova(msg, 0) : trova(msg);
 	if (j < 0) {
 		if (msg.id !== undefined)
 			scrivi({
@@ -55,15 +77,7 @@ createInterface({ input: process.stdin }).on('line', (riga) => {
 		return;
 	}
 	if (msg.id !== undefined && righe[j].msg.id !== undefined) ids.set(righe[j].msg.id, msg.id);
-	cursore = j + 1;
-	while (cursore < righe.length && righe[cursore].dir === '<') {
-		const r = { ...righe[cursore].msg };
-		cursore++;
-		if (r.method === undefined && r.id !== undefined) {
-			if (!ids.has(r.id)) continue;
-			r.id = ids.get(r.id);
-		}
-		scrivi(r);
-	}
+	const dopo = rispondi(j);
+	if (!lettura) cursore = dopo;
 });
 process.stdin.on('end', () => process.exit(0));
