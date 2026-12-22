@@ -86,11 +86,11 @@ const appServer = () => processiAppServer();
 		expect(lanciati.filter((l) => /^exec resume /.test(l))).toHaveLength(1);
 		expect(lanciati.some((l) => /app-server/.test(l))).toBe(false);
 
-		// il registro dice che Codex lavora nel modo di prima, una volta, con il perché nei dettagli
+		// il registro dice che Reasonance esegue il comando di Codex a ogni messaggio, una volta, con il perché nei dettagli
 		await impostazioni('Registro');
 		await browser.waitUntil(
 			async () =>
-				/Codex lavora nel modo di prima/.test(
+				/Reasonance esegue il comando di Codex a ogni messaggio/.test(
 					await browser.execute(() => document.querySelector('.registro')?.textContent ?? '')
 				),
 			{ timeout: 10_000, timeoutMsg: 'il registro non dice il ripiego' }
@@ -98,7 +98,9 @@ const appServer = () => processiAppServer();
 		const registro = await browser.execute(
 			() => document.querySelector('.registro')?.textContent ?? ''
 		);
-		expect(registro.match(/Codex lavora nel modo di prima/g)).toHaveLength(1);
+		expect(registro.match(/Reasonance esegue il comando di Codex a ogni messaggio/g)).toHaveLength(
+			1
+		);
 		expect(registro).toContain('0.150.0');
 		await chiudiImpostazioni().catch(() => {});
 	});

@@ -132,7 +132,7 @@
 	"rust_agent_primo_messaggio": "impossibile inviare il primo messaggio",
 	"rust_agent_nessuna_sessione": "nessuna sessione attiva: {session_id}",
 	"rust_agent_non_accetta_input": "il processo non accetta più input",
-	"rust_codex_turno_non_partito": "Codex non ha cominciato il lavoro: {e}",
+	"rust_codex_turno_non_partito": "Codex non ha cominciato il turno: {e}",
 	"rust_devserver_cartella_non_esiste": "la cartella del progetto non esiste",
 	"rust_devserver_comando_vuoto": "comando vuoto",
 	"rust_devserver_non_parte": "impossibile avviare `{comando}`: {e}",

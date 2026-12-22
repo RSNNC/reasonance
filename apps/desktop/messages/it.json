@@ -1291,7 +1291,7 @@
 	"transport_opencode_login_hint": "Configura il fornitore e l’accesso con `opencode auth login` nel terminale.",
 	"transport_antigravity_login_hint": "Collega Antigravity dalle Impostazioni.",
 	"transport_cli_chiusa_inaspettatamente": "{nome} si è chiuso inaspettatamente.",
-	"transport_cli_ripiego_registro": "{nome} lavora nel modo di prima: riparte da capo a ogni messaggio.",
+	"transport_cli_ripiego_registro": "Il processo della chat non è disponibile. Reasonance esegue il comando di {nome} a ogni messaggio.",
 	"transport_cli_terminata_senza_risultato": "{nome} è terminato (codice {codice}) senza un risultato. {suggerimento}",
 	"transport_processo_chiuso_inaspettatamente": "Il processo di {nome} si è chiuso inaspettatamente.",
 	"transport_processo_terminato": "Il processo di {nome} è terminato (codice {codice}).",
