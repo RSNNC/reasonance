@@ -129,16 +129,18 @@
    1. I comandi del turno (copia, leggi, rifai: `.turno__azioni`, `position: absolute` in fondo all'esito) finché l'esito sale ha un
       `transform` e diventa il loro riferimento: finivano in colonna sotto di lui, la conversazione (attaccata in fondo) saliva della
       loro altezza e poi, a fine arrivo, ridiscendeva con le icone al loro posto. Finché il pezzo arriva (`data-arriva`, arrivo.ts)
-      l'esito taglia ciò che gli sta sotto (`overflow: clip`): i comandi non allungano la conversazione, restano nel giro del Tab,
-      e se il fuoco ci entra il taglio si toglie (il fuoco rivela). Solo col puntatore: al tocco stanno nella riga dell'esito
-      (`position: static`) e salgono con lui.
+      l'esito taglia ciò che gli sta sotto (`overflow: clip`): i comandi non allungano la conversazione e restano nel giro del Tab;
+      il fuoco da tastiera fa finire l'arrivo (arrivo.ts), e il taglio se ne va con lui (il fuoco rivela). Il taglio non segue il
+      fuoco (#438): tolto col fuoco dentro l'esito («Che cosa ha fatto») e rimesso appena usciva, la conversazione perdeva l'altezza
+      dei comandi fra la pressione e il rilascio del clic dopo, e il clic cadeva accanto. Solo col puntatore: al tocco stanno nella
+      riga dell'esito (`position: static`) e salgono con lui.
    2. Ciò che nasce a turno finito (esito, file, immagini, nota, domanda) teneva il suo posto, invisibile, mentre il passo si chiudeva in
       altezza: il turno cresceva e poi calava. Ora il passo sfuma al suo posto e ciò che arriva prende il suo posto a passo finito
       (`data-passo-in-uscita`, Turno.svelte), come nel percorso: nel frattempo sta fuori dal flusso, grande zero e tagliato (una riga
       della griglia, anche vuota, terrebbe il suo spazio fra le righe), ma resta nel disegno e nel giro del Tab; se il fuoco ci
       entra, si mostra. */
 @media (hover: hover) {
-	.turno__esito[data-arriva]:not(:focus-within) {
+	.turno__esito[data-arriva] {
 		overflow: clip;
 		overflow-clip-margin: calc(var(--anello) + var(--anello-scarto));
 	}

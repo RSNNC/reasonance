@@ -69,6 +69,43 @@ test('dettagli tecnici: in chat le azioni con lo strumento, il grezzo di ogni az
 	await expect(azione.locator('pre').first()).toContainText('README.md');
 });
 
+test('mentre l’esito arriva, il fuoco che ne esce non cambia il disegno: «Tutte le azioni nella storia» va al primo clic (#438)', async ({
+	page
+}) => {
+	// L'esito arriva (`data-arriva`) e i suoi comandi, sotto di lui finché sale, si tagliano. Il taglio si toglieva col fuoco dentro
+	// l'esito e tornava appena il fuoco ne usciva: premuto «Tutte le azioni nella storia» dopo «Che cosa ha fatto», la conversazione
+	// perdeva l'altezza dei comandi fra la pressione e il rilascio, il comando scendeva di 15 px e il clic finiva sulla lista (1 volta su
+	// 10 nel giro, chat-flows:50). Qui l'arrivo dura quanto serve perché il clic ci cada dentro sempre.
+	await page.addInitScript(() => {
+		const anima = Element.prototype.animate;
+		Element.prototype.animate = function (k, o) {
+			if (this.classList.contains('turno__esito') && typeof o === 'object')
+				o = { ...o, duration: 60_000 };
+			return anima.call(this, k, o);
+		};
+	});
+	await page.goto('/');
+	await invia(page, 'Mostrami un tool');
+	const risposta = log(page).locator('li.turno').last();
+	const esito = risposta.locator('.turno__esito');
+	await risposta.getByRole('button', { name: 'Che cosa ha fatto' }).click();
+	await expect(esito).toHaveAttribute('data-arriva', '');
+	const disegno = () =>
+		esito.evaluate((e) => {
+			const turni = e.closest('.conversazione__turni');
+			return `${getComputedStyle(e).overflow} ${turni?.scrollHeight} ${turni?.scrollTop}`;
+		});
+	const conIlFuocoDentro = await disegno();
+	// il fuoco esce dall'esito come alla pressione del clic: il disegno resta quello di prima
+	await risposta.getByRole('button', { name: 'Tutte le azioni nella storia' }).focus();
+	expect(await disegno()).toBe(conIlFuocoDentro);
+	await expect(esito).toHaveAttribute('data-arriva', '');
+	await risposta.getByRole('button', { name: 'Tutte le azioni nella storia' }).click();
+	await expect(
+		page.getByRole('region', { name: 'Il risultato' }).getByRole('tab', { name: 'La storia' })
+	).toHaveAttribute('aria-selected', 'true');
+});
+
 test('«Rifai» manda di nuovo la stessa domanda, come turno nuovo', async ({ page }) => {
 	await page.goto('/');
 	await invia(page, 'Fammi un saluto');

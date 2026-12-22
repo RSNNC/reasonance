@@ -81,9 +81,18 @@ export function arriva(nodo: HTMLElement, opz: OpzioniArrivo | boolean = true): 
 	// conversazione, che sta attaccata in fondo, salirebbe di un'altezza di comandi per poi ridiscendere. `data-arriva` li tiene
 	// fuori finché dura (aspetto.css): compaiono dove devono, al posto loro.
 	nodo.setAttribute('data-arriva', '');
-	void Promise.allSettled(animazioni.map((a) => a.finished)).then(() =>
-		nodo.removeAttribute('data-arriva')
-	);
+	// il fuoco da tastiera che entra nel pezzo lo fa arrivare subito: ciò che è tagliato si vede (il fuoco rivela). Quello del
+	// puntatore no: col clic il pezzo è già in vista, e un salto fra la pressione e il rilascio farebbe cadere il clic accanto (#438)
+	const rivela = (e: FocusEvent) => {
+		if (!(e.target instanceof Element) || !e.target.matches(':focus-visible')) return;
+		for (const a of animazioni) a.finish();
+		nodo.removeAttribute('data-arriva');
+	};
+	nodo.addEventListener('focusin', rivela);
+	void Promise.allSettled(animazioni.map((a) => a.finished)).then(() => {
+		nodo.removeEventListener('focusin', rivela);
+		nodo.removeAttribute('data-arriva');
+	});
 }
 
 // ── L'arrivo della pagina: il benvenuto e la Casa, quando l'app si apre ──────────────────────────────────────────────

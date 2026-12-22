@@ -18,9 +18,24 @@ const qa = <T extends Element = HTMLElement>(s: string): T[] => [
 	...document.querySelectorAll<T>(s)
 ];
 
-/** Quando un'animazione è finita (o interrotta): non resta in attesa per sempre se il pezzo sparisce. */
-const fine = (a: Animation | undefined): Promise<void> =>
-	a ? a.finished.then(() => undefined).catch(() => undefined) : Promise.resolve();
+/** Quanto si aspetta un'animazione oltre la sua fine prevista, se non dice di aver finito (#438). */
+export const MARGINE_DEL_TETTO = 500;
+
+/**
+ * Quando un'animazione è finita (o interrotta): non resta in attesa per sempre se il pezzo sparisce. E non oltre la sua fine prevista più
+ * `MARGINE_DEL_TETTO` (#438): un'animazione ferma (messa in pausa, una linea del tempo che non avanza) lasciava il passaggio aperto, e con
+ * lui la scena di prima: dopo la prima domanda il risultato restava sulla casa col progetto, e «La storia» scelta dalla persona non si vedeva.
+ */
+const fine = (a: Animation | undefined): Promise<void> => {
+	if (!a) return Promise.resolve();
+	const finita = a.finished.then(() => undefined).catch(() => undefined);
+	const termine = Number(a.effect?.getComputedTiming().endTime);
+	if (!Number.isFinite(termine)) return finita;
+	return Promise.race([
+		finita,
+		new Promise<void>((r) => setTimeout(r, Math.max(0, termine) + MARGINE_DEL_TETTO))
+	]);
+};
 
 /**
  * Ciò che resta a sinistra quando la scena cambia, pezzo per pezzo: le parti della casa (il saluto, la frase, l'etichetta degli esempi e ognuno dei tre
