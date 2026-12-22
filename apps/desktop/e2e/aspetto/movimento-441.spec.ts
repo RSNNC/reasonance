@@ -131,3 +131,38 @@ test('nel lavoro a 1440×900 al 200% l’avviso fermo arriva e si chiude (punto 
 	await page.waitForTimeout(2200);
 	await chiudi(page, 'lavoro-1440-200-avviso');
 });
+
+test('scorrendo nel lavoro a 1440×900 al 200% con l’avviso fermo la carta resta dov’è e cambia lato a scorrimento finito, sfumando (giudizio dell’app, m-app2)', async ({
+	browser
+}) => {
+	mkdirSync(USCITA, { recursive: true });
+	const contesto = await browser.newContext({
+		viewport: { width: 1440, height: 900 },
+		reducedMotion: 'no-preference',
+		recordVideo: { dir: USCITA, size: { width: 1440, height: 900 } }
+	});
+	const page = await contesto.newPage();
+	await apri(
+		page,
+		{ progettoAvviabile: 'npm run dev', apertaDa: { cartella: CARTELLA }, archivioRotto: DISCO },
+		'double'
+	);
+	await page.locator('.avviso[data-fermo]').waitFor({ timeout: 10_000 });
+	await page.waitForTimeout(1500);
+	await campo(page).fill('Fammi una pagina di benvenuto');
+	await campo(page).press('Enter');
+	await expect(page.locator('#turni > li.turno').last()).toBeVisible({ timeout: 15_000 });
+	await page.waitForTimeout(3500);
+	await page.mouse.move(400, 400);
+	for (let i = 0; i < 6; i++) {
+		await page.mouse.wheel(0, -60);
+		await page.waitForTimeout(120);
+	}
+	await page.waitForTimeout(1800);
+	for (let i = 0; i < 12; i++) {
+		await page.mouse.wheel(0, 60);
+		await page.waitForTimeout(120);
+	}
+	await page.waitForTimeout(1800);
+	await chiudi(page, 'scorre-pila-1440-200');
+});
