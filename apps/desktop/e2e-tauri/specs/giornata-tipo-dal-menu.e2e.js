@@ -100,6 +100,32 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 		expect(await $$('#turni .turno__domanda')).toHaveLength(0);
 	});
 
+	it('la prima volta «Progetti e chat» è vuoto e lo dice; una ricerca che non trova niente dice un’altra cosa (#441)', async () => {
+		await (await $('.testata__progetto')).click();
+		await (await perTesto('#menu-progetto .menu__voce b', 'Tutte le chat')).click();
+		const vuoto = await $('aside.elenco .elenco__vuoto');
+		await vuoto.waitForDisplayed({
+			timeout: 10_000,
+			timeoutMsg: '«Progetti e chat» non dice che è vuoto'
+		});
+		expect(await testo(vuoto)).toBe('Ancora nessuna chat.');
+		await foto('progetti-e-chat-vuoto');
+		await (
+			await $('aside.elenco input[type="search"], aside.elenco .elenco__cerca')
+		).setValue('bollo auto');
+		await browser.waitUntil(
+			async () =>
+				(await testo(await $('aside.elenco .elenco__vuoto'))) === 'Nessuna chat con queste parole.',
+			{
+				timeout: 5000,
+				timeoutMsg: 'con una ricerca che non trova niente la frase non cambia'
+			}
+		);
+		await browser.keys('Escape');
+		await vuoto.waitForDisplayed({ reverse: true, timeout: 10_000 });
+		await campo();
+	});
+
 	it('«Apri una cartella» nella casa: il progetto scelto arriva a destra al posto di «I tuoi progetti», e «I tuoi progetti» del menu riporta alla casa (#426)', async function () {
 		// il selettore è una finestra GTK: la si guida con xdotool, come `selettore-cartella.e2e.js` (solo su X11, che qui c'è: display virtuale)
 		let xdotool = false;

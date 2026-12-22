@@ -128,6 +128,44 @@ describe('La giornata tipo in una cartella di documenti (#426)', () => {
 		await foto('apertura');
 	});
 
+	it('nella finestra stretta (390×844) il progetto di documenti è una riga col segno della cartella, e un tocco apre «La cartella» (#441)', async function () {
+		this.timeout(60_000);
+		await browser.setWindowSize(390, 844);
+		await pausa(1500);
+		const riga = await browser.execute(() => {
+			const t = document.querySelector('[data-tessera-progetto]');
+			const segno = t?.querySelector('.tessera__segno');
+			const figura = t?.querySelector('.tessera__figura');
+			return {
+				documenti: !!t?.hasAttribute('data-documenti'),
+				visibile: !!t && t.getClientRects().length > 0,
+				alta: t?.getBoundingClientRect().height ?? 0,
+				segno: segno?.getAttribute('data-icona') ?? '',
+				segnoVisto: !!segno && getComputedStyle(segno).display !== 'none',
+				figuraVista: !!figura && getComputedStyle(figura).display !== 'none',
+				scorreDaSe: (() => {
+					const c = document.querySelector('#casa-inizio');
+					return (
+						!!c &&
+						c.scrollHeight > c.clientHeight + 1 &&
+						/(auto|scroll)/.test(getComputedStyle(c).overflowY)
+					);
+				})(),
+				scorreDiLato: document.documentElement.scrollWidth > innerWidth + 1
+			};
+		});
+		await foto('stretta-la-riga-dei-documenti');
+		expect(riga.documenti, 'data-documenti').toBe(true);
+		expect(riga.visibile, 'la tessera si vede nella finestra stretta').toBe(true);
+		expect(riga.figuraVista, 'il riquadro con l’icona no').toBe(false);
+		expect(riga.segnoVisto && riga.segno, 'il segno della cartella').toBe('cartella');
+		expect(riga.alta, 'una riga, non un riquadro').toBeLessThan(70);
+		expect(riga.scorreDaSe, 'la colonna non scorre da sé').toBe(false);
+		expect(riga.scorreDiLato, 'niente barra di lato').toBe(false);
+		await browser.setWindowSize(1440, 900);
+		await pausa(1000);
+	});
+
 	it('i documenti si guardano dall’app: Word, PDF, il foglio dei mesi e il CSV della banca', async function () {
 		this.timeout(180_000);
 		await apriDallaCartella('curriculum.docx');
