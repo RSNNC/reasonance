@@ -70,6 +70,80 @@ export function scivolaDa(prima: Map<Element, number>): void {
 	}
 }
 
+/** «I tuoi progetti» e gli esempi come sono prima che la colonna cambi (la riga di un avviso che entra o esce): vedi `progettiDopo`. */
+export interface ProgettiPrima {
+	/** «I tuoi progetti», se si vedevano (null: la casa col progetto non li ha, o sono nascosti). */
+	progetti: HTMLElement | null;
+	cima: number;
+	/** La finestra scorreva tutta (`data-casa-scorre`): i progetti stavano dopo il campo. */
+	scorreva: boolean;
+	esempi: HTMLElement[];
+	cerano: boolean[];
+}
+
+export function progettiPrima(): ProgettiPrima {
+	const casa = q('#casa-inizio');
+	const pr = q('.casa__progetti');
+	const progetti = pr && pr.getClientRects().length ? pr : null;
+	const esempi = casa
+		? [
+				casa.querySelector<HTMLElement>('.casa__etichetta'),
+				...casa.querySelectorAll<HTMLElement>('.casa__esempi li')
+			].filter((x): x is HTMLElement => !!x)
+		: [];
+	return {
+		progetti,
+		cima: progetti?.getBoundingClientRect().top ?? 0,
+		scorreva: document.documentElement.hasAttribute('data-casa-scorre'),
+		esempi,
+		cerano: esempi.map((el) => !el.hidden)
+	};
+}
+
+/**
+ * #441 (giudizio B1, B2; percorso `v1.8.37`, `cartella.js`: `scivolaCasa`): quando la colonna non ci sta più e la finestra comincia a scorrere
+ * (`data-casa-scorre`), «I tuoi progetti» vanno sotto il campo: scivolano giù dietro il campo sfumando, e tornano allo stesso modo quando c'è di nuovo
+ * posto (mai un blocco di 230 px che sparisce di colpo). Andando via sfumano subito (il primo 15%), prima che gli esempi che ora ci stanno arrivino al
+ * loro posto; tornando restano invisibili finché non hanno passato il campo (per un fotogramma si leggevano sopra «Che cosa facciamo?»). Gli esempi
+ * che ora ci stanno (l'etichetta, il secondo) entrano dopo che i progetti hanno lasciato il loro posto: mai sopra di loro. Con meno movimento solo
+ * la dissolvenza.
+ */
+export function progettiDopo(prima: ProgettiPrima): void {
+	const scorre = document.documentElement.hasAttribute('data-casa-scorre');
+	const pr = prima.progetti;
+	if (!pr || prima.scorreva === scorre || typeof pr.animate !== 'function') return;
+	const colonne = durata('--t-colonne');
+	prima.esempi.forEach((el, i) => {
+		if (!prima.cerano[i] && !el.hidden)
+			el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: 1 }], {
+				duration: colonne,
+				easing: token('--curva-dissolvenza') || 'ease'
+			});
+	});
+	const va = !prima.scorreva;
+	const d = prima.cima - pr.getBoundingClientRect().top;
+	if (ridotto())
+		pr.animate([{ opacity: va ? 1 : 0 }, { opacity: va ? 0 : 1 }], {
+			duration: durata('--t-medio'),
+			easing: token(va ? '--curva-sfuma-via' : '--curva-dissolvenza') || 'ease'
+		});
+	else
+		pr.animate(
+			va
+				? [
+						{ translate: `0 ${d}px`, opacity: 1 },
+						{ opacity: 0, offset: 0.15 },
+						{ translate: '0 0', opacity: 0 }
+					]
+				: [
+						{ translate: `0 ${d}px`, opacity: 0 },
+						{ opacity: 0, offset: 0.6 },
+						{ translate: '0 0', opacity: 1 }
+					],
+			{ duration: colonne, easing: token('--curva-entrata') || 'ease' }
+		);
+}
+
 /**
  * Mentre i pezzi della casa scivolano o arrivano, la colonna non mostra la sua barra di scorrimento: un pezzo spostato in giù, per un attimo, allunga ciò che
  * c'è da scorrere, e dove le barre prendono posto (Windows, Linux) la barra compariva, stringeva la colonna di un fotogramma e il testo andava a capo

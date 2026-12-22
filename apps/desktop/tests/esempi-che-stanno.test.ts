@@ -4,6 +4,7 @@
 // telefono col testo grande e nei due temi, è in `e2e/aspetto/esempi-interi.spec.ts`.
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { aggiornaGliEsempi, esempiCheStanno, tieniGliEsempi } from '../src/lib/aspetto/esempi';
+import { progettiDopo, progettiPrima } from '../src/lib/aspetto/passaggi';
 
 let scena: HTMLElement;
 beforeEach(() => {
@@ -28,7 +29,18 @@ beforeEach(() => {
 		</section>
 		<form class="conversazione__campo" style="position:absolute;left:0;top:300px;width:300px;height:80px;display:block"></form>`;
 });
-afterEach(() => scena.remove());
+afterEach(() => {
+	scena.remove();
+	for (const a of [
+		'data-stretta',
+		'data-scena',
+		'data-prima-domanda',
+		'data-misura',
+		'data-casa-scorre',
+		'data-testata-occhio'
+	])
+		document.documentElement.removeAttribute(a);
+});
 
 const lis = () => [...scena.querySelectorAll<HTMLLIElement>('.casa__esempi li')];
 const campo = () => scena.querySelector<HTMLElement>('.conversazione__campo')!;
@@ -78,6 +90,8 @@ test('se nessuno sta intero restano tutti, e il taglio cade fra un blocco e l’
 });
 
 test('dove «I tuoi progetti» vengono sotto gli esempi, nella stessa colonna, si mostrano solo gli esempi interi sopra il campo (#436, punto 10)', () => {
+	// la colonna non è tagliata da sé (il testo grande: scorre tutta la finestra): è l'unico posto in cui «I tuoi progetti» stanno sotto gli esempi (#441)
+	scena.querySelector<HTMLElement>('#casa-inizio')!.style.overflow = 'visible';
 	scena
 		.querySelector('#casa-inizio')!
 		.insertAdjacentHTML(
@@ -170,4 +184,124 @@ test('l’azione li rifà quando cambia il suo parametro, e quando la finestra c
 	await new Promise((r) => setTimeout(r, 30));
 	expect(visibili(), 'quando la finestra cambia misura').toBe(2);
 	azione.destroy();
+});
+
+// ---------- #441 (`percorso-v1.8.37`, `app.js`: `esempiCheStanno0`): la colonna non scorre da sé, e un occhio solo ----------
+
+/** La casa nella forma stretta (il telefono), con la colonna tagliata e non scorrevole come nel foglio: `overflow-y: clip`. */
+function formaStretta(): HTMLElement {
+	const radice = document.documentElement;
+	radice.setAttribute('data-stretta', '');
+	radice.dataset.scena = 'casa';
+	const casa = scena.querySelector<HTMLElement>('#casa-inizio')!;
+	casa.style.overflow = 'clip';
+	return casa;
+}
+
+test('#441 B1/B2: se gli esempi stanno interi dentro la colonna, la finestra non scorre e «I tuoi progetti» restano dove sono', () => {
+	formaStretta();
+	campoA(fondo(2) + 4);
+	esempiCheStanno();
+	expect(document.documentElement.hasAttribute('data-casa-scorre')).toBe(false);
+	expect(visibili()).toBe(3);
+});
+
+test('#441 B1/B2: se nessun esempio sta intero sopra il campo, la finestra scorre tutta (`data-casa-scorre`) e «I tuoi progetti» vanno sotto il campo', () => {
+	formaStretta();
+	campoA(20); // il campo taglia il saluto: nessun esempio può stare
+	esempiCheStanno();
+	expect(document.documentElement.hasAttribute('data-casa-scorre')).toBe(true);
+	// tornando a starci l'attributo si toglie: si decide a ogni misura
+	campoA(fondo(2) + 4);
+	esempiCheStanno();
+	expect(document.documentElement.hasAttribute('data-casa-scorre')).toBe(false);
+});
+
+test('#441 B1/B2: se un pezzo della colonna resta tagliato dal fondo della colonna stessa (non dal campo), la finestra scorre', () => {
+	const casa = formaStretta();
+	casa.insertAdjacentHTML(
+		'beforeend',
+		'<section class="casa__progetti" style="display:block;height:60px">I tuoi progetti</section>'
+	);
+	campoA(fondo(2) + 200);
+	// gli esempi stanno interi, ma «I tuoi progetti» finiscono oltre il fondo della colonna: li taglierebbe
+	casa.style.height = `${fondo(2) + 10}px`;
+	esempiCheStanno();
+	expect(visibili()).toBe(3);
+	expect(document.documentElement.hasAttribute('data-casa-scorre')).toBe(true);
+	// se ci stanno anche loro, la colonna basta
+	casa.style.height = `${fondo(2) + 80}px`;
+	esempiCheStanno();
+	expect(document.documentElement.hasAttribute('data-casa-scorre')).toBe(false);
+});
+
+test('#441: col testo grande, o fuori dalla forma stretta, o fuori dalla casa, l’attributo non si mette mai (c’è già la regola del testo grande)', () => {
+	const radice = document.documentElement;
+	const casa = formaStretta();
+	campoA(20);
+	radice.setAttribute('data-misura', '200');
+	esempiCheStanno();
+	expect(radice.hasAttribute('data-casa-scorre'), 'testo al 200%').toBe(false);
+	radice.removeAttribute('data-misura');
+	radice.removeAttribute('data-stretta');
+	esempiCheStanno();
+	expect(radice.hasAttribute('data-casa-scorre'), 'forma larga').toBe(false);
+	radice.setAttribute('data-stretta', '');
+	delete radice.dataset.scena;
+	esempiCheStanno();
+	expect(radice.hasAttribute('data-casa-scorre'), 'fuori dalla casa').toBe(false);
+	// con la casa col progetto (la prima domanda) vale come la casa
+	radice.setAttribute('data-prima-domanda', '');
+	esempiCheStanno();
+	expect(radice.hasAttribute('data-casa-scorre'), 'casa col progetto').toBe(true);
+	void casa;
+});
+
+test('#441 m2: quando «La pagina» in testata è solo l’occhio (misura del testo zero) la testata lo dice, e la riga del progetto non ripete l’occhio', () => {
+	scena.insertAdjacentHTML(
+		'beforeend',
+		'<div class="conversazione__progetto"><button class="comando" data-apri-anteprima style="font-size:0">La pagina</button></div>'
+	);
+	const radice = document.documentElement;
+	esempiCheStanno();
+	expect(radice.hasAttribute('data-testata-occhio')).toBe(true);
+	scena.querySelector<HTMLElement>('[data-apri-anteprima]')!.style.fontSize = '14px';
+	esempiCheStanno();
+	expect(radice.hasAttribute('data-testata-occhio')).toBe(false);
+	// senza il comando in testata (il computer col risultato in vista) non c'è nessun occhio da non ripetere
+	scena.querySelector('.conversazione__progetto')!.remove();
+	esempiCheStanno();
+	expect(radice.hasAttribute('data-testata-occhio')).toBe(false);
+});
+
+test('#441 B1: i progetti che vanno sotto il campo (o tornano) scivolano e sfumano; gli esempi che ora ci stanno entrano dopo; con meno movimento solo la dissolvenza', () => {
+	const radice = document.documentElement;
+	const casa = formaStretta();
+	casa.insertAdjacentHTML(
+		'beforeend',
+		'<section class="casa__progetti" style="display:block;height:60px">I tuoi progetti</section>'
+	);
+	const progetti = scena.querySelector<HTMLElement>('.casa__progetti')!;
+	// prima: i progetti stanno in colonna; poi la finestra scorre
+	const prima = progettiPrima();
+	expect(prima.progetti).toBe(progetti);
+	expect(prima.scorreva).toBe(false);
+	radice.setAttribute('data-casa-scorre', '');
+	progetti.style.marginTop = '50px';
+	progettiDopo(prima);
+	const animazioni = progetti.getAnimations();
+	expect(animazioni.length, 'i progetti che vanno via sfumano e scivolano').toBe(1);
+	const frame = (animazioni[0]!.effect as KeyframeEffect).getKeyframes();
+	expect(frame[0]!.opacity).toBe('1');
+	expect(frame.at(-1)!.opacity).toBe('0');
+	// nessun cambio di stato: niente da animare
+	for (const a of progetti.getAnimations()) a.cancel();
+	progettiDopo(progettiPrima());
+	expect(progetti.getAnimations().length).toBe(0);
+	// e senza i progetti in vista (la casa col progetto non li ha) niente da fare
+	progetti.style.display = 'none';
+	const senza = progettiPrima();
+	expect(senza.progetti).toBe(null);
+	radice.removeAttribute('data-casa-scorre');
+	progettiDopo(senza);
 });

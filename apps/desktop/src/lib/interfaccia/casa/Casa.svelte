@@ -14,7 +14,14 @@
 	import { durata, ridotto, spostamento, token } from '../../aspetto/movimento';
 	import { aggiornaGliEsempi, tieniGliEsempi } from '../../aspetto/esempi';
 	import { rigaDellaCasa } from '../../aspetto/avviso-riga.svelte';
-	import { postiCheRestano, scivolaDa, senzaBarraPerUnPo } from '../../aspetto/passaggi';
+	import {
+		postiCheRestano,
+		progettiDopo,
+		progettiPrima,
+		scivolaDa,
+		senzaBarraPerUnPo,
+		type ProgettiPrima
+	} from '../../aspetto/passaggi';
 	import { avvisi } from '../../avvisi.svelte';
 	import { ui } from '../../lavoro/stato.svelte';
 	import AvvisoCarta from '../avvisi/Avviso.svelte';
@@ -138,10 +145,14 @@
 		);
 	let righeViste = untrack(() => righe.length);
 	let postiPrima: Map<Element, number> | null = null;
+	let progettiDiPrima: ProgettiPrima | null = null;
 	$effect.pre(() => {
 		const n = righe.length;
 		untrack(() => {
-			if (n > righeViste) postiPrima = postiDellaColonna();
+			if (n > righeViste) {
+				postiPrima = postiDellaColonna();
+				progettiDiPrima = progettiPrima();
+			}
 		});
 	});
 	$effect(() => {
@@ -151,9 +162,13 @@
 			righeViste = n;
 			if (!cresce || !postiPrima) return;
 			const prima = postiPrima;
+			const progettiPrimaDi = progettiDiPrima;
 			postiPrima = null;
+			progettiDiPrima = null;
 			// gli esempi si rifanno prima di misurare, non a metà dello scivolo
 			aggiornaGliEsempi(true);
+			// #441: se la colonna non ci sta più, «I tuoi progetti» scivolano sotto il campo (la finestra scorre)
+			if (progettiPrimaDi) progettiDopo(progettiPrimaDi);
 			senzaBarraPerUnPo(durata('--t-colonne'));
 			scivolaDa(prima);
 		});
@@ -161,9 +176,11 @@
 	/** La riga è uscita del tutto: la casa si richiude, e le parti scivolano al posto che si è liberato. */
 	async function rigaUscita(): Promise<void> {
 		const prima = postiDellaColonna();
+		const progettiDiPrima = progettiPrima();
 		await tick();
 		await new Promise((ok) => requestAnimationFrame(ok));
 		aggiornaGliEsempi(true);
+		progettiDopo(progettiDiPrima);
 		scivolaDa(prima);
 	}
 
@@ -260,19 +277,28 @@
 	class="casa__inizio"
 	id="casa-inizio"
 	aria-labelledby="casa-saluto"
-	use:tieniGliEsempi={{ esempi, rigaVista, stato: progetto?.stato, righe: righe.length }}
+	use:tieniGliEsempi={{
+		esempi,
+		rigaVista,
+		stato: progetto?.stato,
+		documenti: perLaCartella,
+		righe: righe.length
+	}}
 >
 	{#each righe as a (a.id)}
 		<AvvisoCarta {a} riga onUscito={rigaUscita} />
 	{/each}
 	{#if progetto}
-		<!-- visibile solo dove il risultato non è in vista (casa.css, `.tessera--progetto`); apre il foglio «La pagina» -->
+		<!-- visibile solo dove il risultato non è in vista (casa.css, `.tessera--progetto`); apre il foglio «La pagina».
+		     #441, punto 6: una cartella di documenti è la riga col segno della cartella a ogni misura (`data-documenti`), come la tessera senza foto:
+		     la miniatura del primo documento (#436) chiedeva all'app di disegnare PDF e Word in piccolo, l'icona nel riquadro era un riquadro vuoto alto 140 px -->
 		<button
 			type="button"
 			class="tessera tessera--progetto"
 			data-tessera-progetto
 			data-stato={progetto.stato}
 			data-senza-foto={rigaVista ? '' : undefined}
+			data-documenti={perLaCartella ? '' : undefined}
 			bind:this={figurinaEl}
 			style:visibility={progetto.stato === 'cerca' ? 'hidden' : undefined}
 			inert={progetto.stato === 'cerca' || undefined}
@@ -289,7 +315,7 @@
 					><Icona nome={SEGNO[progetto.stato]} grande /></span
 				>
 			{/if}
-			<Icona nome="occhio" classe="tessera__segno" />
+			<Icona nome={perLaCartella ? 'cartella' : 'occhio'} classe="tessera__segno" />
 			<b>{progetto.nome}</b>
 			<span>{detto}</span>
 		</button>

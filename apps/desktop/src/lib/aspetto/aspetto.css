@@ -80,14 +80,16 @@
 }
 
 /* b22: a 390 il nome di un progetto lungo spingeva «La pagina» su una riga sua, e la testata cresceva di una riga intera. Il nome prende
-   lo spazio che resta e, se non basta, va a capo lui: «La pagina» resta sulla riga del nome. Niente puntini: il nome del progetto non si taglia. */
+   lo spazio che resta e, se non basta, va a capo lui: «La pagina» resta sulla riga del nome. Niente puntini: il nome del progetto non si taglia.
+   #441 (punto 4, `percorso-v1.8.37`): il bottone del nome non ha più `max-width: 100%`. Con il margine negativo che il foglio gli dà per la freccia
+   toglieva 8 px alla riga e mandava la freccia a capo da sola (col testo al 200% a 360×640). Il tetto non serve: il bottone è un blocco in `h1`
+   e non esce dalla riga; il nome che non sta va a capo dentro il suo spazio (le regole di `primo.css`, «#441 punto 4»). */
 @media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
 	.conversazione__progetto h1 {
 		flex: 1 1 0;
 		min-width: 0;
 	}
 	.testata__progetto {
-		max-width: 100%;
 		text-align: start;
 	}
 }
@@ -96,8 +98,24 @@
 	min-width: 0;
 }
 :where(:root[data-stretta]) .testata__progetto {
-	max-width: 100%;
 	text-align: start;
+}
+
+/* #441, m-n2 (secondo giudizio, deciso dalla direzione: «si corregge nell'app»): nella cartella di documenti con l'avviso fermo, al telefono alto
+   (390×844), la riga dell'avviso prendeva il margine automatico della prima cosa della colonna (`cartella.css`) e il posto che avanza finiva sopra di
+   lei: la carta stava 105 px sotto la testata, con un vuoto in mezzo. La riga del progetto, che in una cartella di documenti sta attaccata al saluto
+   (`casa.css`, #441), prende lei il margine: la carta sta attaccata alla testata, e il posto che avanza sta fra la carta e la riga «Condominio».
+   Da portare nel disegno (`casa.css`) o confermare: oggi il foglio dell'app e quello del disegno sono diversi su questo punto. */
+:root[data-prima-domanda]
+	#casa-inizio
+	> .avviso[data-in-riga]:first-child:has(+ .tessera--progetto[data-documenti]) {
+	margin-top: 0;
+}
+:root[data-prima-domanda]
+	#casa-inizio
+	> .avviso[data-in-riga]
+	+ .tessera--progetto[data-documenti] {
+	margin-top: auto;
 }
 
 /* b14 / N5 (secondo sguardo): al 200% il foglio della scheda (la conferma del ritorno) scorre, e il comando col fuoco, portato in vista,
