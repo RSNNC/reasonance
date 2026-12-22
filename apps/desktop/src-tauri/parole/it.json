@@ -132,7 +132,7 @@
 	"rust_agent_primo_messaggio": "impossibile inviare il primo messaggio",
 	"rust_agent_nessuna_sessione": "nessuna sessione attiva: {session_id}",
 	"rust_agent_non_accetta_input": "il processo non accetta più input",
-	"rust_codex_mcp_non_pronto": "Gli strumenti dell’anteprima non erano pronti dopo {s} s: Codex ha cominciato senza.",
+	"rust_codex_mcp_non_pronto": "Dopo {s} secondi il server MCP di Reasonance non è ancora pronto. Codex avvia il turno senza gli strumenti dell’anteprima.",
 	"rust_codex_livello_di_serie_sconosciuto": "Reasonance non conosce il livello di ragionamento predefinito di Codex. Con «Automatico», Codex può mantenere il livello già in uso in questa conversazione.",
 	"rust_codex_turno_non_partito": "Codex non ha cominciato il turno: {e}",
 	"rust_devserver_cartella_non_esiste": "la cartella del progetto non esiste",
