@@ -24,6 +24,15 @@
 	"dialect": "codex-cli",
 	"turnDelivery": "stdin-plain-once",
 	"interrupt": "kill",
+	"sessionServer": {
+		"protocol": "codex-app-server",
+		"args": ["app-server"],
+		"minVersion": "0.179.0",
+		"autonomy": {
+			"approvalPolicy": "never",
+			"sandbox": "danger-full-access"
+		}
+	},
 	"mcpInject": "argv-dot-notation",
 	"systemInstructions": "argv-developer-instructions",
 	"media": {

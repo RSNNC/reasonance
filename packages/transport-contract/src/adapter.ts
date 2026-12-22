@@ -42,6 +42,9 @@ export interface SendOptions {
 	 *  o omesso = Automatico, decide la CLI. Come il modello vale per QUESTO turno: se cambia, il trasporto lo passa alla
 	 *  stessa sessione (claude dal processo vivo, le altre al lancio del turno). */
 	readonly effort?: string;
+	/** il livello di serie del modello del turno, come lo dice la CLI (#421): il trasporto lo manda quando la persona è su
+	 *  Automatico e la conversazione può ricordare un livello scelto prima (Codex tiene l'ultimo livello sul thread). */
+	readonly effortDiSerie?: string;
 	/** canale: `subscription` = CLI claude (nome storico), `api` = chiave API diretta,
 	 *  `cli` = un'ALTRA CLI agentica locale (#209 multi-CLI; quale la dice `cli`). Determina
 	 *  il trasporto per una sessione NUOVA (le sessioni avviate restano sul loro trasporto). */

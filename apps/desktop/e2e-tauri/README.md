@@ -123,6 +123,14 @@ finte, e gli abbonamenti veri di chi lancia non si toccano.
   guarda la richiesta registrata (`FINTO_CORPI`) e la chiamata `PROVA-STRUMENTO`, e solo dopo si decide se è il prodotto o il
   controllo (28/11/2026: agy 1.5.18 ha spostato `call_mcp_tool` dal testo del prompt agli strumenti dichiarati, e il controllo
   diceva «manca» con lo strumento che funzionava).
+- `REASONANCE_E2E_ISTRUZIONI=1 … --spec e2e-tauri/specs/codex-app-server.e2e.js` (#421): Codex col processo della chat (`codex app-server`) e il
+  finto modello. Due messaggi nella stessa chat vanno a **un solo** processo (`processiAppServer()` di `aiuti.js` li conta, per la casa di prova),
+  «Ferma» a metà ferma il turno e il processo resta, chiusa l'app con la × il processo si spegne, riaperta la chat continua nello stesso thread, e
+  cambiando chat si spegne. Il ripiego su `exec` (un `codex` finto alla 0.150.0, primo nel PATH, che passa il resto al Codex vero) è
+  `codex-ripiego.e2e.js`, gruppo suo in `senza-account.mjs`. Le trascrizioni vere su cui girano le prove della traduzione (Rust e TS) le registra
+  `node apps/desktop/e2e-tauri/strumenti/registra-codex-app-server.mjs` (in `packages/transport-contract/tests/fixtures/codex-app-server/`): a
+  ogni versione nuova di Codex si rilancia e si guarda il `git diff`. Il finto modello ha per Codex anche `PROVA-LENTO`, `PROVA-STRUMENTO` (lo
+  strumento MCP, che Codex 0.179 offre dentro uno spazio di nomi) e `PROVA-CERCA` (la ricerca sul web).
 - `REASONANCE_E2E_AGENT=1 REASONANCE_E2E_AI=Antigravity … --spec e2e-tauri/specs/pilot-vision.e2e.js` (anche `Qwen`, `Codex`, `opencode`): la
   stessa prova «l'AI legge una parola scritta solo nella pagina in anteprima» con quell'AI, **con l'account vero** di chi lancia (niente
   `REASONANCE_E2E_HOME`, niente finti): due messaggi spesi. Senza `REASONANCE_E2E_AI` è la Claude di serie, come prima.

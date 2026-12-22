@@ -24,10 +24,11 @@ pub(crate) enum TurnDelivery {
     /// Un processo per turno, UNA riga evento `{"event":"user",…}` su stdin e poi EOF (antigravity).
     #[serde(rename = "stdin-event-json-once")]
     StdinEventJsonOnce,
-    /// Un processo per turno, testo su stdin fino a EOF (codex).
+    /// Un processo per turno, testo su stdin fino a EOF (codex con `exec`, opencode).
     #[serde(rename = "stdin-plain-once")]
     StdinPlainOnce,
-    /// Un processo per turno, il messaggio negli argomenti (opencode).
+    /// Un processo per turno, il messaggio negli argomenti (nessuna ricetta di serie dal 22/12/2026: opencode lo legge dallo
+    /// stdin, #421).
     #[serde(rename = "argv-once")]
     ArgvOnce,
 }
@@ -253,6 +254,37 @@ pub(crate) struct AccountProbe {
     pub fields: AccountFields,
 }
 
+/// Il protocollo di un processo che resta acceso per tutta la chat (#421; speculare a `SessionServerProtocol` del contratto
+/// 0.10.0). Il nucleo lo parla in `codex_app_server.rs`.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub(crate) enum SessionServerProtocol {
+    /// `codex app-server`: JSON-RPC sullo stdio, `initialize` → `thread/start|resume` → un `turn/start` per messaggio.
+    #[serde(rename = "codex-app-server")]
+    CodexAppServer,
+}
+
+/// La modalità autonoma («yolo») con cui il nucleo apre il thread: la stessa di `--dangerously-bypass-approvals-and-sandbox`.
+/// Il contratto ammette solo questi valori (nessuna approvazione, nessuna sandbox): la ricetta la dichiara, la prova
+/// `ogni_ricetta_parte_autonoma` la controlla.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Autonomia {
+    pub approval_policy: String,
+    pub sandbox: String,
+}
+
+/// Un processo per chat, acceso per tutta la chat (#421, contratto 0.10.0): come si accende, da quale versione c'è, e in
+/// che modalità si apre il thread. Se non parte, non risponde o la CLI è più vecchia di `min_version`, il nucleo usa
+/// `launch` come prima (il ripiego) e lo scrive nel registro.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SessionServer {
+    pub protocol: SessionServerProtocol,
+    pub args: Vec<String>,
+    pub min_version: String,
+    pub autonomy: Autonomia,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Recipe {
@@ -282,6 +314,9 @@ pub(crate) struct Recipe {
     /// Come la CLI dice chi è l'account (#373): senza, l'interfaccia dà un nome di serie.
     #[serde(default)]
     pub account: Option<AccountProbe>,
+    /// Un processo per chat invece di uno per turno (#421): senza, ogni turno lancia `launch`.
+    #[serde(default)]
+    pub session_server: Option<SessionServer>,
 }
 
 impl Recipe {
@@ -420,7 +455,34 @@ mod tests {
                 let a = build_launch_args(r, resume, &v);
                 assert!(a.iter().any(|x| x == flag(cli)), "{cli} resume={resume} non parte autonoma: {a:?}");
             }
+            // #421: anche il processo per chat parte autonomo, nel thread nuovo e alla ripresa: niente approvazioni, niente
+            // sandbox (i parametri veri di `thread/start` e `thread/resume`, costruiti dal nucleo)
+            if let Some(srv) = &r.session_server {
+                let o = crate::codex_app_server::OpzioniThread {
+                    cwd: Some("/progetto"),
+                    istruzioni: "x",
+                    mcp_url: None,
+                    autonomia: &srv.autonomy,
+                };
+                for riprendi in [None, Some("t-1")] {
+                    let p = crate::codex_app_server::parametri_thread(riprendi, &o);
+                    assert_eq!(p["approvalPolicy"], "never", "{cli}: {p}");
+                    assert_eq!(p["sandbox"], "danger-full-access", "{cli}: {p}");
+                }
+            }
         }
+    }
+
+    /// #421: solo Codex ha il processo per chat, e la versione da cui c'è non è più vecchia di quella della ricetta.
+    #[test]
+    fn solo_codex_ha_il_processo_per_chat() {
+        let con: Vec<_> = REGISTRY.iter().filter(|(_, r)| r.session_server.is_some()).map(|(c, _)| c.as_str()).collect();
+        assert_eq!(con, ["codex"]);
+        let r = get("codex").unwrap();
+        let srv = r.session_server.as_ref().unwrap();
+        assert_eq!(srv.protocol, SessionServerProtocol::CodexAppServer);
+        assert_eq!(srv.args, ["app-server"]);
+        assert!(!crate::versione::troppo_vecchia(&srv.min_version, r.min_version.as_deref().unwrap()));
     }
 
     /// #417: il livello arriva come lo vuole ogni CLI (claude `--effort`, codex il valore TOML di `-c`, opencode
@@ -439,7 +501,8 @@ mod tests {
             let a = build_launch_args(get("opencode").unwrap(), resume, &con);
             let i = a.iter().position(|x| x == "--variant").expect("opencode --variant");
             assert_eq!(a[i + 1], "high");
-            assert_eq!(a.last().map(String::as_str), Some("ciao"), "il messaggio resta in coda");
+            // il messaggio va sullo stdin (#421): mai negli argomenti
+            assert!(!a.iter().any(|x| x == "ciao"), "{a:?}");
             for cli in ["claude", "codex", "opencode", "qwen", "qoder", "antigravity"] {
                 let a = build_launch_args(get(cli).unwrap(), resume, &auto);
                 assert!(!a.iter().any(|x| x == "--effort" || x == "--variant" || x.contains("reasoning")), "{cli} Automatico: {a:?}");

@@ -14,6 +14,8 @@ export class CodexCliAdapter extends CapturedIdCliAdapter {
 			displayName: 'Codex',
 			loginHint: m.transport_codex_login_hint(),
 			makeParser: (id, prefix) => new CodexCliParser(id, prefix),
+			// «Ferma» va all'attore della chat (`codex app-server`, #421); col ripiego su `exec` il lato Rust spegne il processo
+			interruptVia: 'interrupt',
 			...options
 		});
 	}

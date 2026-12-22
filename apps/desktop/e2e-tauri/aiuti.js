@@ -1,6 +1,6 @@
 import { $, $$, browser } from '@wdio/globals';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { rigaSaltataPerCli } from './saltate.mjs';
 
@@ -407,4 +407,29 @@ export async function modelloNelMenu(ai, nome, { timeout = 15_000 } = {}) {
 		{ timeout, timeoutMsg: `nel menu di ${ai} non c'è il modello «${nome}»` }
 	);
 	return trovato;
+}
+
+/**
+ * I processi `codex app-server` di questa casa di prova (#421), uno per albero: `codex` è uno script di Node che lancia il binario
+ * vero, e i due sono lo stesso app-server. Quelli di altre case (un'altra prova, chi lavora su questo computer) non contano, e uno
+ * finito ma non ancora raccolto non è acceso. Solo Linux (`/proc`).
+ */
+export function processiAppServer(casa = process.env.REASONANCE_E2E_HOME) {
+	const nostri = new Map();
+	for (const d of readdirSync('/proc')) {
+		if (!/^\d+$/.test(d)) continue;
+		try {
+			const argv = readFileSync(`/proc/${d}/cmdline`, 'utf8').split('\0');
+			if (!argv.includes('app-server') || !argv.some((a) => /codex/.test(a))) continue;
+			if (!readFileSync(`/proc/${d}/environ`, 'utf8').split('\0').includes(`HOME=${casa}`))
+				continue;
+			const stat = readFileSync(`/proc/${d}/stat`, 'utf8');
+			const s = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+			if (s[0] === 'Z') continue;
+			nostri.set(Number(d), Number(s[1]));
+		} catch {
+			/* finito nel frattempo, o non nostro */
+		}
+	}
+	return [...nostri.keys()].filter((p) => !nostri.has(nostri.get(p))).sort();
 }

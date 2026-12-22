@@ -103,6 +103,51 @@ export interface UsageEvent extends BaseEvent {
 	readonly contextWindow?: number;
 }
 
+/** I conti dei token di una CLI, come li dà lei (#421: Codex `TokenUsageBreakdown`). */
+export interface TokenCounts {
+	readonly totalTokens: number;
+	readonly inputTokens: number;
+	/** sottoinsieme di `inputTokens` (semantica OpenAI: non si sommano) */
+	readonly cachedInputTokens: number;
+	readonly outputTokens: number;
+	readonly reasoningOutputTokens: number;
+}
+
+/**
+ * Il consumo di token del thread (#421, Codex `thread/tokenUsage/updated`): il totale della conversazione, l'ultima richiesta
+ * al modello e la finestra di contesto. Si raccoglie e basta (servirà a #354): nessuna interfaccia lo mostra.
+ */
+export interface TokenUsageEvent extends BaseEvent {
+	readonly type: 'token_usage';
+	readonly total: TokenCounts;
+	readonly last: TokenCounts;
+	/** la finestra di contesto del modello, se la CLI la dice */
+	readonly contextWindow?: number;
+}
+
+/** Una finestra di un limite dell'abbonamento (Codex `RateLimitWindow`). */
+export interface RateLimitWindow {
+	/** quanto è già usato, in percento */
+	readonly usedPercent: number;
+	readonly windowMinutes?: number;
+	/** quando si azzera, in secondi dall'epoca Unix */
+	readonly resetsAt?: number;
+}
+
+/**
+ * I limiti dell'abbonamento (#421, Codex `account/rateLimits/read|updated`): la finestra breve e quella lunga, il piano.
+ * Si raccolgono e basta (servirà a #354): nessuna interfaccia li mostra.
+ */
+export interface RateLimitsEvent extends BaseEvent {
+	readonly type: 'rate_limits';
+	readonly limitId?: string;
+	readonly primary?: RateLimitWindow;
+	readonly secondary?: RateLimitWindow;
+	readonly planType?: string;
+	/** il limite è raggiunto, e quale (`RateLimitReachedType`), se la CLI lo dice */
+	readonly reached?: string;
+}
+
 /** Stato/progresso generico (assorbe anche eventi non riconosciuti → resilienza). */
 export interface StatusEvent extends BaseEvent {
 	readonly type: 'status';
@@ -136,6 +181,8 @@ export type AgentEvent =
 	| UsageEvent
 	| StatusEvent
 	| ModelEvent
+	| TokenUsageEvent
+	| RateLimitsEvent
 	| DoneEvent;
 
 export type AgentEventType = AgentEvent['type'];
@@ -152,5 +199,7 @@ export const AGENT_EVENT_TYPES = [
 	'usage',
 	'status',
 	'model',
+	'token_usage',
+	'rate_limits',
 	'done'
 ] as const satisfies readonly AgentEventType[];

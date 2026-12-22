@@ -79,6 +79,28 @@
 > `call_mcp_tool`). Both CLIs were seen calling the tool headless, without asking for permission, and receiving the
 > real server's answer.
 >
+> **Upd. 2026-12-22 — contract 0.10.0 (breaking, as every 0.x minor):** a recipe can declare **one process for the whole chat**
+> (`sessionServer`, #421) instead of one process per turn: `{ protocol, args, minVersion, autonomy }`. The protocol comes from a
+> **closed set** the host speaks, today only `codex-app-server` (`codex app-server`, JSON-RPC on stdio: `initialize`, then
+> `thread/start` or `thread/resume` with the saved id, then one `turn/start` per message; «Stop» is `turn/interrupt` and the
+> process stays; the host leaves the process when the chat is left, with `agent_stop`, and when the app exits). Its notifications
+> are read by the dialect of the same CLI (`DIALECT_BY_SESSION_SERVER`: `codex-cli`), which turns them into the same events as
+> `codex exec --json`, so the page does not know which of the two did the work. `autonomy` accepts only
+> `{ approvalPolicy: "never", sandbox: "danger-full-access" }`, the autonomous mode of every CLI (the owner, 08/11/2026);
+> permission requests that still arrive are accepted by the host, and questions for the person are never answered in their
+> place (#356). `launch` stays and is the **fallback**: when the process does not start, does not answer `initialize`, cannot
+> open the thread, or the CLI is older than `minVersion`, the host runs the turn with `launch` as before and writes why in the
+> log. `minVersion` is the version the protocol schema was generated from (`codex app-server generate-json-schema`, 0.179.0);
+> the host's tests replay real transcripts recorded against a fake model
+> (`apps/desktop/e2e-tauri/strumenti/registra-codex-app-server.mjs`). Two typed events join the transport contract with it,
+> `token_usage` and `rate_limits` (Codex `thread/tokenUsage/updated`, `account/rateLimits/read|updated`): collected, not shown
+> (#354).
+>
+> Also in 0.10.0: the **`opencode-cli` dialect is delivered on stdin** (`DELIVERY_BY_DIALECT['opencode-cli'] = 'stdin-plain-once'`, no
+> `{prompt}` on argv). `opencode run` wraps a message argument that holds a space in quotes, and the model received `"…"` instead of the
+> person's words (verified on 1.17.12 and 1.19.6 with the fake model; found by `domande.e2e.js`, red since then); from stdin the text
+> arrives as written. `argv-once` stays in the closed set, and no first-party dialect uses it.
+>
 > **Upd. 2026-12-09 — `login.methods[].failSigns` (additive, the contract stays at 0.8.0):** a `link-code` or `link-wait` login method can
 > say **why its CLI's login stopped**, in the CLI's own words: `failSigns: { replaced?: string[]; busy?: string[] }`, regular expressions
 > (1 to 6 per cause, at most 200 characters, matched case-insensitively) on the lines the login command wrote before it ended with an

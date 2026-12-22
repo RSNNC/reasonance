@@ -40,8 +40,20 @@ pub enum AgentLine {
 	Stdout { line: String },
 	/// Una riga di diagnostica dallo stderr.
 	Stderr { line: String },
-	/// Il processo è terminato (EOF su stdout).
-	Exit { code: Option<i32> },
+	/// Il processo è terminato (EOF su stdout). `thread`: col processo della chat di Codex (#421), la conversazione del turno
+	/// se esiste per la CLI; i processi a un turno solo non lo dicono (lo dice il loro flusso).
+	Exit {
+		code: Option<i32>,
+		#[serde(skip_serializing_if = "Option::is_none")]
+		thread: Option<String>,
+		/// L'uscita viene dall'attore del processo della chat (#421): allora `thread` vale da solo, anche quando manca.
+		#[serde(skip_serializing_if = "std::ops::Not::not")]
+		chat: bool,
+	},
+	/// Codex lavora con `exec` invece che col processo della chat (#421): perché, da scrivere nel registro.
+	Ripiego { motivo: String },
+	/// Una riga per il registro, già nelle parole della persona (#421: il livello di serie di Codex che non si conosce).
+	Registro { testo: String },
 }
 
 /// Un turno utente da scrivere sullo stdin: testo + eventuali immagini + documenti PDF (#58).
@@ -60,10 +72,11 @@ pub(crate) enum TurnStyle {
 	/// antigravity (#359): UNA riga `{"event":"user","message":{…}}` su stdin, poi lo stdin si CHIUDE; la CLI finisce
 	/// il turno ed esce. Un processo = un turno. Il testo in chiaro non vale («empty prompt», agy 1.5.0).
 	EventJsonOnce,
-	/// codex: testo grezzo su stdin, poi lo stdin si CHIUDE (la CLI legge fino a EOF). Un processo = un turno.
+	/// codex (`exec`) e opencode: testo grezzo su stdin, poi lo stdin si CHIUDE (la CLI legge fino a EOF). Un processo = un
+	/// turno.
 	PlainTextOnce,
-	/// opencode: il prompt è già negli ARGS (posizionale); su stdin non si scrive
-	/// nulla e lo si chiude subito. Un processo = un turno.
+	/// Il prompt è già negli ARGS (posizionale); su stdin non si scrive nulla e lo si chiude subito. Un processo = un turno.
+	/// Nessuna ricetta di serie dal 22/12/2026 (#421): opencode chiudeva fra virgolette il messaggio con uno spazio.
 	ArgvOnce,
 }
 
@@ -86,6 +99,8 @@ pub(crate) struct AgentProc {
 	/// Generazione dello spawn: distingue processi SUCCESSIVI sulla stessa sessione, così
 	/// il cleanup all'EOF del vecchio non rimuove dalla mappa il nuovo (race di #99/#97).
 	generation: u64,
+	/// Come riceve i turni: un processo a un turno solo non ha uno stdin vivo per «Ferma» (#421).
+	style: TurnStyle,
 }
 
 /// Contatore globale di generazione (monotono, condiviso da tutti gli spawn).
@@ -104,8 +119,9 @@ enum WriterMsg {
 /// Mappa sessione→processo condivisa tra i comandi Tauri e i task di cleanup.
 type SessionMap = Arc<Mutex<HashMap<String, AgentProc>>>;
 
+/// I processi delle CLI per chat (`.0`) e i processi di Codex che restano accesi per tutta la chat (`.1`, #421).
 #[derive(Default)]
-pub struct AgentState(pub(crate) SessionMap);
+pub struct AgentState(pub(crate) SessionMap, pub(crate) crate::codex_app_server::Sessioni);
 
 impl AgentState {
 	/// Abbatte TUTTE le CLI con i loro alberi e svuota la mappa, aspettando che sia fatto. Prima di
@@ -116,6 +132,7 @@ impl AgentState {
 		for p in tutte {
 			crate::processi::abbatti_albero_e_aspetta(p.child);
 		}
+		self.1.abbatti_tutte();
 	}
 }
 
@@ -207,6 +224,38 @@ fn allega_le_immagini(
 			Err(e) => eprintln!("[allegati] non ho potuto scrivere l'immagine {i}: {e}"),
 		}
 	}
+}
+
+/// Le immagini di un messaggio a Codex col processo della chat (#421). Il messaggio può aspettare in fila mentre ne arriva un
+/// altro: ogni messaggio ha la sua cartella, `.reasonance-allegati/messaggio-<n>/`, e nessuno la pulisce finché il suo turno
+/// non è finito (la toglie l'attore). Senza cartella di progetto lo si dice al modello, come con `exec`.
+fn allega_per_il_messaggio(
+	cwd: Option<&str>,
+	images: &[ImageAttachment],
+	prompt: &mut String,
+) -> (Vec<String>, Option<std::path::PathBuf>) {
+	static PROSSIMO: AtomicU64 = AtomicU64::new(1);
+	if images.is_empty() {
+		return (Vec::new(), None);
+	}
+	let Some(dir) = cwd else {
+		prompt.push_str(NOTA_IMMAGINE_SENZA_CARTELLA);
+		return (Vec::new(), None);
+	};
+	let progetto = std::path::Path::new(dir);
+	crate::istruzioni::nascondi_a_git(progetto, &[&format!("**/{}/", crate::media::CARTELLA_ALLEGATI)]);
+	let istante = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+	let cartella = progetto
+		.join(crate::media::CARTELLA_ALLEGATI)
+		.join(format!("messaggio-{istante}-{}", PROSSIMO.fetch_add(1, Ordering::Relaxed)));
+	let mut percorsi = Vec::new();
+	for (i, img) in images.iter().enumerate() {
+		match img.scrivi_su_disco(&cartella, i) {
+			Ok(p) => percorsi.push(p.to_string_lossy().into_owned()),
+			Err(e) => eprintln!("[allegati] non ho potuto scrivere l'immagine {i}: {e}"),
+		}
+	}
+	(percorsi, Some(cartella))
 }
 
 /// Serializza e scrive un turno utente sullo stdin del processo (una riga NDJSON).
@@ -327,7 +376,7 @@ fn start_agent_process(
 	// sullo stesso file di sessione (race di #99), senza dipendere dal timing del Drop.
 	let vecchia = sessions.lock().unwrap().insert(
 		session_id.to_string(),
-		AgentProc { child, turns, generation },
+		AgentProc { child, turns, generation, style: turn_style },
 	);
 	if let Some(old) = vecchia {
 		crate::processi::abbatti_albero(old.child);
@@ -365,7 +414,7 @@ fn start_agent_process(
 			Some(mut proc) => proc.child.wait().await.ok().and_then(|s| s.code()),
 			None => None,
 		};
-		ev_out(AgentLine::Exit { code });
+		ev_out(AgentLine::Exit { code, thread: None, chat: false });
 	});
 
 	Ok(())
@@ -410,6 +459,12 @@ fn interrupt_in(sessions: &SessionMap, session_id: &str) -> Result<(), String> {
 	let Some(proc) = map.get(session_id) else {
 		return Ok(());
 	};
+	// Un processo a un turno solo (Codex con `exec`, #421) non ha più uno stdin aperto: fermarlo è spegnerlo, come prima.
+	if proc.style != TurnStyle::ClaudeStreamJson {
+		drop(map);
+		stop_in(sessions, session_id);
+		return Ok(());
+	}
 	let rid = NEXT_CONTROL_ID.fetch_add(1, Ordering::Relaxed);
 	let line = serde_json::json!({
 		"type": "control_request",
@@ -519,6 +574,7 @@ pub async fn agent_start(
 	system_prompt: Option<String>,
 	model: Option<String>,
 	effort: Option<String>,
+	effort_di_serie: Option<String>,
 	cwd: Option<String>,
 	cli: String,
 	profile: Option<String>,
@@ -537,7 +593,8 @@ pub async fn agent_start(
 	}
 	// Troppo vecchia per la ricetta (#378): non parte, e si dice perché. L'interfaccia non la lascia scegliere; qui si
 	// ricontrolla, così non dipende solo da lei.
-	crate::versione::controlla(ricetta, crate::claude::versione_per_il_lancio(&cli).await.as_deref())?;
+	let versione = crate::claude::versione_per_il_lancio(&cli).await;
+	crate::versione::controlla(ricetta, versione.as_deref())?;
 
 	// Gli argomenti dal modello di lancio della ricetta. Il messaggio sta negli argomenti solo per chi lo vuole lì
 	// (opencode, `{prompt}` in coda): gli altri lo leggono dallo stdin.
@@ -658,6 +715,50 @@ pub async fn agent_start(
 			Err(e) => eprintln!("[istruzioni] Antigravity parte senza la cartella-plugin di Reasonance: {e}"),
 		}
 	}
+	// #421 — Codex col processo della chat (`codex app-server`), se la ricetta lo dichiara: le istruzioni e il server MCP
+	// vanno nel thread, le immagini nel messaggio come file, il resto (account, chiave, coautore) nell'ambiente. Se non si può,
+	// si ripiega su `launch` qui sotto, come prima, e la pagina lo scrive nel registro.
+	if let Some(server) = ricetta
+		.session_server
+		.as_ref()
+		.filter(|s| s.protocol == crate::recipe::SessionServerProtocol::CodexAppServer)
+	{
+		let programma = crate::claude::resolve_program(&ricetta.binary).await;
+		let mut testo = prompt.clone();
+		let (immagini, allegati) = allega_per_il_messaggio(cwd.as_deref(), &images, &mut testo);
+		let canale = on_event.clone();
+		let ascolto: crate::codex_app_server::Ascolto = Arc::new(move |l| {
+			let _ = canale.send(l);
+		});
+		let richiesta = crate::codex_app_server::Richiesta {
+			chiave: session_id.clone(),
+			riprendi: resume,
+			programma: programma.clone(),
+			args: server.args.clone(),
+			min_version: server.min_version.clone(),
+			autonomia: server.autonomy.clone(),
+			versione: versione.clone(),
+			envs: envs.clone(),
+			cwd: cwd.clone(),
+			istruzioni: istruzioni.clone(),
+			mcp_url: if strumenti { mcp_url.clone() } else { None },
+			testo,
+			immagini,
+			allegati,
+			model: model.clone(),
+			effort: effort.clone(),
+			effort_di_serie: effort_di_serie.clone().filter(|e| crate::claude::livello_valido(e)),
+		};
+		// l'attore della chat (`codex_app_server.rs`): torna quando il turno è partito, o non partirà (e allora la pagina ha già
+		// le sue righe e la sua uscita); un errore è il ripiego su `exec`
+		match state.1.invia(richiesta, ascolto.clone()).await {
+			Ok(()) => return Ok(()),
+			Err(crate::codex_app_server::Ripiego(motivo)) => {
+				eprintln!("[codex] ripiego su exec: {motivo}");
+				ascolto(AgentLine::Ripiego { motivo });
+			}
+		}
+	}
 	aggiungi_argomenti(&mut args, ricetta, extra);
 	envs.extend(crate::mcp_inject::opencode_config_env(opencode_cfg));
 
@@ -742,6 +843,8 @@ pub fn agent_stop(
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
 	stop_in(&state.0, &session_id);
+	// il processo di Codex della chat (#421): lasciare la chat lo spegne
+	state.1.chiudi(&session_id);
 	Ok(())
 }
 
@@ -754,6 +857,10 @@ pub fn agent_interrupt(
 	state: State<'_, AgentState>,
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
+	// Codex col processo della chat (#421): «Ferma» va all'attore della chat (il turno di adesso, o quello che sta partendo)
+	if state.1.ferma(&session_id) {
+		return Ok(());
+	}
 	interrupt_in(&state.0, &session_id)
 }
 
@@ -986,11 +1093,11 @@ mod tests {
 			"antigravity" => build_antigravity_args(sid, resume, m),
 			"qwen" => build_qwen_args(sid, resume, m),
 			"codex" => build_codex_args(sid, resume, m),
-			// opencode: il messaggio posizionale lo appendeva `agent_start`, in coda
+			// opencode: dal 22/12/2026 (#421) il messaggio va sullo stdin, non più in coda agli argomenti: come argomento
+			// `opencode run` lo chiudeva fra virgolette quando aveva uno spazio (1.17.12 e 1.19.6)
 			"opencode" => {
-				let mut a = build_opencode_args(sid, resume, m);
-				a.push(prompt.to_string());
-				a
+				let _ = prompt;
+				build_opencode_args(sid, resume, m)
 			}
 			_ => unreachable!(),
 		}
@@ -1040,10 +1147,14 @@ mod tests {
 
 	#[test]
 	fn gli_argomenti_in_piu_stanno_prima_del_messaggio_dove_il_messaggio_e_l_ultimo() {
+		// nessuna ricetta di serie ha più il messaggio negli argomenti (opencode lo legge dallo stdin dal 22/12/2026, #421): gli
+		// argomenti in più vanno in coda, e il messaggio non c'è
 		let opencode = crate::recipe::get("opencode").unwrap();
-		let mut a = vec!["run".to_string(), "il messaggio".to_string()];
+		let v = crate::recipe::LaunchValues { session_id: "s", model: None, effort: None, prompt: Some("il messaggio") };
+		let mut a = crate::recipe::build_launch_args(opencode, false, &v);
 		aggiungi_argomenti(&mut a, opencode, vec!["--x".into()]);
-		assert_eq!(a, ["run", "--x", "il messaggio"]);
+		assert_eq!(a.last().map(String::as_str), Some("--x"));
+		assert!(!a.iter().any(|x| x.contains("il messaggio")), "{a:?}");
 		let claude = crate::recipe::get("claude").unwrap();
 		let mut b = vec!["-p".to_string()];
 		aggiungi_argomenti(&mut b, claude, crate::istruzioni::args_append_system_prompt("testo"));
@@ -1082,6 +1193,25 @@ mod tests {
 	fn byte_dell_immagine() -> Vec<u8> {
 		use base64::Engine as _;
 		base64::engine::general_purpose::STANDARD.decode(JPEG_BASE64).unwrap()
+	}
+
+	/// #421, revisione di e140c64: col processo della chat un messaggio può aspettare in fila mentre ne arriva un altro. Ogni
+	/// messaggio ha le sue immagini: quelle del secondo non prendono il posto di quelle del primo, e il primo le ritrova.
+	#[test]
+	fn ogni_messaggio_in_fila_ha_le_sue_immagini() {
+		let dir = cartella_di_prova("in-fila");
+		let cwd = dir.to_string_lossy().into_owned();
+		let mut t1 = String::from("primo");
+		let (p1, _) = allega_per_il_messaggio(Some(&cwd), &[immagine()], &mut t1);
+		let mut t2 = String::from("secondo");
+		let (p2, _) = allega_per_il_messaggio(Some(&cwd), &[immagine(), immagine()], &mut t2);
+		assert_eq!(p1.len(), 1);
+		assert_eq!(p2.len(), 2);
+		assert!(p1.iter().all(|p| !p2.contains(p)), "il secondo messaggio ha riusato i percorsi del primo: {p1:?} {p2:?}");
+		assert!(std::path::Path::new(&p1[0]).exists(), "le immagini del primo messaggio sono sparite");
+		// e un `exec` che pulisce i suoi allegati non tocca quelli dei messaggi in fila
+		crate::media::pulisci_allegati(&dir);
+		assert!(std::path::Path::new(&p1[0]).exists() && std::path::Path::new(&p2[0]).exists());
 	}
 
 	#[test]
@@ -1170,7 +1300,8 @@ mod tests {
 		}
 		assert_eq!(stile("antigravity"), TurnStyle::EventJsonOnce);
 		assert_eq!(stile("codex"), TurnStyle::PlainTextOnce);
-		assert_eq!(stile("opencode"), TurnStyle::ArgvOnce);
+		// il messaggio sullo stdin (#421): come argomento opencode lo chiudeva fra virgolette
+		assert_eq!(stile("opencode"), TurnStyle::PlainTextOnce);
 		assert!(crate::recipe::get("claude").unwrap().refuses_root(), "claude rifiuta la modalità autonoma da root");
 		assert!(!crate::recipe::get("qoder").unwrap().refuses_root());
 	}
@@ -1249,7 +1380,7 @@ mod tests {
 		start_agent_process("cat", &[], &[], "so", "questo NON va su stdin".into(), vec![], vec![], None, TurnStyle::ArgvOnce, sessions.clone(), on_line)
 			.expect("spawn ok");
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: Some(0) }, "stdin chiuso subito, nessun input");
+		assert_eq!(l, AgentLine::Exit { code: Some(0), thread: None, chat: false }, "stdin chiuso subito, nessun input");
 	}
 
 	#[test]
@@ -1337,7 +1468,7 @@ mod tests {
 			"la forma che agy accetta (senza `event`: «stream input message is missing the \"event\" field»)"
 		);
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: Some(0) }, "uscita pulita dopo la chiusura stdin");
+		assert_eq!(l, AgentLine::Exit { code: Some(0), thread: None, chat: false }, "uscita pulita dopo la chiusura stdin");
 		assert!(!sessions.lock().unwrap().contains_key("sa"), "sessione rimossa all'EOF");
 	}
 
@@ -1357,7 +1488,7 @@ mod tests {
 		}
 		// EOF sullo stdin → cat termina spontaneamente (nessun kill).
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: Some(0) }, "uscita pulita dopo la chiusura stdin");
+		assert_eq!(l, AgentLine::Exit { code: Some(0), thread: None, chat: false }, "uscita pulita dopo la chiusura stdin");
 		assert!(!sessions.lock().unwrap().contains_key("sg"), "sessione rimossa all'EOF");
 	}
 
@@ -1459,7 +1590,7 @@ mod tests {
 		// Kill (stesso giro di agent_stop) → il task stdout vede EOF e segnala Exit.
 		stop_in(&sessions, "s1");
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: None }, "ucciso da segnale → nessun exit code");
+		assert_eq!(l, AgentLine::Exit { code: None, thread: None, chat: false }, "ucciso da segnale → nessun exit code");
 		assert!(!sessions.lock().unwrap().contains_key("s1"), "sessione rimossa");
 	}
 
@@ -1587,7 +1718,7 @@ mod tests {
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { .. })).await;
 		assert_eq!(l, AgentLine::Stdout { line: "ok".into() });
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: Some(7) }, "exit code recuperato via wait()");
+		assert_eq!(l, AgentLine::Exit { code: Some(7), thread: None, chat: false }, "exit code recuperato via wait()");
 		assert!(!sessions.lock().unwrap().contains_key("s1"), "sessione rimossa all'EOF");
 	}
 
@@ -1700,7 +1831,7 @@ mod tests {
 
 		// Aspetta che il cleanup EOF di A sia COMPLETO (Exit è l'ultima cosa che fa).
 		let l = next_matching(&mut rx_a, |l| matches!(l, AgentLine::Exit { .. })).await;
-		assert_eq!(l, AgentLine::Exit { code: None }, "A ucciso dalla sostituzione");
+		assert_eq!(l, AgentLine::Exit { code: None, thread: None, chat: false }, "A ucciso dalla sostituzione");
 
 		// La sessione deve ancora appartenere a B, vivo e raggiungibile.
 		assert!(sessions.lock().unwrap().contains_key("s1"), "B ancora nella mappa");

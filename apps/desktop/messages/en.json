@@ -1292,6 +1292,7 @@
 	"transport_opencode_login_hint": "Set up your provider and sign-in with `opencode auth login` in the terminal.",
 	"transport_antigravity_login_hint": "Connect Antigravity in Settings.",
 	"transport_cli_chiusa_inaspettatamente": "{nome} closed unexpectedly.",
+	"transport_cli_ripiego_registro": "The chat process is unavailable. Reasonance runs the {nome} command for each message.",
 	"transport_cli_terminata_senza_risultato": "{nome} closed without a result (exit code {codice}). {suggerimento}",
 	"transport_processo_chiuso_inaspettatamente": "The {nome} process closed unexpectedly.",
 	"transport_processo_terminato": "The {nome} process ended (exit code {codice}).",

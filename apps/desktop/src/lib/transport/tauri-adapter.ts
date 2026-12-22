@@ -19,7 +19,17 @@ import { preferences } from '../preferences.svelte';
 export type AgentLine =
 	| { kind: 'stdout'; line: string }
 	| { kind: 'stderr'; line: string }
-	| { kind: 'exit'; code: number | null };
+	| {
+			kind: 'exit';
+			code: number | null;
+			/** Dall'attore del processo della chat di Codex (#421): `thread` è la conversazione, o assente se non esiste. */
+			chat?: boolean;
+			thread?: string | null;
+	  }
+	/** Codex lavora con `exec` invece che col processo della chat (#421): perché, per il registro. */
+	| { kind: 'ripiego'; motivo: string }
+	/** Una riga per il registro, già nelle parole della persona (#421). */
+	| { kind: 'registro'; testo: string };
 
 /** Confine verso l'IPC Tauri: iniettabile per testare l'adapter senza Tauri. */
 export interface TauriBridge {
@@ -33,6 +43,8 @@ export interface TauriBridge {
 			model?: string;
 			/** livello di ragionamento (#417); omesso = Automatico */
 			effort?: string;
+			/** il livello di serie del modello (#421): Codex col processo della chat lo manda su Automatico */
+			effortDiSerie?: string;
 			/** cartella di progetto: la CLI ci gira dentro (`current_dir`) */
 			cwd?: string;
 			/** immagini allegate al primo turno (#58) */
@@ -80,6 +92,7 @@ export const tauriBridge: TauriBridge = {
 			systemPrompt: args.systemPrompt ?? null,
 			model: args.model ?? null,
 			effort: args.effort ?? null,
+			effortDiSerie: args.effortDiSerie ?? null,
 			cwd: args.cwd ?? null,
 			cli: args.cli,
 			profile: args.profile ?? null,

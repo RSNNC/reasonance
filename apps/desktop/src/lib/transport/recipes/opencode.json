@@ -22,7 +22,7 @@
 	},
 	"minVersion": "1.17.12",
 	"dialect": "opencode-cli",
-	"turnDelivery": "argv-once",
+	"turnDelivery": "stdin-plain-once",
 	"interrupt": "kill",
 	"mcpInject": "env-opencode",
 	"systemInstructions": "env-opencode-instructions",
@@ -58,8 +58,7 @@
 				"when": "effort",
 				"skipIf": ["", "default"],
 				"args": ["--variant", "{effort}"]
-			},
-			"{prompt}"
+			}
 		],
 		"resume": [
 			"run",
@@ -78,10 +77,9 @@
 				"when": "effort",
 				"skipIf": ["", "default"],
 				"args": ["--variant", "{effort}"]
-			},
-			"{prompt}"
+			}
 		],
-		"placeholders": ["sessionId", "model", "effort", "prompt"]
+		"placeholders": ["sessionId", "model", "effort"]
 	},
 	"access": {
 		"args": ["models"],

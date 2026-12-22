@@ -9,6 +9,7 @@ import { tauriBridge, type AgentLine, type TauriBridge } from './tauri-adapter';
 import { dice, eventiAccessoPerso, segniDi, testoDaControllare } from './accesso-perso';
 import { conAzione } from './azioni';
 import { m } from '../paraglide/messages.js';
+import { registra } from '../registro.svelte';
 
 /** Il contratto minimo del parser per le CLI a id-catturato (antigravity, codex, opencode). */
 export interface CapturedIdParser {
@@ -28,6 +29,9 @@ export interface CapturedCliOptions {
 	/** true (opencode): exit 0 senza `done` = turno comunque riuscito (bug noto della CLI
 	 *  che può uscire prima dell'ultimo evento) → done ok, non un errore spaventoso. */
 	readonly exitZeroIsOk?: boolean;
+	/** Come si ferma il turno: `stop` (di serie) spegne il processo del turno; `interrupt` (Codex, #421) lo chiede al lato
+	 *  Rust, che lo dà all'attore della chat (`turn/interrupt`) o, col ripiego su `exec`, spegne il processo. */
+	readonly interruptVia?: 'stop' | 'interrupt';
 	readonly bridge?: TauriBridge;
 	readonly newSessionId?: () => string;
 }
@@ -60,6 +64,8 @@ export class CapturedIdCliAdapter implements Adapter {
 	/** Chiavi di turni finiti prima che la CLI assegnasse un id: per lei la conversazione non esiste, quindi il turno
 	 *  dopo ne apre una nuova invece di riprenderla (#200). */
 	private readonly nonAvviate = new Set<string>();
+	/** I ripieghi già scritti nel registro (#421): uno per motivo, non uno per messaggio. */
+	private readonly ripieghi = new Set<string>();
 
 	constructor(private readonly opts: CapturedCliOptions) {
 		this.bridge = opts.bridge ?? tauriBridge;
@@ -107,6 +113,7 @@ export class CapturedIdCliAdapter implements Adapter {
 				...(options.effort !== undefined && options.effort !== 'default'
 					? { effort: options.effort }
 					: {}),
+				...(options.effortDiSerie !== undefined ? { effortDiSerie: options.effortDiSerie } : {}),
 				...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
 				// le immagini: il lato Rust le scrive nella cartella del progetto e le passa come la CLI le vuole (`-i`
 				// per Codex, `@percorso` nel testo per Antigravity). Prima qui mancavano, e non arrivavano mai (#304; prova
@@ -117,16 +124,22 @@ export class CapturedIdCliAdapter implements Adapter {
 		);
 		// «Ferma» arrivato mentre il processo partiva: l'arresto di allora può aver trovato il lato Rust ancora senza
 		// il processo (corsa vista dalla suite personas, 05/11/2026). Partito il processo, lo si ferma davvero.
-		if (state.interrupted && this.turns.get(key) === state)
-			await this.bridge.stop(key).catch(() => {});
+		if (state.interrupted && this.turns.get(key) === state) await this.ferma(key).catch(() => {});
 		return settledId;
+	}
+
+	/** «Ferma»: il processo del turno si spegne, o (Codex) l'attore della chat ferma il turno (#421). */
+	private ferma(key: string): Promise<void> {
+		return this.opts.interruptVia === 'interrupt'
+			? this.bridge.interrupt(key)
+			: this.bridge.stop(key);
 	}
 
 	async interrupt(sessionId: string): Promise<void> {
 		const key = this.alias.get(sessionId) ?? sessionId;
 		const state = this.turns.get(key);
 		if (state) state.interrupted = true;
-		await this.bridge.stop(key);
+		await this.ferma(key);
 	}
 
 	async stop(sessionId: string): Promise<void> {
@@ -140,8 +153,27 @@ export class CapturedIdCliAdapter implements Adapter {
 		// Parla solo il processo del turno di adesso. Il turno dopo riprende la stessa sessione con la stessa chiave, e il
 		// processo di prima può uscire solo allora (Codex chiude i suoi aiutanti dopo `turn.completed`): la sua uscita non è
 		// del turno nuovo, che altrimenti finiva in «si è chiuso inaspettatamente» (#3, 15/12/2026).
-		if (this.turns.get(key) !== state) return;
-		if (line.kind === 'stdout') {
+		if (this.turns.get(key) !== state) {
+			// un turno sostituito da uno nuovo con la stessa chiave non parla più, ma il suo send() non resta appeso (#421)
+			if (line.kind === 'exit' && !state.settled) {
+				state.settled = true;
+				state.settle(state.parser.threadId() ?? key);
+			}
+			return;
+		}
+		if (line.kind === 'ripiego') {
+			// il processo della chat di Codex non si è potuto usare: il turno va col modo di prima, e lo si scrive nel registro
+			if (!this.ripieghi.has(line.motivo)) {
+				this.ripieghi.add(line.motivo);
+				registra(
+					this.opts.displayName,
+					m.transport_cli_ripiego_registro({ nome: this.opts.displayName }),
+					line.motivo
+				);
+			}
+		} else if (line.kind === 'registro') {
+			registra(this.opts.displayName, line.testo);
+		} else if (line.kind === 'stdout') {
 			if (state.accessoPerso) return;
 			for (const event of state.parser.push(line.line)) {
 				const testo = testoDaControllare(event);
@@ -158,9 +190,17 @@ export class CapturedIdCliAdapter implements Adapter {
 		} else if (line.kind === 'stderr') {
 			if (!state.accessoPerso) this.accessoPerso(key, state, line.line);
 		} else if (line.kind === 'exit') {
-			const sessionId = state.parser.threadId() ?? key;
-			// la CLI non ha mai assegnato un id: la conversazione per lei non esiste
-			if (!state.parser.threadId()) this.nonAvviate.add(key);
+			// la conversazione del turno: la dice il flusso della CLI, o (Codex col processo della chat, #421) l'uscita stessa,
+			// che la porta quando esiste e la omette quando per la CLI non esiste
+			const thread = line.chat ? (line.thread ?? null) : state.parser.threadId();
+			const sessionId = thread ?? key;
+			// la CLI non ha mai assegnato un id: la conversazione per lei non esiste. Se l'uscita della chat lo dice (#421), non
+			// esiste nemmeno l'id che il flusso ha nominato prima, e con cui la pagina tornerebbe
+			if (!thread) {
+				this.nonAvviate.add(key);
+				const nominato = state.parser.threadId();
+				if (nominato) this.nonAvviate.add(nominato);
+			}
 			if (state.inFlight) {
 				if (state.interrupted) {
 					this.dispatch({
@@ -201,7 +241,7 @@ export class CapturedIdCliAdapter implements Adapter {
 			}
 			if (!state.settled) {
 				state.settled = true;
-				state.settle(key); // ripiego: mai lasciare send() appeso
+				state.settle(sessionId); // l'id vero se c'è; se no la chiave: mai lasciare send() appeso
 			}
 			const captured = state.parser.threadId();
 			if (captured) this.alias.delete(captured);

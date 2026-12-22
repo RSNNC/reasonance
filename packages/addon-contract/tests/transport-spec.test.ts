@@ -292,7 +292,7 @@ const OPENCODE: TransportRecipe = {
 	binary: 'opencode',
 	detect: { args: ['--version'] },
 	dialect: 'opencode-cli',
-	turnDelivery: 'argv-once',
+	turnDelivery: 'stdin-plain-once',
 	interrupt: 'kill',
 	mcpInject: 'env-opencode',
 	systemInstructions: 'env-opencode-instructions',
@@ -303,15 +303,14 @@ const OPENCODE: TransportRecipe = {
 	access: { args: ['models'], reader: 'lists-lines' },
 	sessionIdOwner: 'cli', // l'id lo assegna opencode: il nostro NON si passa (agent.rs:808)
 	launch: {
-		// agent.rs:262-276 (verificato vivo su opencode 1.17.13): ripresa `-s`, prompt POSIZIONALE
-		// in coda (dopo l'eventuale -m, come lo appende agent_start).
+		// agent.rs:262-276 (verificato vivo su opencode 1.17.13): ripresa `-s`. Il messaggio va sullo stdin dalla 0.10.0: come
+		// argomento `opencode run` lo chiude fra virgolette quando ha uno spazio (1.17.12 e 1.19.6, #421).
 		newSession: [
 			'run',
 			'--format',
 			'json',
 			'--auto',
-			{ when: 'model', skipIf: SKIP_AUTOMATICO, args: ['-m', '{model}'] },
-			'{prompt}'
+			{ when: 'model', skipIf: SKIP_AUTOMATICO, args: ['-m', '{model}'] }
 		],
 		resume: [
 			'run',
@@ -320,10 +319,9 @@ const OPENCODE: TransportRecipe = {
 			'--auto',
 			'-s',
 			'{sessionId}',
-			{ when: 'model', skipIf: SKIP_AUTOMATICO, args: ['-m', '{model}'] },
-			'{prompt}'
+			{ when: 'model', skipIf: SKIP_AUTOMATICO, args: ['-m', '{model}'] }
 		],
-		placeholders: ['sessionId', 'model', 'prompt']
+		placeholders: ['sessionId', 'model']
 	}
 };
 
@@ -482,12 +480,21 @@ describe('coerenza incrociata — le regole che evitano processi appesi o leak',
 		expect(() => validateTransportRecipe(r, FIRST_PARTY)).toThrow(/process listing/);
 	});
 
-	it('argv-once SENZA {prompt} non consegnerebbe mai il turno: respinto', () => {
-		const r = {
-			...OPENCODE,
-			launch: { ...OPENCODE.launch, newSession: ['run', '--format', 'json'] }
-		};
-		expect(() => validateTransportRecipe(r, FIRST_PARTY)).toThrow(/requires "\{prompt\}"/);
+	it('opencode col messaggio sugli argomenti (argv-once) è respinto: dalla 0.10.0 va sullo stdin (#421)', () => {
+		expect(DELIVERY_BY_DIALECT['opencode-cli']).toBe('stdin-plain-once');
+		rifiuta(
+			{
+				...OPENCODE,
+				turnDelivery: 'argv-once',
+				launch: {
+					...OPENCODE.launch,
+					newSession: [...OPENCODE.launch.newSession, '{prompt}'],
+					resume: [...OPENCODE.launch.resume, '{prompt}'],
+					placeholders: [...OPENCODE.launch.placeholders, 'prompt']
+				}
+			},
+			'turnDelivery'
+		);
 	});
 
 	it('se l’id lo assegna la CLI, {sessionId} in newSession è respinto (opencode, agent.rs:808)', () => {
@@ -495,7 +502,7 @@ describe('coerenza incrociata — le regole che evitano processi appesi o leak',
 			...OPENCODE,
 			launch: {
 				...OPENCODE.launch,
-				newSession: ['run', '--format', 'json', '--session', '{sessionId}', '{prompt}']
+				newSession: ['run', '--format', 'json', '--session', '{sessionId}']
 			}
 		};
 		expect(() => validateTransportRecipe(r, FIRST_PARTY)).toThrow(/the CLI assigns the id/);
@@ -1065,6 +1072,58 @@ describe('0.9.0 — il livello di ragionamento: un segnaposto in più, e opencod
 		rifiuta(
 			{ ...OPENCODE, modelList: { args: ['models'], reader: 'livelli-inventati' } },
 			'modelList.reader'
+		);
+	});
+});
+
+describe('0.10.0 — un processo per tutta la chat, col ripiego su `launch` (#421)', () => {
+	const SERVER = {
+		protocol: 'codex-app-server',
+		args: ['app-server'],
+		minVersion: '0.179.0',
+		autonomy: { approvalPolicy: 'never', sandbox: 'danger-full-access' }
+	} as const;
+	const CON_SERVER: TransportRecipe = { ...CODEX, sessionServer: SERVER };
+
+	it('Codex dichiara `codex app-server`, e `launch` resta (il ripiego)', () => {
+		expect(() => validateTransportRecipe(CON_SERVER, FIRST_PARTY)).not.toThrow();
+	});
+
+	it('il protocollo viene da un insieme chiuso', () => {
+		rifiuta({ ...CODEX, sessionServer: { ...SERVER, protocol: 'acp' } }, 'sessionServer.protocol');
+	});
+
+	it('il protocollo lo legge il dialetto della ricetta: un app-server di Codex non sta in una ricetta di opencode', () => {
+		rifiuta({ ...OPENCODE, sessionServer: SERVER }, 'sessionServer.protocol');
+	});
+
+	it('solo la modalità autonoma: niente approvazioni, niente sandbox', () => {
+		rifiuta(
+			{
+				...CODEX,
+				sessionServer: { ...SERVER, autonomy: { ...SERVER.autonomy, approvalPolicy: 'on-request' } }
+			},
+			'sessionServer.autonomy.approvalPolicy'
+		);
+		rifiuta(
+			{
+				...CODEX,
+				sessionServer: { ...SERVER, autonomy: { ...SERVER.autonomy, sandbox: 'workspace-write' } }
+			},
+			'sessionServer.autonomy.sandbox'
+		);
+		rifiuta(
+			{ ...CODEX, sessionServer: { ...SERVER, autonomy: undefined } },
+			'sessionServer.autonomy'
+		);
+	});
+
+	it('argomenti statici e una versione intera', () => {
+		rifiuta({ ...CODEX, sessionServer: { ...SERVER, args: ['{model}'] } }, 'sessionServer.args[0]');
+		rifiuta({ ...CODEX, sessionServer: { ...SERVER, args: [] } }, 'sessionServer.args');
+		rifiuta(
+			{ ...CODEX, sessionServer: { ...SERVER, minVersion: '0.179' } },
+			'sessionServer.minVersion'
 		);
 	});
 });

@@ -86,7 +86,8 @@ const GRUPPI = [
 			'account-chat',
 			'coautore',
 			'chiave-api',
-			'livello-ragionamento'
+			'livello-ragionamento',
+			'codex-app-server'
 		],
 		env: () => {
 			// il «programma del computer»: un `xdg-open` finto, primo nel PATH, che annota che cosa gli si chiede di aprire
@@ -110,6 +111,28 @@ const GRUPPI = [
 			REASONANCE_E2E_COLLEGA: '1',
 			BROWSER: '/bin/true'
 		})
+	},
+	{
+		nome: 'un Codex senza `app-server` (un codex finto alla 0.150.0, primo nel PATH, che passa il resto al Codex vero): il ripiego su exec (#421)',
+		specs: ['codex-ripiego'],
+		env: () => {
+			const d = casa('codex-vecchio');
+			const vero = spawnSync('which', ['codex'], { encoding: 'utf8' }).stdout.trim();
+			writeFileSync(
+				join(d, 'codex'),
+				'#!/bin/sh\necho "$*" >> "$(dirname "$0")/lanciato.log"\n' +
+					'if [ "$1" = "--version" ]; then echo "codex-cli 0.150.0"; exit 0; fi\n' +
+					(vero ? `exec '${vero}' "$@"\n` : 'exit 1\n')
+			);
+			chmodSync(join(d, 'codex'), 0o755);
+			return {
+				REASONANCE_E2E_HOME: casa('casa'),
+				REASONANCE_E2E_ISTRUZIONI: '1',
+				REASONANCE_E2E_CODEX_VECCHIO: join(d, 'lanciato.log'),
+				REASONANCE_E2E_CODEX_VERO: vero,
+				PATH: `${d}:${process.env.PATH}`
+			};
+		}
 	},
 	{
 		nome: "un'AI troppo vecchia (un opencode finto alla 1.0.3, primo nel PATH)",
