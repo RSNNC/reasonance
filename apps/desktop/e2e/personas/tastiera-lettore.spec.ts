@@ -1578,3 +1578,43 @@ test('«Apri nel browser» da tastiera: l’avviso si raggiunge col Tab subito d
 	await expect(altro).toBeFocused();
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+// #441 (`percorso-v1.8.37`, punto 4): col testo al 200% a 360×640 «La pagina» in testata è solo l'occhio, per fare posto a «Nuova chat ⌄». Resta un comando con il suo
+// nome (il testo c'è, a misura zero): il lettore di schermo lo legge, il Tab lo raggiunge con l'anello, e Invio apre la pagina.
+test.describe('testo al 200% sul telefono piccolo (#441)', () => {
+	test.use({ viewport: { width: 360, height: 640 }, hasTouch: true });
+	test('«La pagina» è solo l’occhio ma ha il suo nome: il Tab lo raggiunge con l’anello e Invio la apre', async ({
+		page
+	}) => {
+		const errori = erroriDellaPagina(page);
+		await page.addInitScript(() => {
+			localStorage.setItem('reasonance.benvenuto', 'si');
+			localStorage.setItem('reasonance-font-size', 'double');
+		});
+		await computer(page, {
+			cli: { claude: { installata: true, collegata: true } },
+			progettoAvviabile: 'npm run dev',
+			apertaDa: { cartella: '/home/persona/progetti/ciclofficina' }
+		});
+		await page.goto('/');
+		await expect(campo(page)).toBeVisible();
+		const pagina = page.getByRole('button', { name: 'La pagina' }).first();
+		await expect(pagina).toBeVisible();
+		// solo l'occhio: il testo è a misura zero, il comando è largo al massimo un tocco e mezzo, e la testata non va su tre righe
+		const forma = await pagina.evaluate((el) => ({
+			font: parseFloat(getComputedStyle(el).fontSize),
+			larghezza: el.getBoundingClientRect().width,
+			testata: document.querySelector('.conversazione__testa')!.getBoundingClientRect().height
+		}));
+		expect(forma.font, 'il testo a misura zero').toBe(0);
+		expect(forma.larghezza, 'solo l’occhio').toBeLessThan(90);
+		await foto(page, PERSONA, '70-la-pagina-solo-occhio');
+		// la casa con «La pagina» solo occhio non ha violazioni di accessibilità (nome del comando, bersaglio)
+		await expectNoPageA11yViolations(page);
+		await tabFino(page, 'La pagina');
+		expect((await fuoco(page)).ruolo).toBe('button');
+		await page.keyboard.press('Enter');
+		await expect(page.locator('#palco')).toBeVisible();
+		expect(errori, 'errori della pagina').toEqual([]);
+	});
+});

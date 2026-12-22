@@ -44,10 +44,11 @@ const TABELLA = resolve(
 
 /**
  * Dove un esempio resta tagliato anche nel disegno. In `v1.8.33` c'erano 1440×900 al 175% con la cartella e la casa senza cartella a 800×600 al 175-200%; dal
- * `v1.8.35` (#436, punto 10: «nessun esempio tagliato dal campo») non ce n'è più nessuno di questi. Restano fuori, dichiarati dalla direzione, i difetti
- * vecchi della casa senza cartella sul telefono piccolo (360×640: `casa__inizio` scorre da sola) e a 520×740.
+ * `v1.8.35` (#436, punto 10: «nessun esempio tagliato dal campo») non ce n'è più nessuno di questi. I difetti vecchi della casa senza cartella sul telefono piccolo
+ * (360×640: `casa__inizio` scorreva da sola) e a 520×740 sono curati da #441 (`percorso-v1.8.37`, punti 2 e 3): la colonna non scorre mai da sé, e se non ci sta la
+ * finestra scorre tutta. Nessun limite dichiarato.
  */
-const LIMITI = new Set<string>(['100', '150', '175', '200'].map((m) => `casa-360x640-tocco-${m}`));
+const LIMITI = new Set<string>();
 
 type Posto = 'intero' | 'sotto' | 'tagliato' | 'nascosto';
 interface Conto {

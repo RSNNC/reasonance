@@ -8,6 +8,7 @@ import {
 	notificheDelSistema
 } from './computer';
 import { curriculum, pdf } from '../fixtures/documenti';
+import { colonna, elenco } from '../aiuti';
 import {
 	aggiungiAccount,
 	avvisiNonCopronoLeTestate,
@@ -1038,4 +1039,21 @@ test('apre Reasonance dove tiene le sue carte: «La cartella» subito, gli esemp
 		errori.filter((e) => !/document is sandboxed/.test(e)),
 		'errori della pagina'
 	).toEqual([]);
+});
+
+test('la prima volta apre «Progetti e chat»: è vuoto e lo dice; una ricerca che non trova niente dice un’altra cosa (#441)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, { cli: { claude: { installata: true, collegata: true } } });
+	await page.goto('/');
+	await expect(campo(page)).toBeVisible();
+	await colonna(page);
+	const vuoto = elenco(page).locator('.elenco__vuoto');
+	await expect(vuoto).toHaveText('Ancora nessuna chat.');
+	await foto(page, PERSONA, '61-progetti-e-chat-vuoto');
+	await elenco(page).getByRole('searchbox').fill('bollo auto');
+	await expect(vuoto).toHaveText('Nessuna chat con queste parole.');
+	expect(errori, 'errori della pagina').toEqual([]);
 });

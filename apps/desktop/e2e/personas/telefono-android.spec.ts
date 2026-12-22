@@ -531,6 +531,23 @@ test('una cartella di documenti dal telefono: la tessera dice quanti sono e apre
 		tessera: document.querySelector('[data-tessera-progetto]')!.getBoundingClientRect().top
 	}));
 	expect(posti.riga, 'la riga non copre la tessera').toBeLessThanOrEqual(posti.tessera + 1);
+	// #441 (punto 6, m-n2): il progetto di documenti è una riga col segno della cartella (non il riquadro con l'icona), e la carta sta attaccata alla
+	// testata: il posto che avanza sta fra la carta e la riga, non sopra la carta
+	const forma = await page.evaluate(() => {
+		const t = document.querySelector<HTMLElement>('[data-tessera-progetto]')!;
+		return {
+			riga: t.hasAttribute('data-documenti'),
+			alta: t.getBoundingClientRect().height,
+			segno: t.querySelector('.tessera__segno')?.getAttribute('data-icona'),
+			sottoLaTestata:
+				document.querySelector('#casa-inizio > .avviso')!.getBoundingClientRect().top -
+				document.querySelector('.conversazione__testa')!.getBoundingClientRect().bottom
+		};
+	});
+	expect(forma.riga, 'la tessera dei documenti è la riga').toBe(true);
+	expect(forma.segno).toBe('cartella');
+	expect(forma.alta, 'una riga, non un riquadro').toBeLessThan(70);
+	expect(forma.sottoLaTestata, 'la carta sta attaccata alla testata').toBeLessThanOrEqual(32);
 	await foto(page, 'telefono-android', 'cartella-di-documenti-riga-disco');
 	// la × col tocco: il fuoco va alla tessera, senza anello
 	await riga.getByRole('button', { name: "Chiudi l'avviso" }).tap();
@@ -558,4 +575,62 @@ test('una cartella di documenti dal telefono: la tessera dice quanti sono e apre
 		errori.filter((e) => !/document is sandboxed/.test(e)),
 		'errori della pagina'
 	).toEqual([]);
+});
+
+// #441 (`percorso-v1.8.37`): dal telefono piccolo (360×640) con «Le chat non si salvano sul disco» la casa non ha un riquadro che scorre da sé: scorre la finestra
+// intera, «I tuoi progetti» stanno sotto il campo e si raggiungono scorrendo, e da lì si apre una cartella con un tocco.
+test.describe('dal telefono piccolo (360×640, #441)', () => {
+	test.use({ viewport: { width: 360, height: 640 } });
+	test('con l’avviso del disco la finestra scorre tutta: il saluto e un esempio sopra il campo, i progetti sotto, e un tocco sulla × li riporta sopra', async ({
+		page
+	}) => {
+		const errori = erroriDellaPagina(page);
+		await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+		await computer(page, {
+			cli: { claude: { installata: true, collegata: true } },
+			archivioRotto: 'Error: database or disk is full (SQLITE_FULL)'
+		});
+		await page.goto('/');
+		const riga = page.locator('#casa-inizio > .avviso[data-in-riga]');
+		await expect(riga).toBeVisible({ timeout: 10_000 });
+		await page.waitForTimeout(1200);
+		const posti = () =>
+			page.evaluate(() => {
+				const corpo = document.querySelector<HTMLElement>('.app__corpo')!;
+				const casa = document.querySelector<HTMLElement>('#casa-inizio')!;
+				const cima = document.querySelector('.conversazione__campo')!.getBoundingClientRect().top;
+				return {
+					scorreDaSe:
+						casa.scrollHeight > casa.clientHeight + 1 &&
+						/(auto|scroll)/.test(getComputedStyle(casa).overflowY),
+					finestraScorre: corpo.scrollHeight > corpo.clientHeight + 1,
+					salutoSopra:
+						document.querySelector('.casa__saluto')!.getBoundingClientRect().bottom <= cima + 1,
+					esempiSopra: [...document.querySelectorAll('.casa__esempi li')].filter(
+						(li) => !(li as HTMLElement).hidden && li.getBoundingClientRect().bottom <= cima + 1
+					).length,
+					progettiSotto:
+						document.querySelector('.casa__progetti')!.getBoundingClientRect().top >= cima - 1
+				};
+			});
+		const col = await posti();
+		await foto(page, 'telefono-android', 'casa-piccolo-avviso-disco');
+		expect(col.scorreDaSe, 'la colonna non scorre da sé').toBe(false);
+		expect(col.finestraScorre, 'scorre la finestra intera').toBe(true);
+		expect(col.salutoSopra, 'il saluto sopra il campo').toBe(true);
+		expect(col.esempiSopra, 'almeno un esempio sopra il campo').toBeGreaterThanOrEqual(1);
+		expect(col.progettiSotto, 'i progetti sotto il campo').toBe(true);
+		// si scorre fino ai progetti e si tocca «Apri una cartella»: i progetti si raggiungono
+		await page.getByRole('button', { name: /Apri una cartella/ }).scrollIntoViewIfNeeded();
+		await expect(page.getByRole('button', { name: /Apri una cartella/ })).toBeInViewport();
+		await page.evaluate(() => document.querySelector('.app__corpo')!.scrollTo(0, 0));
+		// la × col tocco: la riga se ne va, i progetti tornano sopra il campo, il fuoco non va nel campo
+		await riga.getByRole('button', { name: "Chiudi l'avviso" }).tap();
+		await expect(riga).toHaveCount(0);
+		await page.waitForTimeout(900);
+		const dopo = await posti();
+		expect(dopo.progettiSotto, 'chiusa la riga i progetti tornano sopra il campo').toBe(false);
+		expect(await page.evaluate(() => document.activeElement?.id)).not.toBe('domanda');
+		expect(errori, 'errori della pagina').toEqual([]);
+	});
 });
