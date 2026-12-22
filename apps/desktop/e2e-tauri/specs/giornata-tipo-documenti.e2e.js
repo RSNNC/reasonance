@@ -155,15 +155,27 @@ describe('La giornata tipo in una cartella di documenti (#426)', () => {
 			};
 		});
 		await foto('stretta-la-riga-dei-documenti');
-		expect(riga.documenti, 'data-documenti').toBe(true);
-		expect(riga.visibile, 'la tessera si vede nella finestra stretta').toBe(true);
-		expect(riga.figuraVista, 'il riquadro con l’icona no').toBe(false);
-		expect(riga.segnoVisto && riga.segno, 'il segno della cartella').toBe('cartella');
-		expect(riga.alta, 'una riga, non un riquadro').toBeLessThan(70);
-		expect(riga.scorreDaSe, 'la colonna non scorre da sé').toBe(false);
-		expect(riga.scorreDiLato, 'niente barra di lato').toBe(false);
+		// la finestra torna com'era prima delle verifiche: se una cade, le prove dopo non restano in una finestra stretta
 		await browser.setWindowSize(1440, 900);
 		await pausa(1000);
+		// (`expect` di WebdriverIO prende un solo argomento: il motivo sta nei nomi delle voci)
+		expect({
+			'data-documenti': riga.documenti,
+			'la tessera si vede nella finestra stretta': riga.visibile,
+			'il riquadro con l’icona no': !riga.figuraVista,
+			'il segno della cartella': riga.segnoVisto ? riga.segno : 'nessuno',
+			'una riga, non un riquadro (meno di 70 px)': riga.alta < 70,
+			'la colonna non scorre da sé': !riga.scorreDaSe,
+			'niente barra di lato': !riga.scorreDiLato
+		}).toEqual({
+			'data-documenti': true,
+			'la tessera si vede nella finestra stretta': true,
+			'il riquadro con l’icona no': true,
+			'il segno della cartella': 'cartella',
+			'una riga, non un riquadro (meno di 70 px)': true,
+			'la colonna non scorre da sé': true,
+			'niente barra di lato': true
+		});
 	});
 
 	it('i documenti si guardano dall’app: Word, PDF, il foglio dei mesi e il CSV della banca', async function () {
