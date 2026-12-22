@@ -13,6 +13,7 @@
  *   con un errore (il turno non parte, il processo resta). «COMPLETO-PRESTO»: il turno finisce prima della risposta a
  *   `turn/start`, che arriva dopo 700 ms, e senza `turn/started`. «COMPLETO-ERRORE»: il turno finisce, poi `turn/start`
  *   risponde con un errore. «SENZA-ID»: la risposta a `turn/start` non ha l'id del turno, e non c'è `turn/started`.
+ *   Il modo è il testo intero del messaggio, confrontato esatto («COMPLETO-ERRORE» non è «ERRORE»).
  * - Dopo ogni turno finito, a volte, una riga di stderr e un `turn/completed` ripetuto di un turno vecchio (notifiche tardive).
  * - `FINTO_VIOLAZIONI=<file>`: ci scrive ogni violazione (un `turn/start` con un turno ancora in volo nello stesso thread).
  * - `FINTO_PID=<file>`: ci aggiunge il suo pid all'avvio (la prova guarda che nessuno resti acceso).
@@ -97,25 +98,25 @@ createInterface({ input: process.stdin }).on('line', (riga) => {
 			if (inVolo.has(t)) viola(`turn/start con un turno in volo nel thread ${t}`);
 			const id = randomUUID();
 			const testo = p.input?.[0]?.text ?? '';
-			if (testo.includes('CHIUDI-STDOUT')) {
+			if (testo === 'CHIUDI-STDOUT') {
 				process.stdout.end();
 				setInterval(() => {}, 1000);
 				return;
 			}
-			if (testo.includes('ERRORE'))
+			if (testo === 'ERRORE')
 				return scrivi({ id: m.id, error: { code: -32600, message: 'turn/start refused' } });
-			if (testo.includes('COMPLETO-ERRORE')) {
+			if (testo === 'COMPLETO-ERRORE') {
 				inVolo.set(t, { id, modo: 'presto' });
 				finisci(t, id, 'completed');
 				return scrivi({ id: m.id, error: { code: -32603, message: 'turn/start failed late' } });
 			}
-			if (testo.includes('SENZA-ID')) {
+			if (testo === 'SENZA-ID') {
 				inVolo.set(t, { id, modo: 'presto' });
 				scrivi({ id: m.id, result: {} });
 				setTimeout(() => finisci(t, id, 'completed'), caso() * RITARDO);
 				return;
 			}
-			if (testo.includes('COMPLETO-PRESTO')) {
+			if (testo === 'COMPLETO-PRESTO') {
 				inVolo.set(t, { id, modo: 'presto' });
 				finisci(t, id, 'completed');
 				setTimeout(
@@ -124,12 +125,11 @@ createInterface({ input: process.stdin }).on('line', (riga) => {
 				);
 				return;
 			}
-			const modo = testo.includes('MAI') ? 'mai' : testo.includes('LENTO') ? 'lento' : 'presto';
+			const modo = testo === 'MAI' ? 'mai' : testo === 'LENTO' ? 'lento' : 'presto';
 			inVolo.set(t, { id, modo });
-			if (!testo.includes('MUTO'))
-				scrivi({ id: m.id, result: { turn: turno(t, id, 'inProgress').turn } });
+			if (testo !== 'MUTO') scrivi({ id: m.id, result: { turn: turno(t, id, 'inProgress').turn } });
 			setTimeout(() => {
-				if (!testo.includes('SENZA-STARTED'))
+				if (testo !== 'SENZA-STARTED')
 					scrivi({ method: 'turn/started', params: turno(t, id, 'inProgress') });
 				if (modo === 'presto') setTimeout(() => finisci(t, id, 'completed'), caso() * RITARDO);
 			}, caso() * 5);

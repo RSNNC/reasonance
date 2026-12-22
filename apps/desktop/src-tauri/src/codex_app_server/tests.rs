@@ -591,11 +591,8 @@ async fn una_sequenza(seme: u64, dir: &Path) -> Result<(), String> {
 	let violazioni = dir.join("violazioni");
 	let pids = dir.join("pid");
 	let s = Arc::new(Sessioni::default());
-	let mut turni: Vec<(Righe, tokio::task::JoinHandle<Result<(), Rinvio>>)> = Vec::new();
+	let mut turni: Vec<(Righe, tokio::task::JoinHandle<Result<(), Ripiego>>)> = Vec::new();
 	let mut ripieghi = HashSet::new();
-	let in_exec = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-	let sovrapposti = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-	let mut esecuzioni = Vec::new();
 	let passi = 3 + caso(8);
 	for _ in 0..passi {
 		match caso(10) {
@@ -633,13 +630,11 @@ async fn una_sequenza(seme: u64, dir: &Path) -> Result<(), String> {
 			}
 			5 | 6 => {
 				// come `agent_interrupt`
-				s.nuova_generazione("prov");
 				s.ferma("prov");
 			}
 			7 => {
 				// come `agent_stop`
 				s.chiudi("prov");
-				s.nuova_generazione("prov");
 			}
 			8 => {
 				// la morte del processo
@@ -657,46 +652,14 @@ async fn una_sequenza(seme: u64, dir: &Path) -> Result<(), String> {
 	for (i, (_, h)) in turni.iter_mut().enumerate() {
 		match tokio::time::timeout(Duration::from_secs(20), h).await {
 			Ok(Ok(Ok(()))) => {}
-			// il processo ucciso mentre si accendeva: il turno va a `exec`, e l'attore non gli manda niente. Il suo `exec` si
-			// simula: aspetta quello davanti, lavora un poco, poi sblocca quello dietro; mai due insieme
-			Ok(Ok(Err(rinvio))) => {
+			// il processo ucciso mentre si accendeva: il messaggio che l'apriva va a `exec`, e l'attore non gli manda niente
+			// (quelli in fila dietro di lui ricevono la loro uscita, non partiti o fermati)
+			Ok(Ok(Err(_))) => {
 				ripieghi.insert(i);
-				let attivi = in_exec.clone();
-				let sovrapposti = sovrapposti.clone();
-				let s2 = s.clone();
-				esecuzioni.push(tokio::spawn(async move {
-					let Rinvio { prima, dopo, generazione, .. } = rinvio;
-					if let Some(p) = prima {
-						let _ = p.await;
-					}
-					// come `agent_start`: dopo «Ferma» o la chat lasciata il messaggio non parte, e passa il testimone
-					if !s2.rinvio_vale("prov", generazione) {
-						if let Some(d) = dopo {
-							let _ = d.send(());
-						}
-						return;
-					}
-					if attivi.fetch_add(1, Ordering::SeqCst) > 0 {
-						sovrapposti.fetch_add(1, Ordering::SeqCst);
-					}
-					tokio::time::sleep(Duration::from_millis(5)).await;
-					attivi.fetch_sub(1, Ordering::SeqCst);
-					if let Some(d) = dopo {
-						let _ = d.send(());
-					}
-				}));
 			}
 			Ok(Err(e)) => return Err(format!("seme {seme}: {e}")),
 			Err(_) => return Err(format!("seme {seme}: un invio non è mai tornato")),
 		}
-	}
-	for e in esecuzioni {
-		if tokio::time::timeout(Duration::from_secs(10), e).await.is_err() {
-			return Err(format!("seme {seme}: un messaggio rinviato a exec non è mai partito"));
-		}
-	}
-	if sovrapposti.load(Ordering::SeqCst) > 0 {
-		return Err(format!("seme {seme}: due messaggi rinviati a exec sono partiti insieme"));
 	}
 	tokio::time::sleep(Duration::from_millis(700)).await;
 	s.chiudi_e_attendi("prov").await;
@@ -737,11 +700,11 @@ async fn una_sequenza(seme: u64, dir: &Path) -> Result<(), String> {
 
 // ── la revisione di e140c64 ──
 
-/// 1: il primo messaggio va in ripiego e dietro ce n'è un altro in fila: anche lui va a `exec` (Err(Ripiego)), non riceve
-/// un'uscita finta.
+/// A (revisione di eb8b28c): col ripiego va a `exec` solo il messaggio che apriva il processo; quello in fila dietro di lui
+/// non parte: riceve la riga del turno non partito con il perché e la sua uscita.
 #[cfg(unix)]
 #[tokio::test]
-async fn col_ripiego_anche_i_messaggi_in_fila_vanno_a_exec() {
+async fn col_ripiego_il_messaggio_in_fila_non_parte() {
 	let s = Arc::new(Sessioni::default());
 	let fallisce = |testo: &str| {
 		let mut m = messaggio(&fixture("conversazione.jsonl"), "prov", false, testo);
@@ -756,10 +719,17 @@ async fn col_ripiego_anche_i_messaggi_in_fila_vanno_a_exec() {
 	let primo = tokio::spawn(async move { s1.invia(fallisce("ciao"), a1).await });
 	tokio::time::sleep(Duration::from_millis(100)).await;
 	let secondo = s.invia(fallisce("ancora"), a2).await;
-	assert!(primo.await.unwrap().is_err());
-	assert!(secondo.is_err(), "il messaggio in fila non è andato a exec");
+	let ripiego = primo.await.unwrap().expect_err("il messaggio che apriva il processo va a exec");
+	assert!(secondo.is_ok(), "il messaggio in fila è andato a exec");
 	assert!(r1.lock().unwrap().is_empty());
-	assert!(r2.lock().unwrap().is_empty(), "il messaggio in fila ha ricevuto righe dall'attore: {:?}", r2.lock().unwrap());
+	assert_eq!(uscite(&r2), vec![(None, None)]);
+	let non_partito = r2
+		.lock()
+		.unwrap()
+		.iter()
+		.any(|l| matches!(l, AgentLine::Stdout { line } if line.contains(&ripiego.0)));
+	assert!(non_partito, "il messaggio in fila non dice perché non è partito: {:?}", r2.lock().unwrap());
+	assert_eq!(s.quante(), 0);
 }
 
 /// 3: turn/start senza risposta entro il tempo: il processo si spegne (e esce), il messaggio dopo riprende il thread in uno
@@ -876,104 +846,11 @@ async fn un_turn_completed_prima_della_risposta_aspetta_l_id() {
 	s.chiudi_e_attendi("prov").await;
 }
 
-/// 1 (revisione di e8b6e57): col ripiego, i messaggi in fila vanno a `exec` uno alla volta e nell'ordine di arrivo: ognuno
-/// parte quando il suo `exec` davanti ha finito.
-#[cfg(unix)]
-#[tokio::test]
-async fn col_ripiego_i_messaggi_in_fila_vanno_a_exec_uno_alla_volta() {
-	let s = Arc::new(Sessioni::default());
-	let fallisce = |testo: &str| {
-		let mut m = messaggio(&fixture("conversazione.jsonl"), "prov", false, testo);
-		m.programma = "sh".into();
-		m.args = vec!["-c".into(), "sleep 0.5; exit 1".into()];
-		m.versione = Some("t-ripiego-uno-alla-volta".into());
-		m
-	};
-	let mut compiti = Vec::new();
-	for (i, t) in ["primo", "secondo", "terzo"].into_iter().enumerate() {
-		let s2 = s.clone();
-		let m = fallisce(t);
-		compiti.push(tokio::spawn(async move { s2.invia(m, ascolto().0).await }));
-		tokio::time::sleep(Duration::from_millis(if i == 0 { 100 } else { 50 })).await;
-	}
-	let mut rinvii = Vec::new();
-	for c in compiti {
-		rinvii.push(c.await.unwrap().expect_err("doveva andare a exec"));
-	}
-	assert!(rinvii[0].prima.is_none(), "il primo non aspetta nessuno");
-	// (un messaggio rinviato dopo, anche da un attore nuovo, si mette in coda dietro il terzo: la prova di forza)
-	let mut prima2 = rinvii[1].prima.take().expect("il secondo aspetta il primo");
-	let mut prima3 = rinvii[2].prima.take().expect("il terzo aspetta il secondo");
-	assert!(prima2.try_recv().is_err() && prima3.try_recv().is_err(), "nessuno parte prima del suo turno");
-	// finisce il primo: parte il secondo, il terzo aspetta ancora
-	let _ = rinvii[0].dopo.take().unwrap().send(());
-	assert!(tokio::time::timeout(Duration::from_secs(1), &mut prima2).await.is_ok());
-	assert!(prima3.try_recv().is_err());
-	// il secondo non parte nemmeno (il suo `exec` fallisce): il terzo parte lo stesso
-	drop(rinvii[1].dopo.take());
-	assert!(tokio::time::timeout(Duration::from_secs(1), &mut prima3).await.is_ok());
-}
-
 // ── la revisione di 98676de ──
-
-/// Il turno «ciao» della trascrizione vera, rimaneggiato da `cambia` (le sue righe arrivate, fino alla richiesta dopo).
-fn turno_ciao_cambiato(nome: &str, cambia: impl FnOnce(&mut Vec<String>)) -> PathBuf {
-	trascrizione_cambiata(nome, "conversazione.jsonl", |r| {
-		let i = r.iter().position(|l| l.contains("\"turn/start\"") && l.contains("\"text\":\"ciao\"")).unwrap();
-		let fine = i + 1 + r[i + 1..].iter().position(|l| l.starts_with("{\"dir\":\">\"")).unwrap();
-		let mut turno: Vec<String> = r.drain(i + 1..fine).collect();
-		turno.retain(|l| !l.contains("\"turn/started\""));
-		cambia(&mut turno);
-		for (j, l) in turno.into_iter().enumerate() {
-			r.insert(i + 1 + j, l);
-		}
-	})
-}
 
 /// La risposta a turn/start del turno: la riga e il suo id JSON-RPC.
 fn la_risposta(turno: &[String]) -> usize {
 	turno.iter().position(|l| l.contains("\"result\":{\"turn\"")).unwrap()
-}
-
-/// 2: la risposta a turn/start è arrivata senza l'id del turno (e senza turn/started): il turn/completed che viene dopo
-/// chiude il turno di adesso.
-#[tokio::test]
-async fn senza_id_dopo_la_risposta_il_turn_completed_chiude_il_turno() {
-	let p = turno_ciao_cambiato("senza-id", |t| {
-		let i = la_risposta(t);
-		let mut v: Value = serde_json::from_str(&t[i]).unwrap();
-		v["msg"]["result"] = json!({});
-		t[i] = v.to_string();
-	});
-	let s = Sessioni::default();
-	let (a, r) = ascolto();
-	s.invia(messaggio(&p, "prov", false, "ciao"), a).await.unwrap();
-	fino_all_uscita(&r).await;
-	assert_eq!(uscite(&r), vec![(Some(0), Some(thread_registrato()))]);
-	s.chiudi_e_attendi("prov").await;
-}
-
-/// 3: il turno è finito (turn/completed) ma la risposta a turn/start è un errore: il turno è partito, conta nel thread, e
-/// finisce normalmente.
-#[tokio::test]
-async fn finito_prima_di_una_risposta_d_errore_il_turno_e_partito() {
-	let p = turno_ciao_cambiato("finito-poi-errore", |t| {
-		let k = t.iter().position(|l| l.contains("\"turn/completed\"")).unwrap();
-		let completo = t.remove(k);
-		let i = la_risposta(t);
-		let mut v: Value = serde_json::from_str(&t[i]).unwrap();
-		let id = v["msg"]["id"].clone();
-		v["msg"] = json!({ "id": id, "error": { "code": -32603, "message": "turn/start failed late" } });
-		t[i] = v.to_string();
-		t.insert(i, completo);
-	});
-	let s = Sessioni::default();
-	let (a, r) = ascolto();
-	s.invia(messaggio(&p, "prov", false, "ciao"), a).await.unwrap();
-	fino_all_uscita(&r).await;
-	assert_eq!(uscite(&r), vec![(Some(0), Some(thread_registrato()))]);
-	assert!(metodi(&r).contains(&"turn/completed".to_string()));
-	s.chiudi_e_attendi("prov").await;
 }
 
 /// 1: col ripiego, un messaggio in fila che ha avuto «Ferma» non va a exec: riceve la sua uscita (fermato).
@@ -1002,16 +879,36 @@ async fn col_ripiego_un_messaggio_fermato_non_va_a_exec() {
 	assert_eq!(uscite(&r2).len(), 1);
 }
 
-/// 1 (revisione di 98676de): «Ferma» o la chat lasciata fanno crescere la generazione: un rinvio di prima non vale più, uno
-/// nuovo sì e non aspetta la catena vecchia.
-#[test]
-fn ferma_e_chiudi_fanno_cadere_i_rinvii_in_attesa() {
+/// B (revisione di eb8b28c): la risposta a turn/start senza l'id del turno è un errore di protocollo: il turno non parte, il
+/// processo si spegne (ed esce), il messaggio dopo riprende il thread in uno nuovo.
+#[cfg(unix)]
+#[tokio::test]
+async fn una_risposta_senza_id_e_un_turno_non_partito() {
+	let p = trascrizione_cambiata("senza-id", "conversazione.jsonl", |r| {
+		let i = r.iter().position(|l| l.contains("\"turn/start\"") && l.contains("PROVA-AZIONI")).unwrap();
+		let fine = i + 1 + r[i + 1..].iter().position(|l| l.starts_with("{\"dir\":\">\"")).unwrap();
+		let turno: Vec<String> = r.drain(i + 1..fine).collect();
+		// del turno resta solo la risposta, senza l'id
+		let mut v: Value = serde_json::from_str(&turno[la_risposta(&turno)]).unwrap();
+		v["msg"]["result"] = json!({});
+		r.insert(i + 1, v.to_string());
+		r.extend(std::fs::read_to_string(fixture("ripresa.jsonl")).unwrap().lines().map(str::to_string));
+	});
 	let s = Sessioni::default();
-	let vecchio = in_fila_per_exec(&s.testimoni, "prov", "x".into());
-	assert!(s.rinvio_vale("prov", vecchio.generazione));
-	s.nuova_generazione("prov");
-	assert!(!s.rinvio_vale("prov", vecchio.generazione), "un rinvio di prima di «Ferma» varrebbe ancora");
-	let nuovo = in_fila_per_exec(&s.testimoni, "prov", "x".into());
-	assert!(nuovo.prima.is_none(), "il rinvio nuovo aspetterebbe la catena caduta");
-	assert!(s.rinvio_vale("prov", nuovo.generazione));
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ciao"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	let vecchio = s.pid("prov").unwrap();
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "PROVA-AZIONI"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	assert_eq!(uscite(&r), vec![(None, Some(thread_registrato()))], "il turno senza id non è «non partito»");
+	assert!(r.lock().unwrap().iter().any(|l| matches!(l, AgentLine::Stdout { line } if line.contains("turn/start"))));
+	assert!(!vivo(vecchio), "una risposta senza id: il processo è rimasto acceso");
+	let (a, r) = ascolto();
+	s.invia(messaggio(&p, "prov", false, "ancora qui?"), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	assert_eq!(uscite(&r), vec![(Some(0), Some(thread_registrato()))]);
+	assert_ne!(s.pid("prov"), Some(vecchio));
+	s.chiudi_e_attendi("prov").await;
 }

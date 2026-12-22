@@ -26,7 +26,8 @@
 //!    si aspetta che sia uscito. Se non c'è, si accende (`initialize`, `initialized`, una `config/read` breve, poi
 //!    `thread/start` o `thread/resume`). Ciò che va storto qui è un **ripiego** su `exec`: l'attore risponde e se ne va.
 //! 3. Subito prima di `turn/start` si guarda la «Ferma» in attesa: se c'è, il turno non parte. Poi `turn/start`; la risposta
-//!    sblocca `agent_start`. L'id del turno arriva con `turn/started`; una «Ferma» arrivata prima parte appena c'è.
+//!    sblocca `agent_start`. L'id del turno arriva con `turn/started` o con la risposta, che deve averlo (senza, è un errore
+//!    di protocollo: il turno non è partito); una «Ferma» arrivata prima parte appena c'è.
 //! 4. Le notifiche del thread vanno a chi ascolta il turno, solo se il turno è partito. Un `turn/completed` conta solo se è
 //!    del turno di adesso (stesso id, dopo `turn/started`); gli altri vanno solo nel log.
 //! 5. Dopo il `turn/completed` del turno l'attore ascolta ancora `GRAZIA_FINE_TURNO` (lo stderr che arriva subito dopo è del
@@ -39,6 +40,15 @@
 //! 8. `Chiudi` (la chat lasciata, `agent_stop`) spegne il processo: il turno e quelli in fila ricevono l'`Exit`, l'attore se
 //!    ne va. All'uscita dell'app `abbatti_tutte` spegne i processi di tutti.
 //! 9. Fra un turno e l'altro nessuno ascolta: le righe vanno solo nel log del processo.
+//!
+//! Limite noto: un `turn/completed` arrivato prima della risposta a `turn/start` si tiene da parte e vale solo se il suo id è
+//! quello della risposta. Se la risposta è un errore, non dice l'id o non arriva, il completamento si scarta e il turno è «non
+//! partito», anche se Codex l'aveva finito; senza l'id, o senza risposta, il processo si spegne e il messaggio dopo riprende il
+//! thread.
+//!
+//! Il ripiego: va a `exec` solo il messaggio che ha provato ad aprire il processo. I messaggi in fila dietro di lui (oggi solo
+//! da corse come un doppio clic o «Riprova»: la pagina non manda mentre l'AI lavora, #396) ricevono la riga del turno non
+//! partito e la loro uscita; quelli con «Ferma», l'uscita come fermati.
 //!
 //! «Automatico» (il modello lo manda la pagina, il primo di `codex debug models`): se in questo thread è stato mandato un
 //! modello o un livello scelti, o il thread è ripreso, Codex terrebbe l'ultimo livello (anche `codex exec resume` lo tiene,
@@ -108,20 +118,7 @@ pub(crate) struct Richiesta {
 #[derive(Debug, Clone)]
 pub(crate) struct Ripiego(pub String);
 
-/// Il messaggio va a `exec` (il ripiego), con il suo posto nella fila: `prima` si sblocca quando il messaggio davanti a lui
-/// ha finito il suo `exec` (il suo processo è uscito); `dopo` lo sblocca il suo, per il messaggio dietro (#421, revisione di
-/// e8b6e57: i messaggi in fila al ripiego partivano tutti insieme sulla stessa sessione). Il primo non aspetta nessuno.
-#[derive(Debug)]
-pub(crate) struct Rinvio {
-	pub motivo: String,
-	pub prima: Option<oneshot::Receiver<()>>,
-	pub dopo: Option<oneshot::Sender<()>>,
-	/// La generazione della chiave quando il messaggio è stato rinviato: se dopo l'attesa è cambiata (Ferma, chat lasciata),
-	/// il messaggio non parte.
-	pub generazione: u64,
-}
-
-type Risposta = oneshot::Sender<Result<(), Rinvio>>;
+type Risposta = oneshot::Sender<Result<(), Ripiego>>;
 
 enum Msg {
 	Invia(Box<Richiesta>, Ascolto, Risposta),
@@ -150,27 +147,6 @@ static PROSSIMO_ATTORE: AtomicU64 = AtomicU64::new(1);
 #[derive(Default)]
 pub struct Sessioni {
 	mappa: Arc<Mutex<HashMap<String, Maniglia>>>,
-	/// Per chiave, il segnale dell'ultimo messaggio rinviato a `exec`: chi viene rinviato dopo lo aspetta (uno alla volta,
-	/// nell'ordine), anche fra attori diversi della stessa chat.
-	testimoni: Testimoni,
-}
-
-type Testimoni = Arc<Mutex<HashMap<String, FilaExec>>>;
-
-/// La fila dei rinvii a `exec` di una chiave: la generazione (cresce con «Ferma» e con la chat lasciata) e l'ultimo rinviato.
-#[derive(Default)]
-struct FilaExec {
-	generazione: u64,
-	ultimo: Option<oneshot::Receiver<()>>,
-}
-
-/// Il posto in fila di un messaggio rinviato a `exec`: aspetta l'ultimo rinviato prima di lui, e diventa l'ultimo.
-fn in_fila_per_exec(testimoni: &Testimoni, chiave: &str, motivo: String) -> Rinvio {
-	let (dopo, suo) = oneshot::channel();
-	let mut t = testimoni.lock().unwrap();
-	let f = t.entry(chiave.to_string()).or_default();
-	let prima = f.ultimo.replace(suo);
-	Rinvio { motivo, prima, dopo: Some(dopo), generazione: f.generazione }
 }
 
 impl Sessioni {
@@ -182,14 +158,14 @@ impl Sessioni {
 		let (tx, rx) = mpsc::unbounded_channel();
 		let m = Maniglia { id: PROSSIMO_ATTORE.fetch_add(1, Ordering::SeqCst), tx: tx.clone(), figlio: Arc::new(Mutex::new(None)) };
 		mappa.insert(chiave.to_string(), m.clone());
-		let attore = Attore::nuovo(chiave, rx, tx, self.mappa.clone(), self.testimoni.clone(), m.clone());
+		let attore = Attore::nuovo(chiave, rx, tx, self.mappa.clone(), m.clone());
 		tokio::spawn(attore.vivi());
 		m
 	}
 
 	/// Un messaggio della persona. Torna quando il turno è partito (o non partirà: fermato, rifiutato, chiuso: allora la pagina
 	/// ha già ricevuto le sue righe e l'`Exit`); `Err` = ripiego su `exec`, e la pagina non ha ricevuto niente.
-	pub(crate) async fn invia(&self, r: Richiesta, ascolto: Ascolto) -> Result<(), Rinvio> {
+	pub(crate) async fn invia(&self, r: Richiesta, ascolto: Ascolto) -> Result<(), Ripiego> {
 		for _ in 0..3 {
 			let m = self.attore(&r.chiave);
 			let (tx, rx) = oneshot::channel();
@@ -202,20 +178,7 @@ impl Sessioni {
 				Err(_) => continue,
 			}
 		}
-		Err(in_fila_per_exec(&self.testimoni, &r.chiave, "l'attore della chat non risponde".into()))
-	}
-
-	/// «Ferma» o la chat lasciata, per i messaggi rinviati a `exec`: quelli ancora in attesa non partiranno.
-	pub(crate) fn nuova_generazione(&self, chiave: &str) {
-		let mut t = self.testimoni.lock().unwrap();
-		let f = t.entry(chiave.to_string()).or_default();
-		f.generazione += 1;
-		f.ultimo = None;
-	}
-
-	/// Un messaggio rinviato a `exec` può partire? No se nel frattempo è arrivato «Ferma» o la chat è stata lasciata.
-	pub(crate) fn rinvio_vale(&self, chiave: &str, generazione: u64) -> bool {
-		self.testimoni.lock().unwrap().get(chiave).is_none_or(|f| f.generazione == generazione)
+		Err(Ripiego("l'attore della chat non risponde".into()))
 	}
 
 	/// «Ferma» per la chat di questa chiave: `true` se la chat ha un attore (allora non c'è un `exec` da fermare).
@@ -301,8 +264,6 @@ struct Turno {
 	finito: bool,
 	/// Un `turn/completed` arrivato prima che si sapesse l'id del turno: si confronta quando arriva la risposta a turn/start.
 	completo_in_attesa: Option<(Option<String>, String)>,
-	/// La risposta a turn/start è arrivata (con o senza id): da qui un turn/completed non si tiene più da parte.
-	risposta_arrivata: bool,
 }
 
 struct InFila {
@@ -317,7 +278,6 @@ struct Attore {
 	rx: mpsc::UnboundedReceiver<Msg>,
 	tx: mpsc::UnboundedSender<Msg>,
 	mappa: Arc<Mutex<HashMap<String, Maniglia>>>,
-	testimoni: Testimoni,
 	maniglia: Maniglia,
 	scrivi: Option<mpsc::UnboundedSender<String>>,
 	/// La generazione del processo: le righe di un processo spento non contano.
@@ -366,7 +326,6 @@ impl Attore {
 		rx: mpsc::UnboundedReceiver<Msg>,
 		tx: mpsc::UnboundedSender<Msg>,
 		mappa: Arc<Mutex<HashMap<String, Maniglia>>>,
-		testimoni: Testimoni,
 		maniglia: Maniglia,
 	) -> Attore {
 		Attore {
@@ -374,7 +333,6 @@ impl Attore {
 			rx,
 			tx,
 			mappa,
-			testimoni,
 			maniglia,
 			scrivi: None,
 			generazione: 0,
@@ -598,7 +556,6 @@ impl Attore {
 			ferma,
 			finito: false,
 			completo_in_attesa: None,
-			risposta_arrivata: false,
 		});
 		let impronta = impronta(&r);
 		if self.vivo && self.impronta != Some(impronta) {
@@ -612,10 +569,8 @@ impl Attore {
 					let _ = risposta.send(Ok(()));
 					return;
 				}
-				// il turno va a `exec`: qui non riceve niente, e l'attore se ne va (Ferma e Chiudi tornano a `exec`). Anche i
-				// messaggi in fila dietro di lui vanno a `exec`: un'uscita qui direbbe «si è chiuso» a messaggi mai partiti
-				// (le immagini: `exec` le riscrive a modo suo)
-				// un messaggio che ha avuto «Ferma» non va a `exec`: riceve la sua uscita, fermato
+				// il turno va a `exec`: qui non riceve niente, e l'attore se ne va (Ferma e Chiudi tornano a `exec`). Se ha avuto
+				// «Ferma», non va da nessuna parte: riceve la sua uscita, fermato
 				let fermato = self.turno.as_ref().is_some_and(|t| t.ferma);
 				if fermato {
 					self.chiudi_il_turno(None);
@@ -624,20 +579,17 @@ impl Attore {
 				}
 				self.spegni();
 				self.chiuso = true;
-				// uno alla volta, nell'ordine di arrivo: ognuno aspetta che il suo `exec` davanti sia finito
-				let _ = risposta.send(if fermato {
-					Ok(())
-				} else {
-					Err(in_fila_per_exec(&self.testimoni, &self.chiave, ripiego.0.clone()))
-				});
+				let _ = risposta.send(if fermato { Ok(()) } else { Err(ripiego.clone()) });
+				// i messaggi in fila dietro di lui (un doppio clic, «Riprova»: la pagina non manda mentre l'AI lavora, #396) non
+				// partono: la riga del turno non partito con il perché, e la loro uscita; quelli con «Ferma», l'uscita e basta
 				while let Some(x) = self.fila.pop_front() {
 					togli_gli_allegati(&x.r.allegati);
-					if x.ferma {
-						(x.ascolto)(AgentLine::Exit { code: None, thread: self.thread_per_l_uscita(), chat: true });
-						let _ = x.risposta.send(Ok(()));
-					} else {
-						let _ = x.risposta.send(Err(in_fila_per_exec(&self.testimoni, &self.chiave, ripiego.0.clone())));
+					if !x.ferma {
+						(x.ascolto)(AgentLine::Stdout { line: parola!("rust_codex_turno_non_partito", e = &ripiego.0) });
 					}
+					let thread = if x.r.riprendi { Some(x.r.chiave.clone()) } else { self.thread_per_l_uscita() };
+					(x.ascolto)(AgentLine::Exit { code: None, thread, chat: true });
+					let _ = x.risposta.send(Ok(()));
 				}
 				return;
 			}
@@ -675,16 +627,21 @@ impl Attore {
 			t.partito = true;
 		}
 		let id = self.richiesta("turn/start", parametri_turno(&thread, input, model.as_deref(), effort.as_deref()), Scopo::Interno);
-		match self.pompa(id, ATTESA_RICHIESTA).await {
-			Ok(v) => {
-				// l'id del turno, se `turn/started` non l'ha già dato: con lui il turno finisce anche senza `turn/started`
-				let dalla_risposta = v.pointer("/turn/id").and_then(Value::as_str).map(str::to_string);
-				if let Some(t) = self.turno.as_mut() {
-					t.risposta_arrivata = true;
-				}
+		// la risposta a turn/start porta l'id del turno: senza, è un errore di protocollo (il turno non è partito)
+		let esito = match self.pompa(id, ATTESA_RICHIESTA).await {
+			Ok(v) => match v.pointer("/turn/id").and_then(Value::as_str) {
+				Some(id) => Ok(id.to_string()),
+				None => Err(Mancata::Protocollo("la risposta a turn/start non dice l'id del turno".into())),
+			},
+			Err(e) => Err(e),
+		};
+		match esito {
+			Ok(dalla_risposta) => {
 				let da_fermare = match self.turno.as_mut() {
-					Some(t) if t.id.is_none() && !t.finito => {
-						t.id = dalla_risposta;
+					Some(t) if !t.finito => {
+						if t.id.is_none() {
+							t.id = Some(dalla_risposta.clone());
+						}
 						if t.ferma { t.id.clone().map(|id| (id, t.seq)) } else { None }
 					}
 					_ => None,
@@ -694,11 +651,10 @@ impl Attore {
 				}
 				// il turno è partito: conta prima che la sua uscita possa partire (porta il thread)
 				self.turni_nel_thread += 1;
-				// un turn/completed arrivato prima di questa risposta, tenuto da parte: adesso l'id c'è, e si confronta
+				// un turn/completed arrivato prima di questa risposta, tenuto da parte: vale solo se è di questo turno
 				let tenuto = self.turno.as_mut().and_then(|t| t.completo_in_attesa.take());
 				if let Some((id_suo, riga)) = tenuto {
-					let adesso = self.turno.as_ref().and_then(|t| t.id.clone());
-					if adesso.is_none() || adesso.as_deref() == id_suo.as_deref() {
+					if id_suo.as_deref() == Some(dalla_risposta.as_str()) {
 						self.completa_il_turno(id_suo, riga);
 					} else {
 						eprintln!("[codex app-server] turn/completed di un altro turno ({id_suo:?}): solo nel log");
@@ -711,26 +667,15 @@ impl Attore {
 				}
 			}
 			Err(e) => {
-				// il turno è già finito (un turn/completed tenuto da parte): è partito, conta nel thread e finisce normalmente, anche
-				// se la risposta a turn/start è un errore o non è arrivata
-				let tenuto = self.turno.as_mut().and_then(|t| {
-					t.risposta_arrivata = true;
-					t.completo_in_attesa.take()
-				});
-				if let Some((id_suo, riga)) = tenuto {
-					self.turni_nel_thread += 1;
-					self.completa_il_turno(id_suo, riga);
-					let _ = risposta.send(Ok(()));
-					return;
-				}
-				// nessuna risposta in tempo: Codex potrebbe farlo partire dopo, mentre la pagina lo dà per non partito. Il processo
-				// si spegne (aspettando che esca) e il messaggio dopo riprende il thread in uno nuovo. Un errore vero, invece, vuol
-				// dire che il turno non è partito: il processo resta
-				if matches!(e, Mancata::Scaduta(_)) && self.vivo && !self.chiuso {
-					self.spegni_e_attendi().await;
-				}
+				// il turno non è partito; un completamento tenuto da parte si scarta (limite noto, in cima al file)
 				if let Some(t) = self.turno.as_mut() {
 					t.completo_in_attesa = None;
+				}
+				// nessuna risposta in tempo (Codex potrebbe farlo partire dopo) o una risposta senza l'id del turno (il processo non
+				// segue il protocollo): il processo si spegne (aspettando che esca) e il messaggio dopo riprende il thread in uno
+				// nuovo. Un errore vero, invece, vuol dire che il turno non è partito: il processo resta
+				if matches!(e, Mancata::Scaduta(_) | Mancata::Protocollo(_)) && self.vivo && !self.chiuso {
+					self.spegni_e_attendi().await;
 				}
 				// il turno non è partito: come quando `codex exec` usciva subito (se è già chiuso, l'ha chiuso la morte)
 				if let Some(t) = self.turno.as_ref()
@@ -1018,10 +963,8 @@ impl Attore {
 					return;
 				}
 				match &t.id {
-					// la risposta a turn/start non è ancora arrivata: si tiene da parte finché dice l'id
-					None if !t.risposta_arrivata => t.completo_in_attesa = Some((id_turno, riga)),
-					// la risposta è arrivata senza id: un turn/completed che non è di un turno già finito è del turno di adesso
-					None => self.completa_il_turno(id_turno, riga),
+					// l'id non c'è ancora (né da turn/started né dalla risposta a turn/start): si tiene da parte finché la risposta lo dice
+					None => t.completo_in_attesa = Some((id_turno, riga)),
 					Some(id) if Some(id) == id_turno.as_ref() => self.completa_il_turno(id_turno, riga),
 					Some(_) => eprintln!("[codex app-server] turn/completed di un altro turno ({id_turno:?}): solo nel log"),
 				}
@@ -1037,12 +980,14 @@ impl Attore {
 enum Mancata {
 	Scaduta(String),
 	Errore(String),
+	/// La risposta è arrivata ma non dice ciò che il protocollo vuole (turn/start senza l'id del turno).
+	Protocollo(String),
 }
 
 impl std::fmt::Display for Mancata {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
-			Mancata::Scaduta(e) | Mancata::Errore(e) => write!(f, "{e}"),
+			Mancata::Scaduta(e) | Mancata::Errore(e) | Mancata::Protocollo(e) => write!(f, "{e}"),
 		}
 	}
 }

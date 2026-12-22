@@ -715,8 +715,6 @@ pub async fn agent_start(
 			Err(e) => eprintln!("[istruzioni] Antigravity parte senza la cartella-plugin di Reasonance: {e}"),
 		}
 	}
-	// Col ripiego di un messaggio che era in fila: il segnale per quello dietro, da dare quando il suo `exec` è finito (#421).
-	let mut dopo_il_ripiego: Option<tokio::sync::oneshot::Sender<()>> = None;
 	// #421 — Codex col processo della chat (`codex app-server`), se la ricetta lo dichiara: le istruzioni e il server MCP
 	// vanno nel thread, le immagini nel messaggio come file, il resto (account, chiave, coautore) nell'ambiente. Se non si può,
 	// si ripiega su `launch` qui sotto, come prima, e la pagina lo scrive nel registro.
@@ -755,24 +753,9 @@ pub async fn agent_start(
 		// le sue righe e la sua uscita); un errore è il ripiego su `exec`
 		match state.1.invia(richiesta, ascolto.clone()).await {
 			Ok(()) => return Ok(()),
-			Err(crate::codex_app_server::Rinvio { motivo, prima, dopo, generazione }) => {
+			Err(crate::codex_app_server::Ripiego(motivo)) => {
 				eprintln!("[codex] ripiego su exec: {motivo}");
 				ascolto(AgentLine::Ripiego { motivo });
-				// i messaggi che erano in fila vanno a `exec` uno alla volta, nell'ordine: si aspetta che quello davanti sia
-				// finito (il suo processo è uscito, o non è nemmeno partito)
-				if let Some(prima) = prima {
-					let _ = prima.await;
-				}
-				// nel frattempo «Ferma» o la chat lasciata: il messaggio non parte, quello dietro sì (non partirà neanche lui), e
-				// la pagina chiude il turno come fermato
-				if !state.1.rinvio_vale(&session_id, generazione) {
-					if let Some(d) = dopo {
-						let _ = d.send(());
-					}
-					ascolto(AgentLine::Exit { code: None, thread: None, chat: false });
-					return Ok(());
-				}
-				dopo_il_ripiego = dopo;
 			}
 		}
 	}
@@ -817,15 +800,10 @@ pub async fn agent_start(
 		state.0.clone(),
 		{
 			let plugin = Mutex::new(plugin);
-			let dopo = Mutex::new(dopo_il_ripiego);
 			move |line| {
 				if matches!(line, AgentLine::Exit { .. }) {
 					// il turno è finito: la cartella-plugin di Antigravity non serve più (#261)
 					drop(plugin.lock().unwrap().take());
-					// e il messaggio in fila dietro questo (ripiego di Codex, #421) può partire
-					if let Some(d) = dopo.lock().unwrap().take() {
-						let _ = d.send(());
-					}
 				}
 				let _ = on_event.send(line);
 			}
@@ -865,9 +843,8 @@ pub fn agent_stop(
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
 	stop_in(&state.0, &session_id);
-	// il processo di Codex della chat (#421): lasciare la chat lo spegne, e i messaggi rinviati a `exec` in attesa non partono
+	// il processo di Codex della chat (#421): lasciare la chat lo spegne
 	state.1.chiudi(&session_id);
-	state.1.nuova_generazione(&session_id);
 	Ok(())
 }
 
@@ -880,9 +857,7 @@ pub fn agent_interrupt(
 	state: State<'_, AgentState>,
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
-	// Codex col processo della chat (#421): i messaggi rinviati a `exec` in attesa non partono; «Ferma» va all'attore della chat
-	// (il turno di adesso, o quello che sta partendo)
-	state.1.nuova_generazione(&session_id);
+	// Codex col processo della chat (#421): «Ferma» va all'attore della chat (il turno di adesso, o quello che sta partendo)
 	if state.1.ferma(&session_id) {
 		return Ok(());
 	}
