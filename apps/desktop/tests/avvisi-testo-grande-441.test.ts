@@ -129,6 +129,27 @@ test('#441 punto 7: quando il posto si apre la chat sale di quanto serve, scorre
 	expect(corpo.scrollTop).toBe(dopo);
 });
 
+test('#441 (aggiunta dell’app): se il posto cambia perché la persona scorre (la testata esce dalla vista) la chat non scorre per lui e le sue parti non scivolano', () => {
+	scena.innerHTML =
+		LAVORO(260, { fermo: true, testa: 0 }) +
+		'<div class="app__corpo" style="position:fixed;left:0;top:0;width:10px;height:200px;overflow:auto"><div style="height:1000px">chat</div></div>';
+	const corpo = scena.querySelector<HTMLElement>('.app__corpo')!;
+	// con la testata intera la pila sta in basso (non ci sta sotto), poi la testata esce dalla vista scorrendo
+	scena.querySelector<HTMLElement>('.conversazione__testa')!.style.top = '-30px';
+	corpo.scrollTop = 100;
+	const prima = riservaDegliAvvisi.ferma;
+	postoDegliAvvisi(radice, { daScorrimento: true });
+	expect(quanto('--avvisi-riserva'), 'il posto si riserva').toBeGreaterThan(0);
+	expect(corpo.scrollTop, 'la chat non scorre per lui').toBe(100);
+	expect(riservaDegliAvvisi.ferma, 'nessuno scivolo da aspettare').toBe(prima);
+	for (const el of corpo.children) expect(el.getAnimations().length).toBe(0);
+	// chiuso lo stesso modo: senza scivolare
+	scena.querySelector('.avviso')!.remove();
+	postoDegliAvvisi(radice, { daScorrimento: true });
+	expect(quanto('--avvisi-riserva')).toBe(0);
+	expect(scena.querySelector('.conversazione__campo')!.getAnimations().length).toBe(0);
+});
+
 test('#441 punto 7: in fondo alla chat non si scorre oltre la fine; con meno movimento si cambia di colpo e la carta non aspetta', () => {
 	radice.setAttribute('data-movimento', 'ridotto');
 	scena.innerHTML =

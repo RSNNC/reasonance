@@ -322,7 +322,8 @@ export function postoDegliAvvisi(
 			// Dopo il posto: il margine vale con `data-avvisi-in-basso`
 			return riserva(
 				radice,
-				conFermo && !casaInVista(radice) ? altezza + 2 * px('--s-3', radice) : 0
+				conFermo && !casaInVista(radice) ? altezza + 2 * px('--s-3', radice) : 0,
+				daScorrimento
 			);
 		}
 		if (!testaInVista) return via();
