@@ -54,12 +54,25 @@ function campiona(page: Page, gesto: () => Promise<void>, ms: number): Promise<C
 					pagina: cornice ? Number(getComputedStyle(cornice).opacity) : 0,
 					inArrivo: !!cornice?.hasAttribute('data-in-arrivo')
 				});
-				if (t < durata) requestAnimationFrame(giro);
+				// almeno `durata`; poi finché la pagina non è arrivata e piena (si carica quando il server risponde: su una macchina lenta
+				// dopo la finestra fissa), al più 6 s
+				const fermo =
+					t >= durata &&
+					(!cornice ||
+						(!cornice.hasAttribute('data-in-arrivo') &&
+							Number(getComputedStyle(cornice).opacity) === 1));
+				if (!fermo && t < 6000) requestAnimationFrame(giro);
+				else (window as unknown as { __finiti: boolean }).__finiti = true;
 			};
+			(window as unknown as { __finiti: boolean }).__finiti = false;
 			giro();
 		}, ms)
 		.then(gesto)
-		.then(() => page.waitForTimeout(ms + 100))
+		.then(() =>
+			page.waitForFunction(() => (window as unknown as { __finiti: boolean }).__finiti, null, {
+				timeout: 8000
+			})
+		)
 		.then(() => page.evaluate(() => (window as unknown as { __campioni: Campione[] }).__campioni));
 }
 
