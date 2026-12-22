@@ -30,6 +30,7 @@
 		ordineDelTab,
 		posizioniDellaPila,
 		postoDegliAvvisi,
+		riservaDegliAvvisi,
 		rimettiIlFuoco,
 		seguiIlGesto,
 		seguiIlPuntatore,
@@ -105,9 +106,9 @@
 	 * Col movimento pieno le carte che cambiano posto scivolano (`--t-medio`, il foglio); con meno movimento no: cambiano posto di colpo dentro una
 	 * sfumatura (#436, punto 2). Dice quando la pila avrà finito (`pilaFermaAlle`) e se si è allontanata dal bordo («giu»: fa posto a chi arriva).
 	 */
-	function impila(): void {
+	function impila(daScorrimento = false): void {
 		if (!pila) return;
-		postoDegliAvvisi();
+		postoDegliAvvisi(document.documentElement, { daScorrimento });
 		const verso =
 			elencoAperto || document.documentElement.hasAttribute('data-avvisi-in-basso') ? -1 : 1;
 		const mosse = posizioniDellaPila(pila, verso).filter(
@@ -138,7 +139,8 @@
 	const staUscendo = (): boolean => !!pila?.querySelector('.avviso[data-esce=""]');
 	/**
 	 * Quanto aspettare prima che nasca un avviso: ciò che manca a chi esce (`quantoMancaAUscire`), un fotogramma finché uno è ancora nel documento, e
-	 * quanto manca a che la pila sia ferma (#436, punto 1). La riga della casa non sta nella pila: non aspetta niente.
+	 * quanto manca a che la pila sia ferma (#436, punto 1) e a che la chat abbia fatto posto all'avviso fermo (#441, punto 7). La riga della casa non
+	 * sta nella pila: non aspetta niente.
 	 */
 	const quantoAspettare = (a: TipoAvviso): number =>
 		nellaRiga(a)
@@ -146,7 +148,8 @@
 			: Math.max(
 					quantoMancaAUscire(),
 					staUscendo() ? 16 : 0,
-					Math.max(0, pilaFermaAlle - performance.now())
+					Math.max(0, pilaFermaAlle - performance.now()),
+					Math.max(0, riservaDegliAvvisi.ferma - performance.now())
 				);
 	/** Chi esce ha finito: il suo posto si libera e quelli sotto salgono, salvo che un avviso nuovo lo aspetti (entrando, rifà la pila lui, una volta sola). */
 	function uscito(avviso: HTMLElement): void {
@@ -168,7 +171,7 @@
 			.join();
 		void elencoAperto;
 		void inAttesa;
-		void tick().then(impila);
+		void tick().then(() => impila());
 	});
 	// Il posto segue la pagina: la forma che cambia, la finestra che si ridimensiona, la misura del testo, il risultato che si apre e si
 	// chiude (il foglio del telefono, «Mostra solo la chat»). Solo se c'è un avviso in vista.
@@ -199,6 +202,17 @@
 		});
 		addEventListener('forma', rimpila);
 		addEventListener('resize', rimpila);
+		// #441: con un avviso fermo il posto si rimisura anche scorrendo: la testata «in vista» (intera) dipende da dove è scorsa la finestra, e la finestra
+		// si porta da sé sull'ultima richiesta dopo che l'avviso ha scelto il suo posto. Un fotogramma per volta; la chat non scorre per lui (`daScorrimento`)
+		let fotogrammaScorrimento = 0;
+		const rimpilaScorrendo = (): void => {
+			if (fotogrammaScorrimento) return;
+			fotogrammaScorrimento = requestAnimationFrame(() => {
+				fotogrammaScorrimento = 0;
+				if (pila?.querySelector('.avviso[data-fermo]:not([data-esce])')) impila(true);
+			});
+		};
+		document.addEventListener('scroll', rimpilaScorrendo, { capture: true, passive: true });
 		const smettiDiSeguire = seguiIlPuntatore();
 		// il controllo del gesto da cui nasce un avviso (la voce di un menu, un comando): col Tab l'avviso viene subito dopo di lui (#436, punto 7)
 		const smettiDiSeguireIlGesto = seguiIlGesto();
@@ -216,6 +230,8 @@
 			osservaRisultato.disconnect();
 			removeEventListener('forma', rimpila);
 			removeEventListener('resize', rimpila);
+			cancelAnimationFrame(fotogrammaScorrimento);
+			document.removeEventListener('scroll', rimpilaScorrendo, { capture: true });
 			smettiDiSeguire();
 			smettiDiSeguireIlGesto();
 			smettiDiDireDaDove();

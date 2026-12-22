@@ -6,6 +6,9 @@
 	Entra dal suo posto (`entraAvviso`: scende dall'alto, sale dal basso) dopo che la pila si è mossa per fargli posto (#436, punto 1: mai una carta che
 	passa sopra un'altra); la riga entra dopo che la casa le ha fatto posto. Esce sfumando sul posto. Chiudendosi rimette il fuoco dov'era, o sul
 	controllo da cui è nato (punto 4); il suo posto nel Tab è subito dopo quel controllo (punto 7: `ordineDelTab`).
+
+	Le regole dell'avviso corto (la × nell'angolo, una colonna sola) e della riga della casa che non si restringe stanno nel foglio del disegno
+	(`cartella.css`, `percorso-v1.8.36`): prima, dalla costruzione di #436, stavano qui in uno `<style>`.
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
@@ -13,11 +16,14 @@
 	import Icona from '../../aspetto/Icona.svelte';
 	import {
 		entrati,
+		fuocoDopoIlPuntatore,
 		memoriaDelFuoco,
 		origineDelGesto,
 		posizioniDellaPila,
+		postoDegliAvvisi,
 		prossimoNellaColonna,
 		ricordaIlGesto,
+		riservaDegliAvvisi,
 		rimettiIlFuoco,
 		ritardaIlTempo,
 		spostamentoDellaCarta,
@@ -69,6 +75,12 @@
 				: [];
 			const scende = altri.some((p) => Math.abs(p.y) > Math.abs(spostamentoDellaCarta(p.el)) + 0.5);
 			if (scende) ritardo = durata('--t-medio', el);
+			// #441 punto 7: un avviso fermo ha un posto suo sopra il campo (`--avvisi-riserva`). Se la chat deve farglielo, prima sale la chat e poi
+			// entra la carta (`--t-colonne`): il posto si misura adesso, con la carta già nel documento, e si aspetta che la chat abbia finito
+			if (a.fermo) {
+				postoDegliAvvisi();
+				ritardo = Math.max(ritardo, riservaDegliAvvisi.ferma - performance.now());
+			}
 		}
 		if (ritardo > 0) {
 			el.setAttribute('data-in-arrivo', '');
@@ -111,8 +123,8 @@
 	}
 	/**
 	 * La ×. Col puntatore (il tocco) il fuoco non va nel campo, che al telefono aprirebbe la tastiera: nella riga della casa va al primo comando
-	 * dopo di lei (la tessera del progetto), senza anello; fuori dalla riga torna dov'era, o da nessuna parte. Da tastiera torna dov'era, o nel
-	 * campo (giudizio #436, I3).
+	 * dopo di lei (la tessera del progetto), senza anello; fuori dalla riga torna dov'era, e se non c'è un posto dove tornare va alla conversazione
+	 * (#441, V5). Da tastiera torna dov'era, o nel campo (giudizio #436, I3).
 	 */
 	function chiudiConLaX(e: MouseEvent): void {
 		const puntatore = e.detail > 0;
@@ -121,7 +133,11 @@
 		if (!carta) return;
 		if (!puntatore) rimettiIlFuoco(carta);
 		else if (dopo) dopo.focus({ preventScroll: true });
-		else rimettiIlFuoco(carta, false);
+		else {
+			rimettiIlFuoco(carta, false);
+			// #441 (V5): se il fuoco non ha un posto dove tornare va alla conversazione, senza anello: non resta sul corpo della pagina
+			fuocoDopoIlPuntatore();
+		}
 	}
 </script>
 
@@ -184,41 +200,3 @@
 		>
 	{/if}
 </div>
-
-<style>
-	/*
-	 * La riga della casa non si restringe mai (#436, giudizio dell'app B-app1). Sta nella colonna della casa (`#casa-inizio`, una colonna flex) e le regole della
-	 * pila in basso valgono per ogni `.avviso` della pagina (`:root[data-avvisi-in-basso] .avviso`: `max-height` fra la testata e il campo, `overflow-y: auto`): a
-	 * 360×640 col testo al 200% la riga era alta 48 px (di 222), il titolo e la × tagliati, «Vedi i dettagli» fuori, e scorreva dentro di sé. La riga è nella
-	 * pagina, non sopra: ha l'altezza che le serve, e la colonna scorre se non sta.
-	 */
-	:global(#casa-inizio > .avviso[data-in-riga]) {
-		flex-shrink: 0;
-		max-height: none;
-		overflow: visible;
-	}
-	/*
-	 * L'avviso corto (#436, giudizio 2, m-n1; decisione della direzione: «correggi il vuoto della frase nascosta»). La frase non si vede, ma la riga
-	 * del titolo era alta quanto la × (il bersaglio del tocco, 44 px): fra il titolo e «Vedi i dettagli» restavano ~20 px vuoti, e col testo grande
-	 * ancora di più sotto il comando: la carta sembrava quella lunga a cui manca un pezzo. Come già nel foglio per l'avviso in basso col testo
-	 * grande (`:root[data-avvisi-in-basso] .avviso`, `cartella.css`), la × non prende una colonna né un'altezza: sta nell'angolo in alto (assoluta),
-	 * e solo la prima riga del titolo le fa posto (uno spazio che galleggia a destra, largo quanto la ×). Il titolo, il comando e la carta hanno
-	 * l'altezza che serve e niente di più. Le tre regole sono del foglio, applicate qui all'avviso corto: da portare nel disegno.
-	 */
-	:global(.avviso[data-corto]) {
-		grid-template-columns: minmax(0, 1fr);
-	}
-	:global(.avviso[data-corto] > .avviso__chiudi) {
-		position: absolute;
-		grid-area: auto;
-		top: calc(var(--s-3) - var(--s-2));
-		right: calc(var(--s-4) - var(--s-2));
-		margin: 0;
-	}
-	:global(.avviso[data-corto]:has(> .avviso__chiudi) .avviso__titolo)::before {
-		content: '';
-		float: right;
-		width: calc(var(--comando-tocco) - var(--s-2));
-		height: 1lh;
-	}
-</style>

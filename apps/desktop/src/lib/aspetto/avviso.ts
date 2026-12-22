@@ -70,6 +70,61 @@ export const latoDegliAvvisi = (radice: HTMLElement = document.documentElement):
 			: '';
 
 /**
+ * Quando la chat avrà finito di fare posto all'avviso fermo (`performance.now()`): l'avviso che nasce adesso aspetta (#441, punto 7: prima la
+ * chat fa posto, poi entra la carta; mai una carta sopra ciò che si muove).
+ */
+export const riservaDegliAvvisi = { ferma: 0 };
+
+/**
+ * Il posto dell'avviso fermo in fondo alla chat (#441, punto 7; `cartella.js`: `riserva`): `--avvisi-riserva`, il margine sopra il campo
+ * (`cartella.css`). Quando il posto si apre la chat sale di quanto è alto (ciò che si leggeva sopra il campo resta in vista sopra la carta, come
+ * la casa che fa posto alla riga): scorre subito di quanto serve e le sue parti scivolano dal posto di prima (`--t-colonne`, `--curva-entrata`);
+ * la carta entra dopo (`riservaDegliAvvisi.ferma`). Con meno movimento la chat cambia posto di colpo. Quando si chiude (la carta è già uscita)
+ * il margine scivola via e la chat torna giù dove può: chi era in fondo la vede scendere, non saltare.
+ */
+function riserva(radice: HTMLElement, h: number, daScorrimento = false): void {
+	const prima = parseFloat(radice.style.getPropertyValue('--avvisi-riserva')) || 0;
+	if (Math.abs(prima - h) < 1) return;
+	// il posto cambia perché la persona scorre (la testata esce dalla vista): niente da far scorrere né scivolare, il margine si mette e basta
+	if (daScorrimento) {
+		radice.style.setProperty('--avvisi-riserva', `${Math.round(h)}px`);
+		return;
+	}
+	// chi scorre: il corpo della finestra (il testo grande), o la chat; lo scorrimento si legge prima di cambiare il margine (lo scroll anchoring
+	// del browser sposta da sé la pagina, e il salto non è il nostro)
+	const chi = [q('.app__corpo'), q('.conversazione__turni')].find(
+		(el): el is HTMLElement =>
+			!!el &&
+			el.getClientRects().length > 0 &&
+			/(auto|scroll)/.test(getComputedStyle(el).overflowY) &&
+			el.scrollHeight > el.clientHeight + 1
+	);
+	const su = chi?.scrollTop ?? 0;
+	radice.style.setProperty('--avvisi-riserva', `${Math.round(h)}px`);
+	if (chi && h > prima) {
+		const d = Math.max(0, Math.min(h - prima, chi.scrollHeight - chi.clientHeight - su));
+		chi.scrollTo({ top: su + d, behavior: 'instant' });
+		if (d > 0.5 && !ridotto()) {
+			const t = durata('--t-colonne');
+			for (const el of chi.children)
+				if (el.getClientRects().length && !el.matches('.conversazione__campo'))
+					el.animate([{ translate: `0 ${d}px` }, { translate: '0 0' }], {
+						duration: t,
+						easing: token('--curva-entrata') || 'ease'
+					});
+			riservaDegliAvvisi.ferma = performance.now() + t;
+		}
+	}
+	// quando si chiude il posto si richiude scivolando (la carta è già uscita); con meno movimento di colpo
+	const campo = q('.conversazione__campo');
+	if (h < prima && campo && !ridotto() && radice.hasAttribute('data-avvisi-in-basso'))
+		campo.animate(
+			[{ marginBlockStart: `${prima}px` }, { marginBlockStart: `${Math.round(h)}px` }],
+			{ duration: durata('--t-colonne'), easing: token('--curva-entrata') || 'ease' }
+		);
+}
+
+/**
  * Quali carte cambierebbero posto sullo schermo con `fai`: si prova, si misura e si torna com'era, nello stesso fotogramma (le
  * transizioni spente per il momento). Percorso `chiSiMuove`.
  */
@@ -150,14 +205,30 @@ export function dentroSfumatura(carte: HTMLElement[], fai: () => void): number {
  * - **punto 8 (M6)**: dove accanto all'avviso largo come al computer resta almeno `--s-16` (il tablet), l'avviso è largo come al computer
  *   (`--avvisi-largo-max`); al telefono resta largo quanto il suo posto;
  * - **punto 2**: se il posto cambia lato, o col meno movimento cambia comunque, le carte che si muovono davvero lo fanno dentro una sfumatura.
+ *
+ * #441 (`percorso-v1.8.37`, `cartella.js`: `sottoLaTesta`, `riserva`; decisione 1 e punto 7 dell'incarico):
+ * - **decisione 1**: un avviso fermo non si schiaccia: se la pila con un avviso fermo non sta intera fra la testata e il campo parte dalla cima
+ *   della finestra e copre la testata finché lo si chiude (già nell'app: `nonCiSta`). Un avviso che passa tiene la regola.
+ * - **scorrere** (aggiunta dell'app, non del disegno): il posto dipende da ciò che si vede (la testata intera, il campo) e scorrendo la finestra cambia;
+ *   con un avviso fermo in vista `Avvisi.svelte` lo rimisura a ogni fotogramma di scorrimento (`daScorrimento`: il posto cambia, ma la chat non scorre per
+ *   lui né le sue parti scivolano: è la persona che sta scorrendo). Senza, la scelta presa col saluto della testata intera (la pila sotto di lei) restava
+ *   mentre la finestra si portava sull'ultima richiesta, e la carta copriva ciò che si leggeva.
+ * - **punto 7**: con un avviso fermo la testata è «in vista» solo se si vede intera (a 1440×900 col testo al 200% ne restava in vista una
+ *   striscia di 10 px, l'avviso andava sotto di lei e copriva la fine del link nel turno); e un avviso fermo nel lavoro, in basso sopra il campo,
+ *   ha un posto suo: `--avvisi-riserva`, il margine sopra il campo, alto quanto la pila più un passo sopra e uno sotto. La chat finisce sopra la
+ *   carta e la fine dell'ultimo turno non resta sotto di lei (`riserva`).
  */
-export function postoDegliAvvisi(radice: HTMLElement = document.documentElement): void {
+export function postoDegliAvvisi(
+	radice: HTMLElement = document.documentElement,
+	{ daScorrimento = false }: { daScorrimento?: boolean } = {}
+): void {
 	const larghezza = radice.clientWidth;
 	const prima = latoDegliAvvisi(radice);
 	const primaVar = NOMI_POSTO.slice(0, 4)
 		.map((n) => radice.style.getPropertyValue(n))
 		.join();
 	const via = (): void => {
+		riserva(radice, 0, daScorrimento);
 		radice.removeAttribute('data-avvisi-sotto');
 		radice.removeAttribute('data-avvisi-in-basso');
 		radice.style.setProperty('--avvisi-largo-max', 'none');
@@ -206,9 +277,11 @@ export function postoDegliAvvisi(radice: HTMLElement = document.documentElement)
 		const rc = siVede(chat) ? chat.getBoundingClientRect() : null;
 		const rf = siVede(campo) ? campo.getBoundingClientRect() : null;
 		const cima = rf && rf.top < innerHeight ? rf.top : innerHeight;
-		const testaInVista = !!rc && rc.bottom > 0 && rc.bottom < innerHeight / 2;
-		const fermoInCasa =
-			casaInVista(radice) && carteDellaPila().some((x) => x.hasAttribute('data-fermo')); // la riga non sta nella pila: la tessera non si copre
+		// #441 punto 7: con un avviso fermo nella pila la testata conta «in vista» solo se si vede intera (la riga non sta nella pila: la tessera non si copre)
+		const conFermo = carteDellaPila().some((x) => x.hasAttribute('data-fermo'));
+		const testaInVista =
+			!!rc && rc.bottom > 0 && rc.bottom < innerHeight / 2 && (!conFermo || rc.top >= -1);
+		const fermoInCasa = casaInVista(radice) && conFermo;
 		const altezza = carteDellaPila().reduce(
 			(h, x, i) => h + x.offsetHeight + (i ? px('--s-2', radice) : 0),
 			0
@@ -218,6 +291,7 @@ export function postoDegliAvvisi(radice: HTMLElement = document.documentElement)
 			!fermoInCasa &&
 			rc.bottom + px('--s-4', radice) + altezza <= cima - px('--s-3', radice)
 		) {
+			riserva(radice, 0, daScorrimento);
 			larghezzaMassima(rc.left, rc.right);
 			return metti('sotto', {
 				'--avvisi-da': rc.bottom,
@@ -232,21 +306,27 @@ export function postoDegliAvvisi(radice: HTMLElement = document.documentElement)
 			// si schiaccia (#436, giudizio dell'app B-app1: a 360×640 col testo al 200% restava alto 48 px di 222, il titolo e la × tagliati): se la pila con un
 			// avviso fermo non sta intera fra la testata e il campo, parte dalla cima della finestra e sale sopra la testata, che è meno di una carta che non si
 			// legge. Un avviso che passa non ha fretta: tiene la regola del disegno. Se nemmeno così ci sta, scorre dentro di sé.
-			const conFermo = carteDellaPila().some((x) => x.hasAttribute('data-fermo'));
 			const naturale = carteDellaPila().reduce(
 				(h, x, i) => h + Math.max(x.offsetHeight, x.scrollHeight) + (i ? px('--s-2', radice) : 0),
 				0
 			);
 			const spazio = cima - (testaInVista ? rc!.bottom : 0) - 2 * px('--s-3', radice);
 			const nonCiSta = conFermo && spazio < naturale;
-			return metti('basso', {
+			metti('basso', {
 				'--avvisi-fondo': innerHeight - cima,
 				'--avvisi-da': testaInVista && !nonCiSta ? rc!.bottom : 0,
 				'--avvisi-sinistra': rf.left,
 				'--avvisi-destra': larghezza - rf.right
 			});
+			// #441 punto 7: un avviso fermo nel lavoro ha un posto suo sopra il campo; fuori dal lavoro (la casa, «Progetti e chat») vale 0.
+			// Dopo il posto: il margine vale con `data-avvisi-in-basso`
+			return riserva(
+				radice,
+				conFermo && !casaInVista(radice) ? altezza + 2 * px('--s-3', radice) : 0
+			);
 		}
 		if (!testaInVista) return via();
+		riserva(radice, 0, daScorrimento);
 		larghezzaMassima(rc!.left, rc!.right);
 		return metti('sotto', {
 			'--avvisi-da': rc!.bottom,
@@ -265,6 +345,7 @@ export function postoDegliAvvisi(radice: HTMLElement = document.documentElement)
 			: { alto: rt.bottom - sposta, sinistra: rt.left, destra: rt.right };
 	if (usa.destra <= 0 || usa.sinistra >= larghezza || usa.alto <= 0 || usa.alto >= innerHeight / 2)
 		return via();
+	riserva(radice, 0, daScorrimento);
 	larghezzaMassima(usa.sinistra, usa.destra);
 	metti('sotto', {
 		'--avvisi-da': usa.alto,
@@ -553,6 +634,23 @@ export function prossimoNellaColonna(carta: HTMLElement): HTMLElement | null {
 		if (c) return c;
 	}
 	return null;
+}
+
+/**
+ * Col mouse (o col tocco) sulla × di un avviso, se il fuoco non ha un posto dove tornare non resta sul corpo della pagina: va alla conversazione
+ * (la colonna della casa o i turni), il posto sotto la carta, senza anello (fuoco dato dal programma dopo un clic). Non nel campo: al telefono
+ * aprirebbe la tastiera (#441, giudizio V5; `cartella.js`: `dopoIlPuntatore`).
+ */
+export function fuocoDopoIlPuntatore(): void {
+	const f = document.activeElement;
+	if (f && f !== document.body && !f.closest('.avviso')) return;
+	const dove = [q('#casa-inizio'), q('#turni')].find(
+		(el): el is HTMLElement =>
+			!!el && el.getClientRects().length > 0 && !el.closest('[hidden], [inert]')
+	);
+	if (!dove) return;
+	if (!dove.hasAttribute('tabindex')) dove.setAttribute('tabindex', '-1');
+	dove.focus({ preventScroll: true });
 }
 
 const comandiDi = (carta: HTMLElement): HTMLButtonElement[] =>
