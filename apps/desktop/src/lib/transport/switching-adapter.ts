@@ -17,8 +17,13 @@ export interface TransportTable {
 /**
  * Smista ogni sessione al trasporto giusto (FR1.1): le sessioni NUOVE seguono il
  * `channel` scelto per quel turno (`api` = chiave API, `cli` = altra CLI locale,
- * altrimenti claude); quelle già avviate restano sul trasporto dove sono nate —
- * così una chat non cambia mai trasporto a metà (il modello è fisso per chat).
+ * altrimenti claude); quelle già avviate restano sul trasporto dove sono nate.
+ *
+ * Un id di sessione appartiene a un trasporto solo, e non va mai a un altro (#345): una chat può passare da un'AI a un'altra, e
+ * l'id di Claude dato a Codex diventerebbe un `--resume` di una sessione che Codex non ha. Se per un id si sa dove è nata (in
+ * questa vita dell'app) e il turno chiede un trasporto diverso, quell'id non è di chi lo riceve: la sessione parte nuova sul
+ * trasporto chiesto. Dopo un riavvio la memoria è vuota e il trasporto non può saperlo: lì è chi chiama (la chat, che ricorda una
+ * sessione per ogni AI: `sessioniAi.ts`) a non dare mai l'id di un'AI a un'altra.
  */
 export class SwitchingAdapter implements Adapter {
 	private readonly routes = new Map<string, Adapter>();
@@ -34,7 +39,16 @@ export class SwitchingAdapter implements Adapter {
 
 	async send(options: SendOptions): Promise<string> {
 		const known = options.sessionId ? this.routes.get(options.sessionId) : undefined;
-		const target = known ?? this.pick(options);
+		// il turno non dice dove vuole andare (un chiamante senza `channel`): vale dove l'id è nato, come sempre
+		const chiede = options.channel === undefined ? undefined : this.pick(options);
+		if (known && chiede && known !== chiede) {
+			// l'id è di un altro trasporto: non si porta qui
+			const { sessionId: _altrui, ...senza } = options;
+			const sessionId = await chiede.send(senza);
+			this.routes.set(sessionId, chiede);
+			return sessionId;
+		}
+		const target = known ?? chiede ?? this.pick(options);
 		const sessionId = await target.send(options);
 		this.routes.set(sessionId, target);
 		return sessionId;

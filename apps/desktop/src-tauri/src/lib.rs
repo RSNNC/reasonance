@@ -4,6 +4,7 @@ mod anteprime;
 mod api_transport;
 mod archivio;
 mod audio;
+mod chat_file;
 mod crash;
 mod claude;
 mod codex_app_server;
@@ -269,6 +270,7 @@ pub fn run() {
 			files::files_apri_fuori,
 			files::files_mostra_nella_cartella,
 			files::cartella_c_e,
+			chat_file::chat_file_scrivi,
 			anteprime::anteprima_pdf,
 			anteprime::anteprima_foglio,
 			anteprime::anteprima_word,

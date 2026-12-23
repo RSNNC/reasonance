@@ -442,10 +442,16 @@ test('la chat: «Resta poco con Claude» una volta per finestra e per rinnovo, c
 	await expect.element(carta).toBeVisible();
 	const t = testo(document.querySelector('[data-avviso-quota] .avviso-chat__testo'));
 	expect(t).toMatch(
-		/^Per queste 5 ore resta il 18%\. Il prossimo periodo inizia .+\. Se raggiungi il limite, puoi aprire una chat nuova con un’altra AI\.$/
+		/^Per queste 5 ore resta il 18%\. Il prossimo periodo inizia .+\. Se raggiungi il limite, puoi continuare questa chat con un’altra AI\.$/
 	);
 	expect(t).not.toMatch(/abbonamento/);
-	// il comando è discreto, e porta a una chat nuova
+	// «Continua con un’altra AI» è il comando normale (apre «Chi lavora con te» sul gruppo delle AI, #345); la chat nuova resta discreta
+	expect(
+		screen
+			.getByRole('button', { name: 'Continua con un’altra AI' })
+			.element()
+			.classList.contains('comando--discreto')
+	).toBe(false);
 	const comando = screen.getByRole('button', { name: 'Apri una chat nuova' });
 	expect(comando.element().classList.contains('comando--discreto')).toBe(true);
 	// chi non vede la carta la sente: il titolo e il testo, a risposta finita (come `avvisoChat` del disegno)

@@ -88,7 +88,9 @@
 		onAttivita,
 		onCollega,
 		onNuovaChat,
-		onApriLaTuaAi
+		onApriLaTuaAi,
+		altraAiOra = false,
+		onContinua
 	}: {
 		/** La domanda della persona; assente solo in una chat che comincia con una risposta. */
 		domanda?: UiMessage | undefined;
@@ -150,6 +152,10 @@
 		onNuovaChat?: (() => void) | undefined;
 		/** La CLI non parte: porta a Impostazioni › La tua AI. */
 		onApriLaTuaAi?: (() => void) | undefined;
+		/** La chat adesso è con un'altra AI (o un altro account) di quella che ha lavorato in questo turno (#345): il limite non è più il suo ostacolo. */
+		altraAiOra?: boolean;
+		/** «Continua con un'altra AI» dal limite: apre «Chi lavora con te» sul gruppo delle AI; riceve il comando da cui parte (Esc ci torna). */
+		onContinua?: ((da: HTMLElement) => void) | undefined;
 	} = $props();
 
 	const id = $props.id();
@@ -641,9 +647,12 @@
 			/>
 		{:else}
 			{@const specie = classificaErrore(e.message)}
+			<!-- il limite (#345): «Continua con un'altra AI» è il primo comando, «Apri una chat nuova» il secondo, «Riprova la stessa domanda» discreto.
+			     A cambio fatto «Continua…» non c'è più e «Riprova la stessa domanda» è il primo: rimanda la domanda all'AI nuova -->
+			{@const alLimite = ultimo && specie === 'limite' && !!onContinua}
 			{@const recupero =
-				ultimo && specie === 'limite' && onNuovaChat
-					? { nome: m.conversazione_apri_chat_nuova(), fa: onNuovaChat }
+				alLimite && !altraAiOra
+					? { nome: m.conversazione_continua_altra_ai(), fa: onContinua! }
 					: specie === 'programma-mancante' && onApriLaTuaAi
 						? { nome: m.conversazione_ritirata_impostazioni(), fa: onApriLaTuaAi }
 						: undefined}
@@ -658,7 +667,11 @@
 				vero={e.message}
 				registro={e.registro}
 				primo={recupero}
-				riprovaDiscreto={specie === 'limite' && !!recupero}
+				altro={alLimite && onNuovaChat
+					? { nome: m.conversazione_apri_chat_nuova(), fa: onNuovaChat }
+					: undefined}
+				riprovaPrimario={alLimite && altraAiOra}
+				riprovaDiscreto={alLimite && !altraAiOra}
 				riprova={ultimo ? onRifai : undefined}
 				at={oraScheda}
 			/>

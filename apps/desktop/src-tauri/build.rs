@@ -98,6 +98,8 @@ fn main() {
             "files_apri_fuori",
             "files_mostra_nella_cartella",
             "cartella_c_e",
+            // il file della chat dentro il progetto (#345)
+            "chat_file_scrivi",
             // le anteprime di PDF, Word, fogli e CSV (#388)
             "anteprima_pdf",
             "anteprima_foglio",

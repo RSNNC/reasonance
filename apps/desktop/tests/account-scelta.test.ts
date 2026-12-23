@@ -67,7 +67,7 @@ test('la scelta con un account: serializza, rilegge, e un id che non ha la forma
 	}
 });
 
-test("la stessa AI e lo stesso account: per un altro account serve una chat nuova, come per un'altra AI", () => {
+test("la stessa AI e lo stesso account: un altro account ha la sua sessione nella chat, come un'altra AI (#345)", () => {
 	const base = parseSelection('sub:opus')!;
 	const base2 = parseSelection('sub:sonnet')!;
 	const a = parseSelection(`sub@${A}:opus`)!;
@@ -274,10 +274,10 @@ beforeEach(() => {
 
 test("gli errori nominano l'account solo se ce n'è più d'uno (C29)", () => {
 	expect(spiegaErrore('429 usage limit reached', 'Claude')).toBe(
-		"Hai raggiunto il limite del tuo abbonamento con Claude. Intanto puoi continuare con un'altra AI, in una chat nuova."
+		'Hai raggiunto il limite del tuo abbonamento con Claude. Intanto puoi continuare questa chat con un’altra AI.'
 	);
 	expect(spiegaErrore('429 usage limit reached', 'Claude', 'lavoro@studio.it')).toBe(
-		"Hai raggiunto il limite dell'account lavoro@studio.it con Claude. Intanto puoi continuare con un altro account, o con un'altra AI, in una chat nuova."
+		"Hai raggiunto il limite dell'account lavoro@studio.it con Claude. Intanto puoi continuare questa chat con un altro account o con un’altra AI."
 	);
 	// gli altri errori non cambiano
 	expect(spiegaErrore('529 overloaded', 'Claude', 'lavoro@studio.it')).toBe(

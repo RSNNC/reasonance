@@ -269,3 +269,9 @@
 .file-nome--testo b { font-size: var(--testo-piccolo); }
 /* Il turno fermato prima che l'AI scriva: al posto della risposta una frase di Reasonance sui file (.turno__nota), poi l'esito */
 .turno__nota--fermo { color: var(--c-testo-2); }
+
+/* v1.8.43 (dall'app, #354, giudizio dell'app 23/12): a) il nome del modello nella riga che chiude «Che cosa ha fatto» non si spezza al trattino
+   («claude-sonnet-4-5» andava a capo a metà a 320 px): un blocco in linea va a capo intero, e si spezza solo se è più largo della riga.
+   b) con i colori forzati la carta «Resta poco» (e «La chat è quasi piena») perdeva il bordo, che è un'ombra interna: un bordo vero, come le altre carte. */
+.modello-intero { display: inline-block; max-inline-size: 100%; overflow-wrap: anywhere; }
+@media (forced-colors: active) { .avviso-chat__carta { border: var(--filetto) solid var(--fc-bordo); box-shadow: none; } }

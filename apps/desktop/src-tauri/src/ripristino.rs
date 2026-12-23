@@ -418,6 +418,8 @@ fn scansiona(cartella: &Path, prima: Option<&Punto>, salva: Option<&Archivio>, l
 		nostre: vec![
 			cartella.join(crate::media::CARTELLA_ALLEGATI),
 			crate::istruzioni::cartella_plugin(cartella),
+			// il file della chat (#345): è di Reasonance, non del progetto, e un ritorno non lo riporta com'era
+			cartella.join(crate::chat_file::RADICE),
 		],
 		punto: Punto { v: 1, id: nuovo_id(), creato: adesso_ns(), ..Default::default() },
 		contati: 0,
@@ -1402,7 +1404,7 @@ mod tests {
 		assert!(p.fidata("incerto").is_none());
 	}
 
-	/// Le cartelle di Reasonance dentro il progetto (gli allegati, la cartella-plugin di Antigravity) non contano.
+	/// Le cartelle di Reasonance dentro il progetto (gli allegati, la cartella-plugin di Antigravity, il file della chat) non contano.
 	#[test]
 	fn le_cartelle_di_reasonance_non_contano() {
 		let (c, r) = prova("nostre");
@@ -1410,6 +1412,8 @@ mod tests {
 		let punto = foto(&r, &c);
 		scrivi(&c, &format!("{}/img-0.png", crate::media::CARTELLA_ALLEGATI), "png");
 		scrivi(&c, ".agents/plugins/reasonance/plugin.json", "{}");
+		// il file della chat (#345): scritto a ogni cambio d'AI, non è un file cambiato del progetto
+		scrivi(&c, ".reasonance/chat/pagina-ab12cd34.md", "# Pagina");
 		let pn = anteprima(&r, c.to_str().unwrap(), &punto, LIMITI).unwrap();
 		assert!(pn.vuoto(), "{pn:?}");
 	}

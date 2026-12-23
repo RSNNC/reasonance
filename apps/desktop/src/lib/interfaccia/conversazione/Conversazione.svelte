@@ -18,8 +18,10 @@
 	import Conferma from '../../aspetto/Conferma.svelte';
 	import { createAdapter } from '../../transport/adapter';
 	import type { UiMessage } from '../../chat/types';
+	import type { SessioneAi, SessioniAi } from '../../chat/sessioniAi';
 	import {
 		accountDellaScelta,
+		chiaveAi,
 		cliDellaScelta,
 		type ModelSelection
 	} from '../../chat/modelSelection';
@@ -39,7 +41,7 @@
 	} from '../../chat/turno.svelte';
 	import { mettiProgetto } from '../../file/contesto';
 	import { mostraNellaCartella } from '../../file/apri';
-	import { durata, ridotto } from '../../aspetto/movimento';
+	import { durata, ridotto, scendiInFondo } from '../../aspetto/movimento';
 	import { annuncia } from '../../annunci.svelte';
 	import { arrivoDellaCasa, primaVolta } from '../../aspetto/arrivo';
 	import {
@@ -50,7 +52,7 @@
 		tieniFermaLaCasa
 	} from '../../aspetto/passaggi';
 	import type { EsempiDellaCasa, StatoProgetto } from '../../lavoro/progetto';
-	import { sale } from '../../aspetto/transizioni';
+	import { esceInAltezza, sale } from '../../aspetto/transizioni';
 	import * as ripristino from '../../file/ripristino.svelte';
 	import { ora as oraDi } from '../../chat/ore';
 	import Testata from './Testata.svelte';
@@ -68,11 +70,13 @@
 	import { m } from '../../paraglide/messages.js';
 	import { SEGNI, SEGNO, dividi, pezzi } from '../Frase.svelte';
 	import ConfermaAnnullo from './ConfermaAnnullo.svelte';
+	import RigaCambio from './RigaCambio.svelte';
 
 	let {
 		adapter = createAdapter(),
 		initialMessages,
 		sessionId,
+		sessioni,
 		projectDir,
 		modelSel,
 		livello,
@@ -88,7 +92,7 @@
 		onTogliParte,
 		prendiParti,
 		anteprima = false,
-		onSessionId,
+		onSessione,
 		onFirstMessage,
 		onModelSel,
 		onLivello,
@@ -111,8 +115,10 @@
 		adapter?: Adapter;
 		/** La trascrizione iniziale (chat ripresa): la conversazione si rimonta a ogni chat (`{#key}`). */
 		initialMessages?: UiMessage[];
-		/** La sessione salvata: la conversazione riprende (`--resume`). */
+		/** La sessione salvata di una chat di prima del #345: la conversazione riprende (`--resume`). */
 		sessionId?: string;
+		/** Una sessione per ogni AI che ha lavorato nella chat, e fin dove ha visto la chat (#345). */
+		sessioni?: SessioniAi;
 		projectDir?: string;
 		/** Il modello fissato sulla chat; assente = chat nuova, si sceglie dal menu. */
 		modelSel?: ModelSelection;
@@ -141,7 +147,8 @@
 			(() => { nomi: string[]; contesto: string; immagini: ImageAttachment[] } | null) | undefined;
 		/** C'è un'anteprima pronta da guardare. */
 		anteprima?: boolean;
-		onSessionId?: (id: string) => void;
+		/** Una sessione di un'AI della chat è partita o ha visto di più (#345): la chat la ricorda per chiave d'AI. */
+		onSessione?: (chiave: string, sessione: SessioneAi) => void;
 		onFirstMessage?: (text: string) => void;
 		onModelSel?: (sel: ModelSelection) => void;
 		onLivello?: (livello: string) => void;
@@ -179,17 +186,21 @@
 					adapter,
 					initialMessages,
 					sessionId,
+					sessioni,
 					chatKey,
 					// le notifiche del sistema dicono il nome del lavoro come lo conosce la persona (#355)
 					nomeDelLavoro: (): string => cartellaNome || titolo,
+					// il file della chat nel progetto (#345): il titolo della chat e il nome del progetto come li conosce la persona
+					titolo: (): string => titolo,
+					progetto: (): string => cartellaNome,
 					get projectDir() {
 						return projectDir;
 					},
 					get modelSel() {
 						return modelSel;
 					},
-					get onSessionId() {
-						return onSessionId;
+					get onSessione() {
+						return onSessione;
 					},
 					get onFirstMessage() {
 						return onFirstMessage;
@@ -443,6 +454,8 @@
 		requestAnimationFrame(() => {
 			inFondoInAttesa = false;
 			if (!lista || !(agganciatoAlFondo || inFondoComunque)) return;
+			// la riga di un'altra AI porta giù la lista da sé, con il tempo e la curva della riga (#345): qui non si salta
+			if (performance.now() < passaggioScendeFinoA) return;
 			// il turno nuovo porta la conversazione in fondo scorrendo, come il percorso (`scrollTo` smooth): prima saltava (b1)
 			const morbido =
 				inFondoComunque &&
@@ -749,6 +762,103 @@
 		turno.contesto ? [turno.contesto.frase, turno.contesto.numeri].filter(Boolean).join(' ') : ''
 	);
 
+	// ---------- Un'altra AI nella stessa chat (#345) ----------
+	/** «Continua con un'altra AI»: il comando da cui si è aperto il menu; Esc ci riporta il fuoco (giudizio, 5), e il cambio lo dà al comando che serve. */
+	let continuaDa = $state<HTMLElement | null>(null);
+	let escDaContinua = false;
+	/** Il passaggio è stato scelto dal menu aperto da «Continua…»: a cambio fatto il fuoco va al comando che ora serve («Riprova la stessa domanda»). */
+	let fuocoAlRiprova = false;
+	function continuaConUnAltraAi(da: HTMLElement): void {
+		continuaDa = da;
+		menuAi = true;
+	}
+	$effect(() => {
+		if (!menuAi) {
+			const da = untrack(() => continuaDa);
+			const esc = escDaContinua;
+			escDaContinua = false;
+			if (da) {
+				continuaDa = null;
+				if (esc)
+					setTimeout(() => {
+						if (da.isConnected) da.focus({ preventScroll: true });
+					}, 0);
+			}
+			return;
+		}
+		if (!untrack(() => continuaDa)) return;
+		const k = (e: KeyboardEvent) => {
+			if (e.key === 'Escape') escDaContinua = true;
+		};
+		addEventListener('keydown', k, true);
+		return () => removeEventListener('keydown', k, true);
+	});
+	/** La scelta dal menu: se il menu era aperto da «Continua…», lo si ricorda per il fuoco di dopo. */
+	function scegliDalMenu(id: string): void {
+		fuocoAlRiprova = !!continuaDa;
+		turno.scegliModello(id);
+	}
+	/** «Preparo la chat per Codex…» si vede solo se dura più di un attimo (`--t-attimo`): di solito la scelta e il file sono locali e non c'è tempo. */
+	let preparaVisibile = $state(false);
+	$effect(() => {
+		const p = turno.passaggio;
+		if (!p || p.stato !== 'prepara') {
+			preparaVisibile = false;
+			return;
+		}
+		const t = setTimeout(() => (preparaVisibile = true), durata('--t-attimo'));
+		return () => clearTimeout(t);
+	});
+	/** La riga del passaggio in fondo alla chat, finché la domanda che la porta non c'è: nasce da una scelta, e sale come la gemella. */
+	const rigaInFondo = $derived.by(() => {
+		const r = turno.rigaDelPassaggio;
+		return r && (r.passaggio.stato !== 'prepara' || preparaVisibile) ? r : null;
+	});
+	/** La lista scende in fondo con la riga, nello stesso tempo e con la stessa curva (non salta di colpo, non scorre per mezzo secondo da sé). */
+	let passaggioScendeFinoA = 0;
+	let rigaVista = false;
+	$effect(() => {
+		const c = !!rigaInFondo;
+		untrack(() => {
+			const nuova = c && !rigaVista;
+			rigaVista = c;
+			if (!nuova || !lista || !agganciatoAlFondo) return;
+			passaggioScendeFinoA = performance.now() + durata('--t-medio') + 100;
+			void tick().then(() => lista && scendiInFondo(lista));
+		});
+	});
+	/** Il passaggio non riuscito cresce dopo che la lista è scesa: la riga resta tutta in vista sopra il campo. */
+	$effect(() => {
+		if (turno.passaggio?.stato !== 'non-riuscito' || !lista) return;
+		void tick().then(() => {
+			if (!lista) return;
+			scendiInFondo(lista);
+			lista
+				.querySelector<HTMLElement>('[data-cambio-ai][data-stato="non-riuscito"]')
+				?.scrollIntoView({ block: 'nearest' });
+		});
+	});
+	/** A cambio fatto da «Continua con un'altra AI» il fuoco va al comando che ora serve: «Riprova la stessa domanda» nella scheda del limite. */
+	$effect(() => {
+		if (turno.passaggio?.stato !== 'fatto' || !fuocoAlRiprova) return;
+		fuocoAlRiprova = false;
+		setTimeout(() => {
+			const comando = lista?.querySelector<HTMLElement>('.errore-scheda [data-riprova-primario]');
+			comando?.focus({ preventScroll: true });
+			comando?.scrollIntoView({ block: 'nearest' });
+		}, 120);
+	});
+	/** «Apri la chat salvata»: il file si riscrive con tutto fino a questo momento e si apre dove si aprono i file del progetto. */
+	async function apriLaChatSalvata(): Promise<void> {
+		const percorso = await turno.aggiornaIlFile();
+		if (percorso) onFile?.(percorso);
+	}
+	/** «Riprova» sulla riga del passaggio non riuscito: il fuoco va al campo, dove si continua (al tocco no: non apre la tastiera). */
+	function riprovaIlPassaggio(): void {
+		turno.riprovaIlPassaggio();
+		if (!matchMedia('(pointer: coarse)').matches) campoEl?.fuoco();
+	}
+
 	// ---------- «Guarda com'era» (#387) ----------
 	/** Il punto della linea, guardato: il risultato torna a com'era in quel momento (la linea sa disegnare solo il suo). */
 	function guardaPunto(p: PuntoLinea): void {
@@ -891,7 +1001,12 @@
 			{@const t = el.t}
 			{@const ultimoTurno = el.k === turni.length - 1}
 			{@const cambio = t.domanda ? turno.cambioDiModello(t.i) : null}
-			{#if cambio}
+			{@const aiTurno = turno.aiDelTurno(t.domanda, t.risposta)}
+			{@const selTurno = turno.sceltaDelTurno(t.domanda, t.risposta)}
+			{#if cambio?.ai}
+				<!-- un'altra AI o un altro account (#345): la riga a due livelli, che la domanda ha salvato -->
+				<RigaCambio riga={cambio.ai} onApri={() => void apriLaChatSalvata()} />
+			{:else if cambio}
 				<li class="evento-riga evento-riga--modello">
 					{#if cambio.livello}<span
 							>{#each pezzi(m.chat_turno_da_qui_risponde_livello( { chi: SEGNI[0], livello: SEGNI[1] } )) as p, k (k)}{#if p.segno === 0}<b
@@ -910,7 +1025,7 @@
 				inizio={ultimoTurno ? (turno.inizioTurno ?? turno.ultimaDomanda) : undefined}
 				nuovo={!turniDiPrima.has(t.domanda?.id ?? t.risposta?.id)}
 				arrivaDopo={primaVista ? 'uscita' : undefined}
-				nomeAi={turno.ai.nome}
+				nomeAi={aiTurno.nome}
 				modello={t.risposta ? turno.modelloDellaRisposta(t.risposta) : ''}
 				frase={turno.workingPhrase}
 				anteprima={anteprima && !!t.risposta && t.risposta.id === rispostaConGuarda}
@@ -922,9 +1037,13 @@
 				interrottaUltima={ultimoTurno && !turno.streaming}
 				inAttesa={!!turno.domandaInSospeso && t.risposta?.id === turno.messages.at(-1)?.id}
 				senzaPunto={!!t.risposta && t.risposta.id === primaSenzaPunto}
-				cliAccesso={cliDellaScelta(turno.selezione)}
-				accountAccesso={accountDellaScelta(turno.selezione)}
-				nomeAccount={turno.ai.account}
+				cliAccesso={cliDellaScelta(selTurno)}
+				accountAccesso={accountDellaScelta(selTurno)}
+				nomeAccount={aiTurno.account}
+				altraAiOra={!!selTurno &&
+					!!turno.selezione &&
+					chiaveAi(selTurno) !== chiaveAi(turno.selezione)}
+				onContinua={continuaConUnAltraAi}
 				onAnnuncia={turno.annuncia}
 				onFerma={turno.ferma}
 				onPausa={turno.pausa}
@@ -991,14 +1110,21 @@
 		<!-- «Resta poco con Claude» (#354, `percorso-v1.8.39`): la riga calma di «La chat è quasi piena», una volta per finestra e per
 		     rinnovo. Dice quanto resta e quando inizia il prossimo periodo, e che si può continuare con un'altra AI. Mai un blocco, mai
 		     un conto alla rovescia: la chat continua com'era. Al 100% c'è l'errore del limite. -->
-		<li class="avviso-chat" data-avviso-quota in:sale>
+		<li class="avviso-chat" data-avviso-quota in:sale out:esceInAltezza>
 			<div class="avviso-chat__carta" role="status">
 				<p class="avviso-chat__titolo">{m.quota_avviso_titolo({ nome: avviso.nome })}</p>
 				<p class="avviso-chat__testo">
 					{testoDellAvviso(avviso.finestra, avviso.etichetta)}
 				</p>
 				<div class="avviso-chat__comandi">
-					<button type="button" class="comando comando--discreto" onclick={onNuovaChat}
+					<!-- #345: prima continuare nella stessa chat con un'altra AI (apre «Chi lavora con te» sul gruppo delle AI), poi la chat nuova -->
+					<button
+						type="button"
+						class="comando"
+						data-continua-altra
+						onclick={(e) => continuaConUnAltraAi(e.currentTarget)}
+						>{m.conversazione_continua_altra_ai()}</button
+					><button type="button" class="comando comando--discreto" onclick={onNuovaChat}
 						>{m.conversazione_apri_chat_nuova()}</button
 					>{@render oraAvviso()}
 				</div>
@@ -1037,6 +1163,20 @@
 				{/if}
 			</div>
 		</li>
+	{/if}
+	{#if rigaInFondo}
+		<!-- la scelta di un'altra AI o di un altro account, finché la richiesta che la porta non c'è (#345): la riga arriva subito, e alla domanda
+		     lascia il posto alla sua (la stessa, salvata sulla domanda) -->
+		<RigaCambio
+			riga={rigaInFondo.riga}
+			stato={rigaInFondo.passaggio.stato}
+			da={rigaInFondo.da}
+			motivo={rigaInFondo.passaggio.motivo}
+			arriva
+			onApri={() => void apriLaChatSalvata()}
+			onRiprova={riprovaIlPassaggio}
+			onDettagli={() => ui.apriRegistro(rigaInFondo?.passaggio.registro ?? null)}
+		/>
 	{/if}
 </ol>
 
@@ -1207,14 +1347,16 @@
 	bind:aperto={menuAi}
 	ancora={ancoraAi}
 	opzioni={turno.modelOptions}
-	scelto={turno.selectedModelId}
+	scelto={turno.sceltoNelMenu}
+	usate={turno.aiUsate}
+	sulleAi={!!continuaDa}
 	aiDellaChat={turno.aiFissa ? turno.ai.chiave : undefined}
 	{spazio}
 	inUso={turno.modelloAutomatico}
 	livelli={turno.livelliMostrati}
 	livello={turno.livello}
 	onLivello={turno.scegliLivello}
-	onScegli={turno.scegliModello}
+	onScegli={scegliDalMenu}
 	onCollega={() => ui.apriImpostazioni('ai')}
 	onDaCollegare={(cli, account) => ui.apriCollega(cli, null, account)}
 	onDaAggiornare={turno.daAggiornare}

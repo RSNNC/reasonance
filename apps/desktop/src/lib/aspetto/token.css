@@ -220,6 +220,7 @@
   --t-avviso: 5200ms;  /* scelta (giro 5, #376): quanto resta un avviso che passa, da leggere con calma una frase e un comando (R01 tiene il suo finché non lo si chiude; qui passa da sé); è il tempo dell'app (Avvisi.svelte) */
   --t-avviso-ripresa: 1200ms; /* scelta (#432): il tempo minimo che resta a un avviso quando il puntatore esce o il fuoco va via, per vederlo andar via dopo averlo lasciato; è il tempo dell'app (Avvisi.svelte, max(1200, resta)) */
   --t-avviso-breve: 2600ms; /* scelta (#436): quanto resta un avviso che conferma un gesto e non chiede niente («Indirizzo copiato»): si legge in un colpo d'occhio; è il tempo dell'app (chat/markdown.ts, dura: 2600) */
+  --t-attimo: var(--t-dissolvenza); /* scelta (#345): quanto aspetta il passaggio a un'altra AI prima di dire «Passo la chat fin qui a …» (la scelta e il file sono locali: di solito finisce prima e la riga arriva già fatta); lo stesso tempo dell'opacità di ciò che entra, sotto il quale un'attesa non si nota */
   --curva-standard: cubic-bezier(0.4, 0, 0.2, 1);   /* fonte: base (16 riferimenti) */
   --curva-entrata: cubic-bezier(0.22, 1, 0.36, 1);  /* fonte: base (R20, R21, R23) */
   --curva-arrivo: cubic-bezier(0.25, 1, 0.5, 1);    /* fonte: base (R19, R21) */

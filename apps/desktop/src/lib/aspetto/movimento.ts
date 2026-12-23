@@ -131,3 +131,29 @@ export function scorriDaDovEra(
 		{ duration: ms, easing: token(opzioni.curva ?? '--curva-standard', el) || 'ease' }
 	);
 }
+
+/**
+ * La lista che scende in fondo nello stesso tempo e con la stessa curva di ciò che le è appena arrivato (la riga del cambio d'AI, #345): scorrere da sé
+ * con `smooth` durava ~500 ms, saltare di colpo spostava tutta la chat in un fotogramma (`percorso-v1.8.45`, misure/mv-6, mv-7). Tempo e curva dai token;
+ * con meno movimento si salta in fondo. Chi legge più su non si tocca (lo decide chi chiama).
+ */
+export function scendiInFondo(
+	el: HTMLElement,
+	opzioni: { tempo?: string; curva?: string } = {}
+): void {
+	const da = el.scrollTop;
+	const a = el.scrollHeight - el.clientHeight;
+	const ms = durata(opzioni.tempo ?? '--t-medio', el);
+	if (ridotto() || !ms || a <= da) {
+		el.scrollTop = a;
+		return;
+	}
+	const f = curva(opzioni.curva ?? '--curva-entrata', el);
+	const t0 = performance.now();
+	const passo = (adesso: number) => {
+		const k = Math.min(1, (adesso - t0) / ms);
+		el.scrollTop = da + (el.scrollHeight - el.clientHeight - da) * f(k);
+		if (k < 1) requestAnimationFrame(passo);
+	};
+	requestAnimationFrame(passo);
+}

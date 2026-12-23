@@ -123,6 +123,29 @@ export type UiBlock =
 	| ImageUiBlock
 	| FileUiBlock;
 
+/**
+ * Ciò che la riga «Da qui risponde …» dice, salvato sulla domanda che porta la chat a un'altra AI o a un altro account (#345): così
+ * riaprendo la chat la riga resta uguale. L'AI e il modello sono quelli della `scelta` della domanda.
+ */
+export interface PassaggioSalvato {
+	/** Quando è stato fatto il passaggio (ms epoch): l'ora della riga. */
+	at: number;
+	/** L'AI era già stata usata in questa chat: la riga dice «di nuovo» e che ha ricevuto solo ciò che è successo intanto. */
+	ritorno?: true;
+	/** La chat intera sta in un file del progetto (`.reasonance/chat/<nome>.md`): la riga lo dice e lo offre. */
+	file?: true;
+}
+
+/** Che cosa ha ricevuto l'AI nuova, come lo dice la riga: la chat intera dal file, solo ciò che è successo intanto, o le parti principali senza file. */
+export type Ricevuto = 'tutto' | 'intanto' | 'senza-file';
+
+export function ricevutoDi(p: {
+	ritorno?: boolean | undefined;
+	file?: boolean | undefined;
+}): Ricevuto {
+	return p.ritorno ? 'intanto' : p.file ? 'tutto' : 'senza-file';
+}
+
 export interface UiMessage {
 	id: string;
 	role: 'user' | 'assistant';
@@ -142,6 +165,8 @@ export interface UiMessage {
 	/** La scelta del modello con cui è partito il turno (`sub:sonnet`, `api:groq:llama…`), sulla domanda e sulla
 	 *  risposta: il modello si cambia nella chat (#350), quindi ogni messaggio ricorda il suo. */
 	scelta?: string;
+	/** Solo sulle domande che portano la chat a un'altra AI o a un altro account (#345): ciò che la riga del cambio dice. */
+	passaggio?: PassaggioSalvato;
 	/** Solo sulle domande di una CLI: il livello di ragionamento con cui è partito il turno (`high`, `xhigh`…), se non era «Decide l'AI» (#417). */
 	livello?: string;
 	/** Solo sulle domande: il livello scelto non c'era nel modello e il turno è partito col livello di serie che la CLI dice per quel modello (`medium`): la riga

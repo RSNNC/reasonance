@@ -1,11 +1,13 @@
 <!--
 	«Chi lavora con te» (design system, #menu-ai): sale dall'AI nella frase della testata. Le AI del computer sopra,
 	quelle con una chiave sotto; ognuna con il suo stato in parole. L'AI di adesso porta i suoi modelli come scelte con la
-	spunta. In una chat già cominciata (#350) le altre AI dicono che cosa succede: «apre una chat nuova»; un'AI da
-	collegare offre «Collega», una da aggiornare «Come si aggiorna». In fondo lo spazio della chat e «Collega un'altra
-	AI». Un'AI con più account (#373, C28) ha una riga per account, come ogni AI ha la sua: l'account della chat è il primo e
-	porta i modelli (P19: come nel disegno, non a metà elenco), gli altri dicono «apre una chat nuova» a chat cominciata, o
-	«Collega» se manca l'accesso.
+	spunta. In una chat già cominciata le altre AI dicono che cosa succede se le si sceglie (#345: la chat continua con
+	lei, e nessuna chiede conferma): «riceve le parti principali della chat», o «riceve ciò che è successo intanto» se
+	hanno già lavorato nella chat; un'AI da collegare offre «Collega», una da aggiornare «Come si aggiorna». In fondo lo spazio
+	della chat e «Collega un'altra AI». Un'AI con più account (#373, C28) ha una riga per account, come ogni AI ha la sua:
+	l'account della chat è il primo e porta i modelli (P19: come nel disegno, non a metà elenco), gli altri dicono lo stesso a
+	chat cominciata, o «Collega» se manca l'accesso. Scelta un'altra AI il menu esce con le righe di prima: si riscrive quando
+	è uscito (`percorso-v1.8.45`: il blocco non diventa Codex mentre sfuma).
 -->
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
@@ -25,6 +27,8 @@
 	} from '../../transport/ai';
 	import type { CliId } from '../../transport/cli';
 	import { quota } from '../../transport/quota.svelte';
+	import { quantoMancaAUscire } from '../../aspetto/transizioni';
+	import { chiaveAi } from '../../chat/modelSelection';
 	import Quota from '../quota/Quota.svelte';
 	import StatoDellaRiga from '../quota/StatoDellaRiga.svelte';
 	import { m } from '../../paraglide/messages.js';
@@ -35,6 +39,8 @@
 		opzioni,
 		scelto,
 		aiDellaChat,
+		usate = [],
+		sulleAi = false,
 		spazio = '',
 		inUso = '',
 		livelli = [],
@@ -51,6 +57,10 @@
 		scelto: string;
 		/** La chiave dell'AI di una chat già cominciata (`sub`, `cli:codex`); assente = si sceglie qualunque AI. */
 		aiDellaChat?: string | undefined;
+		/** Le AI (e gli account) che hanno già lavorato nella chat, per chiave: dicono «riceve ciò che è successo intanto». */
+		usate?: readonly string[];
+		/** Il menu è stato aperto da «Continua con un'altra AI» (la carta «Resta poco», il limite): il fuoco va alla prima AI dopo quella in uso. */
+		sulleAi?: boolean;
 		/** Lo spazio della chat in parole («C'è ancora molto spazio in questa chat.»), quando si sa. */
 		spazio?: string;
 		/** Con «Automatico»: il modello che risponde davvero («Opus 5.5»), appena la CLI lo dice (#202). */
@@ -68,6 +78,34 @@
 		onDaCollegare?: ((cli: CliId, account?: string) => void) | undefined;
 		onDaAggiornare?: ((cli: CliId) => void) | undefined;
 	} = $props();
+
+	/**
+	 * Scelta un'altra AI, il menu esce con ciò che aveva davanti: la scelta e l'AI della chat cambiano subito (la testata passa a lei), e il
+	 * blocco con i modelli non deve diventare quello nuovo mentre sfuma. Si riscrive quando il menu è uscito. Fra due modelli della stessa
+	 * AI non cambia niente: la spunta si sposta subito, com'è sempre stato.
+	 */
+	let sceltoVisto = $state(untrack(() => scelto));
+	let aiVista = $state(untrack(() => aiDellaChat));
+	const chiaveDi = (id: string): string | undefined => {
+		const o = opzioni.find((x) => x.id === id);
+		return o ? chiaveAi(o.selection) : undefined;
+	};
+	$effect(() => {
+		const nuovo = scelto;
+		const ai = aiDellaChat;
+		untrack(() => {
+			if (aperto || chiaveDi(nuovo) === chiaveDi(sceltoVisto) || !chiaveDi(sceltoVisto)) {
+				sceltoVisto = nuovo;
+				aiVista = ai;
+			}
+		});
+		if (aperto) return;
+		const t = setTimeout(() => {
+			sceltoVisto = nuovo;
+			aiVista = ai;
+		}, quantoMancaAUscire() + 30);
+		return () => clearTimeout(t);
+	});
 
 	const ora = $derived(famiglie(opzioni));
 	/**
@@ -96,7 +134,7 @@
 	 * sta dove sta l'AI, e gli altri account le vengono dietro). Le altre AI restano dove sono.
 	 */
 	function accountDellaChatPerPrimo(voci: FamigliaAi[]): FamigliaAi[] {
-		const i = voci.findIndex((f) => f.opzioni.some((o) => o.id === scelto));
+		const i = voci.findIndex((f) => f.opzioni.some((o) => o.id === sceltoVisto));
 		const att = voci[i];
 		if (!att || !att.account) return voci;
 		const cli = cliDellaFamiglia(att.chiave);
@@ -116,6 +154,29 @@
 			{ nome: m.menu_chi_con_una_chiave(), voci: tutte.filter((x) => x.gruppo === 'chiave') }
 		].filter((g) => g.voci.length)
 	);
+
+	/**
+	 * «Continua con un'altra AI» (la carta «Resta poco», l'errore del limite) apre il menu sul gruppo delle AI: il fuoco va alla prima riga dopo
+	 * quella in uso che si può scegliere (non un'AI da collegare o da aggiornare), portata in vista; non sul modello scelto, che non serve a chi
+	 * vuole cambiare AI (giudizio, 5). Il fuoco di serie del menu lo dà `Menu`: qui si sposta subito dopo.
+	 */
+	$effect(() => {
+		if (!aperto || !sulleAi) return;
+		const chiave = gruppi
+			.flatMap((g) => g.voci)
+			.find(
+				(f) => !f.opzioni.some((o) => o.id === sceltoVisto) && !f.daCollegare && !f.daAggiornare
+			)?.chiave;
+		if (!chiave) return;
+		const t = setTimeout(() => {
+			const riga = document.querySelector<HTMLElement>(
+				`#menu-ai [data-ai="${CSS.escape(chiave)}"]`
+			);
+			riga?.focus({ preventScroll: true });
+			riga?.scrollIntoView({ block: 'nearest' });
+		}, 60);
+		return () => clearTimeout(t);
+	});
 
 	function chiudi(): void {
 		aperto = false;
@@ -181,7 +242,7 @@
 		// «Collega» di un account, a chat cominciata (P19, giudizio 9): la chat non si lascia per collegarlo, come nel disegno
 		// (`data-collega-ai`: apre Collega e basta). Prima si apriva una chat nuova subito, con l'account di sempre nella frase
 		// finché il collegamento non finiva. Collegato, la sua riga dirà «apre una chat nuova».
-		if (f.daCollegare && f.account && cli && aiDellaChat) {
+		if (f.daCollegare && f.account && cli && aiVista) {
 			chiudi();
 			onDaCollegare?.(cli, accountDellaFamiglia(f.chiave) ?? undefined);
 			return;
@@ -196,8 +257,8 @@
 	{#each gruppi as g (g.nome)}
 		<p class="menu__gruppo">{g.nome}</p>
 		{#each g.voci as f (f.chiave)}
-			{@const dentro = f.opzioni.some((o) => o.id === scelto)}
-			{@const altrove = !!aiDellaChat && f.chiave !== aiDellaChat}
+			{@const dentro = f.opzioni.some((o) => o.id === sceltoVisto)}
+			{@const altrove = !!aiVista && f.chiave !== aiVista}
 			{#if dentro && !f.daAggiornare}
 				<div class="menu__voce menu__voce--ai">
 					<span
@@ -220,7 +281,7 @@
 								<button
 									type="button"
 									role="radio"
-									aria-checked={o.id === scelto}
+									aria-checked={o.id === sceltoVisto}
 									class="menu__modello"
 									onclick={() => scegli(o.id)}>{nomeModello(o)}<Icona nome="spunta" /></button
 								>
@@ -258,11 +319,14 @@
 					{/if}
 				</div>
 			{:else}
-				<button type="button" class="menu__voce" onclick={() => tocca(f)}
+				<button type="button" class="menu__voce" data-ai={f.chiave} onclick={() => tocca(f)}
 					><span><b>{f.nome}</b><StatoDellaRiga testo={stato(f)} ferma={!!fermaFino(f)} /></span
 					>{#if f.daAggiornare}<span class="menu__nota">{m.menu_chi_come_si_aggiorna()}</span
 						>{:else if f.daCollegare}<span class="menu__nota">{m.menu_chi_collega()}</span
-						>{:else if altrove}<span class="menu__nota">{m.menu_chi_apre_una_chat_nuova()}</span
+						>{:else if altrove}<span class="menu__nota"
+							>{usate.includes(f.chiave)
+								? m.menu_chi_riceve_intanto()
+								: m.menu_chi_riceve_la_chat()}</span
 						>{/if}{#if f.account && !f.daCollegare && !f.daAggiornare && cliDellaFamiglia(f.chiave)}<Quota
 							cli={cliDellaFamiglia(f.chiave)!}
 							account={accountDellaFamiglia(f.chiave)}

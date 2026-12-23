@@ -136,6 +136,49 @@ export function sale(nodo: Element): TransitionConfig {
 	};
 }
 
+/**
+ * Una riga della conversazione che nasce da un gesto (la riga del cambio d'AI, #345, `percorso-v1.8.45`): sale e sfuma come la riga del cambio di modello, in `--t-medio`
+ * (300 ms) con `--curva-entrata`: la riga è alta tre righe e la lista scende di più, e con `--t-entrata` tutto durava più del doppio della gemella.
+ */
+export function saleMedio(nodo: Element): TransitionConfig {
+	const t = durata('--t-medio', nodo);
+	const su = spostamento('--spostamento-entrata', nodo);
+	const c = curva('--curva-entrata', nodo);
+	return {
+		duration: t,
+		css: (p) => {
+			const v = c(p);
+			const y = (1 - v) * su;
+			return `opacity: ${v};${y ? ` transform: translateY(${y}px);` : ''}`;
+		}
+	};
+}
+
+/**
+ * Una carta che se ne va perché ciò che diceva non vale più («Resta poco» a cambio fatto, #345): l'altezza e l'opacità scendono insieme, in `--t-uscita` con `--curva-sfuma-via`,
+ * e lo spazio che occupava si chiude (i margini e i riempimenti con lei). Nessuno spostamento: sfuma sul posto.
+ */
+export function esceInAltezza(nodo: Element): TransitionConfig {
+	const t = durata('--t-uscita', nodo);
+	const c = curva('--curva-sfuma-via', nodo);
+	const el = nodo as HTMLElement;
+	const alto = el.getBoundingClientRect().height;
+	const stile = getComputedStyle(el);
+	const margine = [parseFloat(stile.marginTop) || 0, parseFloat(stile.marginBottom) || 0];
+	const riempimento = [parseFloat(stile.paddingTop) || 0, parseFloat(stile.paddingBottom) || 0];
+	return {
+		duration: t,
+		css: (p) => {
+			const v = c(p);
+			return (
+				`overflow: hidden; opacity: ${v}; height: ${alto * v}px; ` +
+				`margin-top: ${margine[0]! * v}px; margin-bottom: ${margine[1]! * v}px; ` +
+				`padding-top: ${riempimento[0]! * v}px; padding-bottom: ${riempimento[1]! * v}px;`
+			);
+		}
+	};
+}
+
 /** Lo stesso comando che se ne va, come nel percorso: opacità e discesa insieme, in `--t-uscita` e con `--curva-uscita`. */
 export function scende(nodo: Element): TransitionConfig {
 	const t = durata('--t-uscita', nodo);

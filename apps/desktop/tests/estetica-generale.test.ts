@@ -64,7 +64,7 @@ describe('il limite d’uso (b3)', () => {
 		const con = spiegaErrore(riga, 'Claude', undefined, adesso);
 		expect(con).toContain('Hai raggiunto il limite del tuo abbonamento con Claude.');
 		expect(con).toContain(`Torna disponibile alle\u00a0${ora(finisce)}.`);
-		expect(con).toContain('in una chat nuova');
+		expect(con).toContain('continuare questa chat con un’altra AI');
 		const senza = spiegaErrore('429 Too Many Requests', 'Claude', undefined, adesso);
 		expect(senza).toContain('Hai raggiunto il limite del tuo abbonamento con Claude.');
 		expect(senza).not.toContain('Torna disponibile');
@@ -84,7 +84,7 @@ describe('il limite d’uso (b3)', () => {
 			const frase = spiegaErrore(r, 'Claude', undefined, adesso);
 			expect(frase).toContain('Hai raggiunto il limite del tuo abbonamento con Claude.');
 			expect(frase).not.toContain('Torna disponibile');
-			expect(frase).toContain('in una chat nuova');
+			expect(frase).toContain('continuare questa chat con un’altra AI');
 		}
 		// la stessa regola con l'account
 		expect(spiegaErrore(domani, 'Claude', 'lavoro@studio.it', adesso)).not.toContain(

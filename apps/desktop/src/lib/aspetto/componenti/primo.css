@@ -250,6 +250,9 @@
 /* la scheda d'errore nella colonna stretta (800×600): i comandi vanno a capo invece di uscire dalla colonna */
 .errore-scheda { min-width: 0; }
 .errore-scheda .comando { white-space: normal; text-align: start; }
+/* #345 (v1.8.44): anche i comandi della carta nella chat («Continua con un’altra AI», più lungo di «Apri una chat nuova») e della riga del cambio d'AI vanno a capo:
+   al telefono col testo al 200% il comando intero allargava la carta oltre il bordo dello schermo (porting/cambio-ai-345/foto/r6b.png) */
+.avviso-chat__comandi .comando, .evento-riga--cambio .comando { white-space: normal; text-align: start; }
 
 /* gli avvisi con due comandi (l'aggiornamento pronto, F18) */
 @media (max-width: 64rem) and (not ((max-width: 48rem) or ((max-height: 28rem) and (pointer: coarse)))) { /* alla finestra piccola l'avviso scende sotto la testata del risultato, per non coprirne i comandi (debole del giro 5) */

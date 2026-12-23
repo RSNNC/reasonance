@@ -536,7 +536,7 @@ describe('le parole: l’ora, il rinnovo, quanto resta', () => {
 	test('l’avviso parla della finestra, non dell’abbonamento, e dice come continuare', () => {
 		const f = { id: 'five_hour', tipo: 'cinque-ore' as const, resta: 18, rinnovo: al(23, 17) };
 		expect(testoDellAvviso(f, undefined, ADESSO)).toBe(
-			`Per queste 5 ore resta il 18%. Il prossimo periodo inizia alle${NBSP}17. Se raggiungi il limite, puoi aprire una chat nuova con un’altra AI.`
+			`Per queste 5 ore resta il 18%. Il prossimo periodo inizia alle${NBSP}17. Se raggiungi il limite, puoi continuare questa chat con un’altra AI.`
 		);
 		expect(testoDellAvviso(f, 'marta@casa.it', ADESSO)).toContain(
 			'resta il 18% sull’account marta@casa.it.'
@@ -558,7 +558,7 @@ describe('le parole: l’ora, il rinnovo, quanto resta', () => {
 		expect(testoDellAvviso(f, undefined, ADESSO)).not.toMatch(/abbonamento/);
 		overwriteGetLocale(() => 'en');
 		expect(testoDellAvviso(f, undefined, ADESSO)).toBe(
-			`You have 18% left for this 5-hour period. The next period starts at 5${NBSP}PM. If you reach the limit, you can open a new chat with another AI.`
+			`You have 18% left for this 5-hour period. The next period starts at 5${NBSP}PM. If you reach the limit, you can continue this chat with another AI.`
 		);
 	});
 });
@@ -579,14 +579,14 @@ describe('il limite raggiunto dice la stessa ora della misura', () => {
 	test('la frase dell’errore, in italiano e in inglese', () => {
 		const riga = `Claude AI usage limit reached|${secondi(al(23, 17))}`;
 		expect(spiegaErrore(riga, 'Claude', undefined, adesso)).toBe(
-			`Hai raggiunto il limite del tuo abbonamento con Claude. Torna disponibile alle${NBSP}17. Intanto puoi continuare con un'altra AI, in una chat nuova.`
+			`Hai raggiunto il limite del tuo abbonamento con Claude. Torna disponibile alle${NBSP}17. Intanto puoi continuare questa chat con un’altra AI.`
 		);
 		expect(spiegaErrore('429', 'Claude', 'marta@casa.it', adesso, al(23, 17))).toBe(
-			`Hai raggiunto il limite dell'account marta@casa.it con Claude. Torna disponibile alle${NBSP}17. Intanto puoi continuare con un altro account, o con un'altra AI, in una chat nuova.`
+			`Hai raggiunto il limite dell'account marta@casa.it con Claude. Torna disponibile alle${NBSP}17. Intanto puoi continuare questa chat con un altro account o con un’altra AI.`
 		);
 		overwriteGetLocale(() => 'en');
 		expect(spiegaErrore(riga, 'Claude', undefined, adesso)).toBe(
-			`You’ve reached the limit of your Claude subscription. You can use it again at 5${NBSP}PM. In the meantime, you can open a new chat with another AI.`
+			`You’ve reached the limit of your Claude subscription. You can use it again at 5${NBSP}PM. In the meantime, you can continue this chat with another AI.`
 		);
 	});
 });

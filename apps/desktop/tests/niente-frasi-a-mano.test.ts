@@ -27,6 +27,12 @@ const ECCEZIONI: {
 	perche: string;
 }[] = [
 	{
+		file: 'lib/chat/passaggio.ts',
+		testo: /./,
+		perche:
+			'Il testo che l’AI nuova riceve davanti alla prima richiesta dopo il cambio (#345): è per il modello, in inglese come ogni testo verso i modelli (`tests/verso-i-modelli.test.ts` lo guarda), e la persona non lo legge mai'
+	},
+	{
 		file: 'lib/chat/titolo-corto.ts',
 		testo: /./,
 		perche:

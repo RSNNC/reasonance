@@ -35,6 +35,7 @@
 	import type { ConfermaRitorno } from '../../chat/turno.svelte';
 	import type { UiMessage } from '../../chat/types';
 	import { annuncia } from '../../annunci.svelte';
+	import { fraseDelCambio } from '../../chat/cambioAi';
 	import { disegnaAdesso, figurinaDelPunto, foto, relativo, siPuo } from '../../file/comEra.svelte';
 	import { fileCambiati } from '../../file/ripristino.svelte';
 	import { preferences } from '../../preferences.svelte';
@@ -352,13 +353,21 @@
 		'accesso-perso': m.linea_segno_accesso_perso,
 		'senza-risposta': m.linea_segno_senza_risposta
 	};
+	/**
+	 * Il segno del cambio di chi risponde: per un altro modello le parole di sempre; per un'altra AI o un altro account (#345) la riga com'è nella
+	 * chat («Da qui risponde Codex · GPT-5.5»), nel titolo del segno e per il lettore.
+	 */
+	function frasePerIlCambio(p: PuntoLinea): string | undefined {
+		const c = p.cambio ? ui.cambio?.(p.indice) : null;
+		return c?.ai ? fraseDelCambio(c.ai) : undefined;
+	}
 	/** Il nome del punto per il lettore: le frasi, una dopo l'altra, e che cosa fa Invio. */
 	function etichettaSegno(p: PuntoLinea, ora: string): string {
 		const frasi = [
 			ora,
 			m.linea_segno_prima({ titolo: nomeDi(p.id) }),
 			stato[p.esito]?.() ?? '',
-			p.cambio ? m.linea_segno_cambio() : '',
+			p.cambio ? (frasePerIlCambio(p) ?? m.linea_segno_cambio()) : '',
 			p.tornato ? m.linea_segno_tornato() : '',
 			guardato === p.id ? m.linea_segno_guardato() : ''
 		].filter(Boolean);
@@ -792,7 +801,7 @@
 						style:--pos={pct(
 							Math.max(0, posto.pos[i]! - (posto.pos[i]! - (posto.pos[i - 1] ?? 0)) / 2)
 						)}
-						title={m.linea_cambio_titolo()}
+						title={frasePerIlCambio(p) ?? m.linea_cambio_titolo()}
 						aria-hidden="true"
 					></span>
 				{/if}

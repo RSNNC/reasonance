@@ -444,6 +444,7 @@
 					bind:this={conversazione}
 					initialMessages={store.current?.messages}
 					sessionId={store.current?.sessionId}
+					sessioni={store.current?.sessioni}
 					projectDir={store.current?.projectDir}
 					modelSel={store.current?.modelSel}
 					chatKey={id}
@@ -455,7 +456,7 @@
 					avvioInCorso={finestra.avvioInCorso}
 					esempi={finestra.esempi}
 					anteprima={!!previewStore.source}
-					onSessionId={(s) => store.setSessionId(id, s)}
+					onSessione={(chiave, s) => store.setSessioneAi(id, chiave, s)}
 					onFirstMessage={(t) => store.setTitleFromFirstMessage(id, t)}
 					onModelSel={(sel) => store.setModelSel(id, sel)}
 					livello={store.current?.livello}

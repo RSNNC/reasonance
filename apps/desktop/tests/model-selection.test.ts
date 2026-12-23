@@ -355,3 +355,20 @@ test('#350 il menu usa i modelli che ogni CLI ha detto; senza elenco quelli di s
 		'cli:codex:default'
 	]);
 });
+
+// #345 — la chiave dell'AI: con quella la chat ricorda la sessione di ogni AI. Non dipende dal modello, dipende dall'account.
+test('chiaveAi: Claude, le altre CLI e le chiavi API, col modello che non conta e l’account che sì', async () => {
+	const { chiaveAi } = await import('../src/lib/chat/modelSelection');
+	const { identita } = await import('../src/lib/transport/ai');
+	const sceglie = (id: string) => parseSelection(id)!;
+	expect(chiaveAi(sceglie('sub:opus'))).toBe('sub');
+	expect(chiaveAi(sceglie('sub:sonnet'))).toBe('sub');
+	expect(chiaveAi(sceglie('sub@p-2f9a1c00:opus'))).toBe('sub@p-2f9a1c00');
+	expect(chiaveAi(sceglie('cli:codex:gpt-5.5'))).toBe('cli:codex');
+	expect(chiaveAi(sceglie('cli:codex@p-8d03be00:gpt-5.5'))).toBe('cli:codex@p-8d03be00');
+	expect(chiaveAi(sceglie('api:openrouter:anthropic/claude-sonnet-4.5'))).toBe('api:openrouter');
+	expect(chiaveAi(null)).toBe('sub');
+	// è la stessa chiave dell'identità che il menu raggruppa
+	for (const id of ['sub:opus', 'sub@p-2f9a1c00:x', 'cli:codex:y', 'api:groq:llama'])
+		expect(identita(sceglie(id)).chiave).toBe(chiaveAi(sceglie(id)));
+});

@@ -15,6 +15,7 @@
 import { accorcia } from './nomi';
 import type { UiMessage } from './types';
 import { serializeSelection, type ModelSelection } from './modelSelection';
+import type { SessioneAi, SessioniAi } from './sessioniAi';
 import { CHIAVE_LOCALSTORAGE, type ArchivioChat } from './archivio';
 import { ricordaChat, ultimaChat } from '../lavoro/contesto';
 import { m } from '../paraglide/messages.js';
@@ -30,8 +31,17 @@ function haIlTitoloDiSerie(titolo: string): boolean {
 
 export interface Chat {
 	id: string;
-	/** id di sessione della CLI claude (per `--resume`); assente finché non parte il 1° turno */
+	/**
+	 * id di sessione dell'AI in uso (per `--resume`); assente finché non parte il 1° turno. Dal #345 la verità sono `sessioni`
+	 * (una per AI): questa ne è lo specchio per l'AI di adesso, e da sola (le chat di prima) vale per l'AI del `modelSel`.
+	 */
 	sessionId?: string;
+	/**
+	 * Una sessione per ogni AI che ha lavorato in questa chat (#345), per chiave d'AI (`sub`, `cli:codex`, `api:openrouter`,
+	 * con l'account dopo una chiocciola): l'id con cui riprende e fin dove ha visto la chat. Assente nelle chat di prima, che si
+	 * leggono con `sessioniDellaChat`.
+	 */
+	sessioni?: SessioniAi;
 	/** cartella di progetto della chat (cwd della CLI + base dei tool API); creata al 1° turno */
 	projectDir?: string;
 	/** modello scelto per la chat, FISSO dal 1° turno (canale+provider+modello) */
@@ -392,13 +402,27 @@ export class ChatStore {
 		this.programmaBozze();
 	}
 
-	/** Registra il sessionId della CLI per la chat (per il `--resume`). */
+	/** Registra il sessionId della CLI per la chat (per il `--resume`): la chat di una AI sola, come prima del #345. */
 	setSessionId(id: string, sessionId: string): void {
 		const c = this.chats.find((x) => x.id === id);
 		if (c && c.sessionId !== sessionId) {
 			c.sessionId = sessionId;
 			this.touch(id);
 		}
+	}
+
+	/**
+	 * La sessione di un'AI della chat e fin dove ha visto la chat (#345). Le altre AI restano com'erano: ognuna ha la sua. `sessionId`
+	 * (lo specchio) segue l'AI che ha parlato adesso, così chi legge la chat come prima trova la sessione dell'AI in uso.
+	 */
+	setSessioneAi(id: string, chiave: string, sessione: SessioneAi): void {
+		const c = this.chats.find((x) => x.id === id);
+		if (!c) return;
+		const prima = c.sessioni?.[chiave];
+		if (prima && prima.sessionId === sessione.sessionId && prima.visto === sessione.visto) return;
+		c.sessioni = { ...c.sessioni, [chiave]: { ...sessione } };
+		if (sessione.sessionId) c.sessionId = sessione.sessionId;
+		this.touch(id);
 	}
 
 	/** Rinomina la chat (titolo esplicito dell'utente). Vuoto → resta il titolo attuale. */

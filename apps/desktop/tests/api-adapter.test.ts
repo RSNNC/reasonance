@@ -286,10 +286,14 @@ test('switching: il canale del turno decide il trasporto, le sessioni avviate re
 	const apiSid = await sw.send({ prompt: 'b', channel: 'api' });
 	expect(apiSid).toBe('api-1');
 
-	// La sessione CLI continua sulla CLI in base al sessionId, a prescindere dal channel passato.
-	await sw.send({ prompt: 'c', sessionId: cliSid, channel: 'api' });
+	// La sessione CLI continua sulla CLI in base al sessionId quando il turno non dice dove vuole andare…
+	await sw.send({ prompt: 'c', sessionId: cliSid });
 	expect(cli.log).toEqual(['send:cli-1', 'send:cli-1']);
 	expect(api.log).toEqual(['send:api-1']);
+	// …ma se chiede un altro trasporto l'id non è di chi lo riceve (#345): la sessione parte nuova là, e l'id resta alla CLI.
+	await sw.send({ prompt: 'd', sessionId: cliSid, channel: 'api' });
+	expect(cli.log).toEqual(['send:cli-1', 'send:cli-1']);
+	expect(api.log).toEqual(['send:api-1', 'send:api-2']);
 
 	// interrupt e stop instradati al trasporto della sessione.
 	await sw.interrupt(cliSid);
@@ -316,6 +320,46 @@ test('#195 switching: una chat API ripresa (routes fredde) va all’API se porta
 	});
 	expect(api.log).toEqual(['send:api-sess-1']);
 	expect(cli.log).toEqual([]);
+});
+
+test('#345 switching: l’id di una sessione non va mai a un altro trasporto, nemmeno se il turno lo porta', async () => {
+	const claude = fakeAdapter('cli');
+	const api = fakeAdapter('api');
+	const codex = fakeAdapter('cdx');
+	const sw = new SwitchingAdapter({
+		subscription: claude.adapter,
+		api: api.adapter,
+		clis: { codex: codex.adapter }
+	});
+	const visti: Array<string | undefined> = [];
+	const spia = (a: { send: (o: { sessionId?: string }) => Promise<string> }) => {
+		const originale = a.send;
+		a.send = async (o) => {
+			visti.push(o.sessionId);
+			return originale(o);
+		};
+	};
+	spia(codex.adapter);
+
+	// Claude lavora: la sua sessione nasce sul suo trasporto
+	const sidClaude = await sw.send({ prompt: 'uno', channel: 'subscription' });
+	// la persona passa a Codex e il turno, per errore, porta ancora l'id di Claude: Codex non lo riceve come `--resume`
+	const sidCodex = await sw.send({
+		prompt: 'due',
+		channel: 'cli',
+		cli: 'codex',
+		sessionId: sidClaude
+	});
+	expect(visti).toEqual([undefined]);
+	expect(sidCodex).toBe('cdx-1');
+	expect(claude.log).toEqual(['send:cli-1']);
+
+	// e il ritorno a Claude con l'id di Claude continua la sua sessione, mai quella di Codex
+	await sw.send({ prompt: 'tre', channel: 'subscription', sessionId: sidClaude });
+	expect(claude.log).toEqual(['send:cli-1', 'send:cli-1']);
+	// l'id di Codex a Claude: stessa cosa all'inverso
+	await sw.send({ prompt: 'quattro', channel: 'subscription', sessionId: sidCodex });
+	expect(claude.log.at(-1)).not.toBe('send:cdx-1');
 });
 
 test('#209 switching: channel cli → trasporto della CLI per id; id ignoto = errore chiaro', async () => {

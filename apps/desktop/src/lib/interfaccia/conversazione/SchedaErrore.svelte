@@ -19,8 +19,10 @@
 		vero,
 		registro,
 		primo,
+		altro,
 		riprova,
 		riprovaDiscreto = false,
+		riprovaPrimario = false,
 		arrivo = false,
 		at
 	}: {
@@ -31,11 +33,15 @@
 		/** La sua riga del registro, se è di questa sessione. */
 		registro?: number | undefined;
 		/** Il recupero principale, se c'è («Collega Claude», «Riprova» dopo un nuovo accesso). */
-		primo?: { nome: string; fa: () => void } | undefined;
+		primo?: { nome: string; fa: (el: HTMLElement) => void } | undefined;
+		/** Un secondo recupero, comando normale dopo il primo («Apri una chat nuova» al limite d'uso, #345). */
+		altro?: { nome: string; fa: () => void } | undefined;
 		/** «Riprova la stessa domanda», solo sull'ultima richiesta. */
 		riprova?: (() => void) | undefined;
 		/** Dove c'è già un recupero più importante («Apri una chat nuova» al limite d'uso) «Riprova» è discreto (percorso, I2). */
 		riprovaDiscreto?: boolean;
+		/** «Riprova la stessa domanda» è il primo comando (#345: a cambio fatto rimanda la domanda all'AI nuova). */
+		riprovaPrimario?: boolean;
 		/** La scheda nasce adesso, mentre si guardava: sale e sfuma (giudizio b1), e il fuoco va al recupero (b7). */
 		arrivo?: boolean;
 		/** L'ora del turno (ms): va in fondo alla scheda, a destra. Senza, la scheda non ha ora (una scheda fuori da un turno). */
@@ -81,12 +87,25 @@
 <div class="errore-scheda" role="alert" use:scheda>
 	<p><b>{titolo}</b> {frase}{@render ora(true)}</p>
 	<div class="errore-scheda__comandi">
-		{#if primo}
-			<button type="button" class="comando comando--primario" onclick={primo.fa}
-				>{primo.nome}</button
+		{#if riprova && riprovaPrimario}
+			<button
+				type="button"
+				class="comando comando--primario"
+				data-riprova-primario
+				onclick={riprova}>{m.conversazione_errore_riprova()}</button
 			>
 		{/if}
-		{#if riprova}
+		{#if primo}
+			<button
+				type="button"
+				class="comando comando--primario"
+				onclick={(e) => primo.fa(e.currentTarget)}>{primo.nome}</button
+			>
+		{/if}
+		{#if altro}
+			<button type="button" class="comando" onclick={altro.fa}>{altro.nome}</button>
+		{/if}
+		{#if riprova && !riprovaPrimario}
 			<button
 				type="button"
 				class={['comando', riprovaDiscreto && 'comando--discreto']}

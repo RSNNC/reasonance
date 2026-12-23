@@ -5,7 +5,9 @@
 	puntinato sotto, che diventa pieno al passaggio. Al telefono «La pagina» apre il risultato a tutto schermo.
 -->
 <script lang="ts">
+	import { tick, untrack } from 'svelte';
 	import Icona from '../../aspetto/Icona.svelte';
+	import { durata, ridotto, token } from '../../aspetto/movimento';
 	import { TASTI, segnoNovita } from '../../aspetto/colonne.svelte';
 	import { m } from '../../paraglide/messages.js';
 	import { SEGNI, pezzi } from '../Frase.svelte';
@@ -57,6 +59,36 @@
 		onAi: () => void;
 		onAnteprima?: (() => void) | undefined;
 	} = $props();
+
+	/**
+	 * Il nome dell'AI nella frase cambia sfumando (#345, `percorso-v1.8.45`): sfuma fuori, il nome nuovo sfuma dentro, nello stesso tempo in cui
+	 * arriva la riga del cambio (`--t-rapido` per ognuna delle due metà). Con meno movimento cambia e basta.
+	 */
+	let nomeVisto = $state(untrack(() => ai));
+	let nomeEl = $state<HTMLElement>();
+	$effect(() => {
+		const nuovo = ai;
+		untrack(() => {
+			if (nuovo === nomeVisto) return;
+			if (ridotto() || !nomeEl) {
+				nomeVisto = nuovo;
+				return;
+			}
+			const t = durata('--t-rapido');
+			nomeEl.animate([{ opacity: 1 }, { opacity: 0 }], {
+				duration: t,
+				easing: token('--curva-sfuma-via')
+			}).onfinish = () => {
+				nomeVisto = nuovo;
+				void tick().then(() =>
+					nomeEl?.animate([{ opacity: 0 }, { opacity: 1 }], {
+						duration: t,
+						easing: token('--curva-dissolvenza')
+					})
+				);
+			};
+		});
+	});
 
 	/** «Lavoriamo nella cartella … con …»: la cartella e l'AI sono comandi dentro la frase, nell'ordine della lingua. */
 	const dove = $derived(
@@ -118,7 +150,10 @@
 					bind:this={ancoraAi}
 					aria-haspopup="dialog"
 					aria-expanded={menuAi}
-					onclick={onAi}>{ai}<LivelloInFrase {livello} /></button
+					onclick={onAi}
+					><span data-nome-ai bind:this={nomeEl}>{nomeVisto}</span><LivelloInFrase
+						{livello}
+					/></button
 				>
 			{:else}{p.testo}{/if}
 		{/each}

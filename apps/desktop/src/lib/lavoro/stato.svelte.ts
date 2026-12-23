@@ -7,6 +7,7 @@ import type { Snippet } from 'svelte';
 import { preferences, type PanelTab } from '../preferences.svelte';
 import { cheFaUnContenutoNuovo } from './colonne';
 import type { UiMessage } from '../chat/types';
+import type { CambioInStoria } from '../chat/lavoro';
 import type { IdentitaAi } from '../transport/ai';
 import type { CliId } from '../transport/cli';
 import type { ApiProviderId } from '../preferences.svelte';
@@ -104,6 +105,11 @@ class StatoInterfaccia {
 		confermaAnnullo: () => void;
 		lasciaStareAnnullo: () => void;
 	} | null>(null);
+	/**
+	 * Il cambio di chi risponde che comincia con la domanda `i` (un altro modello, un'altra AI, un altro account: #345), detto come lo dice la riga della chat: la
+	 * storia ne fa una voce. Lo scrive la conversazione, che ha i nomi; `null` senza una conversazione aperta.
+	 */
+	cambio = $state.raw<((i: number) => CambioInStoria | null) | null>(null);
 	/**
 	 * La domanda aperta dentro la riga di un ritorno che annullare butterebbe via altro lavoro (#392): di quale ritorno
 	 * (`id` della risposta, `k`), con che cosa tornerebbe. La scrive la conversazione, che ha i nomi; la leggono la sua riga e

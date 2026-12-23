@@ -6,9 +6,9 @@
  * provider (modelli ABILITATI per ciascuna chiave). Il menu a tendina in chat
  * aggrega tutte le voci abilitate, etichettate in modo NON ambiguo.
  *
- * Dopo il primo messaggio la chat resta con la sua **AI** (la stessa CLI o lo stesso provider: la conversazione
- * vive lì), ma il **modello** si cambia fra i suoi quando si vuole, come nelle CLI (#350). Per un'altra AI serve
- * una chat nuova finché non c'è il passaggio con la conversazione salvata (#345).
+ * Dopo il primo messaggio il **modello** si cambia fra quelli della stessa AI quando si vuole, come nelle CLI (#350); e dal
+ * #345 anche l'**AI** (o l'account) si cambia nella stessa chat: la conversazione continua con una sessione per ogni AI
+ * (`sessioniAi.ts`) e l'AI nuova riceve la chat fin qui (`passaggio.ts`).
  */
 import type { ApiProviderId, ProviderModelInfo } from '../preferences.svelte';
 import { API_PROVIDER_LABELS } from '../preferences.svelte';
@@ -141,10 +141,6 @@ export function diInterlocutore(sel: ModelSelection | null | undefined): string 
 	return m.chat_modello_di_nome({ nome: nomeInterlocutore(sel) });
 }
 
-/**
- * La stessa AI, cioè lo stesso posto dove vive la conversazione: lo stesso canale e la stessa CLI o lo stesso
- * provider (#350). Fra due scelte della stessa AI il modello si cambia restando nella chat.
- */
 /** La CLI di una scelta (#200): `subscription` è Claude (nome storico), `cli` la sua; le chiavi API non ne hanno. */
 export function cliDellaScelta(sel: ModelSelection | null | undefined): CliTutte | null {
 	if (!sel) return null;
@@ -154,6 +150,24 @@ export function cliDellaScelta(sel: ModelSelection | null | undefined): CliTutte
 	return null;
 }
 
+/**
+ * La chiave dell'AI di una scelta, quella con cui la chat ricorda la sessione di ogni AI (#345): `sub` (Claude), `cli:codex`,
+ * `api:openrouter`; con un account aggiunto (#373) l'id sta dopo una chiocciola, `sub@p-0123abcd`. Non dipende dal modello: due
+ * modelli della stessa AI hanno la stessa chiave, due account della stessa AI no (la conversazione vive nella cartella
+ * dell'account). È la stessa di `identita(sel).chiave`, che la prende da qui.
+ */
+export function chiaveAi(sel: ModelSelection | null | undefined): string {
+	if (!sel || sel.channel === 'subscription') return sel?.profile ? `sub@${sel.profile}` : 'sub';
+	if (sel.channel === 'cli')
+		return sel.profile ? `cli:${sel.cli}@${sel.profile}` : `cli:${sel.cli}`;
+	return `api:${sel.provider}`;
+}
+
+/**
+ * La stessa AI, cioè lo stesso posto dove vive la conversazione: lo stesso canale e la stessa CLI o lo stesso provider (#350),
+ * e lo stesso account (#373). Fra due scelte della stessa AI il modello si cambia restando nella sessione; per un'altra AI
+ * (o un altro account) la chat continua lo stesso, con un'altra sessione e la chat fin qui (#345).
+ */
 export function stessaAi(a: ModelSelection, b: ModelSelection): boolean {
 	// la stessa AI e lo stesso account (#373): la conversazione vive nella cartella dell'account, e per un altro account
 	// serve una chat nuova, come per un'altra AI

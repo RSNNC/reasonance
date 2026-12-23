@@ -17,7 +17,7 @@
 	import { ui } from '../../lavoro/stato.svelte';
 	import { annuncia } from '../../annunci.svelte';
 	import { costoDellaRisposta, importo } from '../../chat/quotaInParole';
-	import { evidenzia, SEGNI } from '../Frase.svelte';
+	import { evidenzia, pezzi, SEGNI } from '../Frase.svelte';
 	import {
 		costoTotale,
 		durataInParole,
@@ -29,10 +29,11 @@
 	} from '../../chat/lavoro';
 	import { ora, oraEsatta, quandoPreciso } from '../../chat/ore';
 	import { nomeDelModello } from '../../transport/ai';
+	import { fraseDelCambio, legaIPunti } from '../../chat/cambioAi';
 	import { m } from '../../paraglide/messages.js';
 	import { getLocale } from '../../paraglide/runtime.js';
 
-	const giorni = $derived(storia(ui.messaggi, { lavora: ui.agenteLavora }));
+	const giorni = $derived(storia(ui.messaggi, { lavora: ui.agenteLavora, cambio: ui.cambio }));
 	/** Quanto è costata la chat con la chiave diretta (#354): «Con la tua chiave questa chat è costata finora circa 0,17 $.» Niente per un abbonamento. */
 	const costo = $derived(costoTotale(ui.messaggi));
 	/** L'azione in corso: l'ultima del turno che l'AI sta facendo. */
@@ -351,6 +352,19 @@
 									)}
 							/>
 						{/if}
+					</div>
+				{:else if v.tipo === 'cambio'}
+					<!-- chi risponde da qui (#345): nel grigio della riga della chat, e per un'altra AI che cosa ha ricevuto in piccolo -->
+					<div class="storia__evento storia__evento--cambio" data-voce-cambio>
+						<time datetime={iso(v.at)} title={quandoPreciso(v.at)}>{ora(v.at)}</time>
+						<span
+							>{#if v.cambio.ai}{#each pezzi(fraseDelCambio( v.cambio.ai, { chi: SEGNI[0], account: SEGNI[1], modello: SEGNI[2] } )) as p, k (k)}{#if p.segno === 0}<b
+											>{v.cambio.ai.chi}</b
+										>{:else if p.segno === 1}{v.cambio.ai.account}{:else if p.segno === 2}{v.cambio
+											.ai.modello}{:else}{legaIPunti(p.testo ?? '')}{/if}{/each}<small
+									>{v.cambio.ricevuto}</small
+								>{:else}{v.cambio.frase} <b>{v.cambio.chi}</b>{/if}</span
+						>
 					</div>
 				{:else}
 					<div class="storia__evento">

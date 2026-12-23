@@ -1,0 +1,456 @@
+import { test, expect, afterEach } from 'vitest';
+import type {
+	Adapter,
+	AgentEvent,
+	AgentEventListener,
+	SendOptions
+} from '@reasonance/transport-contract';
+import { Turno } from '../src/lib/chat/turno.svelte';
+import { composerDraft } from '../src/lib/chat/composerDraft.svelte';
+import type { SessioneAi, SessioniAi } from '../src/lib/chat/sessioniAi';
+import type { ModelSelection } from '../src/lib/chat/modelSelection';
+import type { UiMessage } from '../src/lib/chat/types';
+
+// #345 — un'altra AI nella stessa chat: la scelta dal menu non apre più una chat nuova; ogni AI ha la sua sessione; l'AI nuova riceve la chat
+// fin qui (una scelta fatta da Reasonance) e il file della chat nel progetto; se non riesce, la chat resta com'era. Qui la logica del turno,
+// con un trasporto finto che dà un id diverso a ogni AI e un file che si scrive in memoria.
+
+class Trasporto implements Adapter {
+	inviati: SendOptions[] = [];
+	fermati: string[] = [];
+	rifiuta: ((o: SendOptions) => boolean) | undefined;
+	#n = new Map<string, number>();
+	#ascolto: AgentEventListener | undefined;
+	async send(o: SendOptions): Promise<string> {
+		this.inviati.push(o);
+		if (this.rifiuta?.(o)) throw new Error('il programma non parte');
+		const chi = o.channel === 'cli' ? o.cli : o.channel === 'api' ? o.provider : 'claude';
+		const k = (this.#n.get(String(chi)) ?? 0) + 1;
+		this.#n.set(String(chi), k);
+		return o.sessionId ?? `${chi}-${k}`;
+	}
+	async interrupt(): Promise<void> {}
+	async stop(sid: string): Promise<void> {
+		this.fermati.push(sid);
+	}
+	onEvent(l: AgentEventListener) {
+		this.#ascolto = l;
+		return () => (this.#ascolto = undefined);
+	}
+	manda(e: AgentEvent): void {
+		this.#ascolto?.(e);
+	}
+}
+
+let n = 0;
+const testo = (sid: string, t: string): AgentEvent => ({
+	type: 'text',
+	id: `e${++n}`,
+	sessionId: sid,
+	role: 'assistant',
+	blockId: `b${n}`,
+	text: t,
+	done: true
+});
+const fine = (sid: string): AgentEvent => ({
+	type: 'done',
+	id: `e${++n}`,
+	sessionId: sid,
+	status: 'ok'
+});
+const attesa = () => new Promise((r) => setTimeout(r, 0));
+
+let stacca: (() => void) | undefined;
+afterEach(() => {
+	stacca?.();
+	stacca = undefined;
+	composerDraft.set('');
+});
+
+interface Scritto {
+	cartella: string;
+	nome: string;
+	contenuto: string;
+}
+
+function nuovo(
+	o: {
+		modelSel?: ModelSelection;
+		sessioni?: SessioniAi;
+		sessionId?: string;
+		messaggi?: UiMessage[];
+		senzaCartella?: boolean;
+		scriviFile?: (c: string, nome: string, t: string) => Promise<string>;
+	} = {}
+) {
+	const trasporto = new Trasporto();
+	const scritti: Scritto[] = [];
+	const sessioniSalvate: Record<string, SessioneAi> = {};
+	const modelliSalvati: ModelSelection[] = [];
+	let nuoveChat = 0;
+	const turno = new Turno({
+		adapter: trasporto,
+		chatKey: 'ab12cd34-0000-4000-8000-000000000001',
+		modelSel: o.modelSel ?? { channel: 'subscription', model: 'opus' },
+		...(o.sessioni ? { sessioni: o.sessioni } : {}),
+		...(o.sessionId ? { sessionId: o.sessionId } : {}),
+		...(o.messaggi ? { initialMessages: o.messaggi } : {}),
+		...(o.senzaCartella ? {} : { projectDir: '/progetti/officina' }),
+		titolo: () => 'Pagina dell’officina',
+		progetto: () => 'Ciclofficina Rossi',
+		scriviFile:
+			o.scriviFile ??
+			(async (cartella, nome, contenuto) => {
+				scritti.push({ cartella, nome, contenuto });
+				return `.reasonance/chat/${nome}.md`;
+			}),
+		onSessione: (chiave, s) => (sessioniSalvate[chiave] = s),
+		onModelSel: (s) => modelliSalvati.push(s),
+		onNuovaChat: () => nuoveChat++
+	});
+	stacca = turno.ascolta();
+	return {
+		turno,
+		trasporto,
+		scritti,
+		sessioniSalvate,
+		modelliSalvati,
+		nuoveChat: () => nuoveChat
+	};
+}
+
+/** Una chat con un turno di Claude già fatto (la sua sessione `claude-1`). */
+async function conClaude(o: Parameters<typeof nuovo>[0] = {}) {
+	const x = nuovo(o);
+	await x.turno.invia('Fai una pagina per la ciclofficina');
+	x.trasporto.manda(testo('claude-1', 'Ho creato index.html.'));
+	x.trasporto.manda(fine('claude-1'));
+	return x;
+}
+
+test('un’altra AI nella stessa chat: non apre una chat nuova, scrive il file, la testata passa a lei e la riga lo dice', async () => {
+	const { turno, trasporto, scritti, nuoveChat } = await conClaude();
+	expect(turno.ai.nome).toBe('Claude');
+	turno.scegliModello('cli:codex:gpt-5.5');
+	expect(turno.passaggio?.stato).toBe('prepara');
+	await attesa();
+	expect(nuoveChat()).toBe(0);
+	// il file della chat è scritto, dentro la cartella del progetto, con tutta la chat fin qui
+	expect(scritti).toHaveLength(1);
+	expect(scritti[0]).toMatchObject({ cartella: '/progetti/officina' });
+	expect(scritti[0]!.nome).toBe('pagina-dell-officina-ab12cd34');
+	expect(scritti[0]!.contenuto).toContain('# Pagina dell’officina');
+	expect(scritti[0]!.contenuto).toContain('Fai una pagina per la ciclofficina');
+	expect(scritti[0]!.contenuto).toContain('Ho creato index.html.');
+	// la testata passa a Codex, la riga c'è e dice che l'AI nuova può rileggere la chat intera
+	expect(turno.passaggio).toMatchObject({ stato: 'fatto', file: true, ritorno: false });
+	expect(turno.ai.nome).toBe('Codex');
+	expect(turno.annunci.at(-1)?.testo).toBe(
+		'Da qui risponde Codex, gpt-5.5. Riceve le parti principali della chat. Può rileggerla per intero.'
+	);
+	// la prima richiesta a Codex: la sua sessione parte nuova (mai l'id di Claude), e davanti alla richiesta c'è la chat fin qui
+	await turno.invia('Aggiungi il prezzo');
+	const a = trasporto.inviati.at(-1)!;
+	expect(a).toMatchObject({ channel: 'cli', cli: 'codex' });
+	expect(a.sessionId).toBeUndefined();
+	expect(a.prompt).toContain('This is not a new request');
+	expect(a.prompt).toContain('Fai una pagina per la ciclofficina');
+	expect(a.prompt).toContain('[Historical reply by Claude (');
+	expect(a.prompt).toContain('`.reasonance/chat/pagina-dell-officina-ab12cd34.md`');
+	expect(a.prompt.trimEnd().endsWith('Aggiungi il prezzo')).toBe(true);
+	// e l'AI di prima non resta accesa: il suo processo si ferma
+	expect(trasporto.fermati).toEqual(['claude-1']);
+});
+
+test('la riga si salva sulla domanda: riaprendo la chat resta uguale, con «di nuovo» al ritorno', async () => {
+	const { turno, trasporto } = await conClaude();
+	turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	await turno.invia('Aggiungi il prezzo');
+	const domanda = turno.messages.findLast((m) => m.role === 'user')!;
+	expect(domanda.scelta).toBe('cli:codex:gpt-5.5');
+	expect(domanda.passaggio).toMatchObject({ file: true });
+	expect(domanda.passaggio?.ritorno).toBeUndefined();
+	// la riga in fondo lascia il posto a quella della domanda
+	expect(turno.passaggio).toBeNull();
+	const i = turno.messages.indexOf(domanda);
+	expect(turno.cambioDiModello(i)).toMatchObject({
+		frase: 'Da qui risponde Codex · gpt-5.5',
+		ai: { chi: 'Codex', modello: 'gpt-5.5', ritorno: false, file: true }
+	});
+	// una chat riaperta con questi messaggi dice la stessa riga
+	const salvati = JSON.parse(JSON.stringify(turno.messages)) as UiMessage[];
+	const riaperta = new Turno({
+		adapter: trasporto,
+		modelSel: { channel: 'cli', cli: 'codex', model: 'gpt-5.5' },
+		initialMessages: salvati
+	});
+	const j = riaperta.messages.findLastIndex((m) => m.role === 'user');
+	expect(riaperta.cambioDiModello(j)?.frase).toBe('Da qui risponde Codex · gpt-5.5');
+});
+
+test('tornando a Claude riprende la sua sessione e riceve solo ciò che è successo intanto', async () => {
+	const { turno, trasporto } = await conClaude();
+	turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	await turno.invia('Aggiungi il prezzo');
+	const codex = trasporto.inviati.at(-1)!;
+	trasporto.manda(testo('codex-1', 'Ho aggiunto src/prezzi.js.'));
+	trasporto.manda(fine('codex-1'));
+	expect(codex.sessionId).toBeUndefined();
+	// il ritorno a Claude: la riga dice «di nuovo», la sua sessione è la sua, e la nota ha solo ciò che è successo da quando l'ha visto
+	turno.scegliModello('sub:opus');
+	expect(turno.passaggio).toMatchObject({ ritorno: true });
+	await attesa();
+	await turno.invia('Controlla i prezzi');
+	const claude = trasporto.inviati.at(-1)!;
+	expect(claude).toMatchObject({ channel: 'subscription', sessionId: 'claude-1' });
+	expect(claude.prompt).toContain('You have already worked on this chat');
+	expect(claude.prompt).toContain('Aggiungi il prezzo');
+	expect(claude.prompt).toContain('Ho aggiunto src/prezzi.js.');
+	expect(claude.prompt).not.toContain('Fai una pagina per la ciclofficina');
+	expect(turno.cambioDiModello(turno.messages.length - 1)?.ai).toMatchObject({
+		ritorno: true,
+		chi: 'Claude'
+	});
+	// e Codex si è fermato (la sua sessione resta sul disco)
+	expect(trasporto.fermati).toEqual(['claude-1', 'codex-1']);
+	// chi risponde da qui lo dice anche la voce nella storia: la stessa frase della riga
+	expect(turno.cambioDiModello(turno.messages.length - 1)?.frase).toBe(
+		'Da qui risponde di nuovo Claude · Opus'
+	);
+});
+
+test('il riavvio: ogni AI riprende la sua sessione, e Codex non riceve mai l’id di Claude', async () => {
+	const { turno, trasporto } = await conClaude();
+	turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	await turno.invia('Aggiungi il prezzo');
+	trasporto.manda(testo('codex-1', 'Fatto.'));
+	trasporto.manda(fine('codex-1'));
+	const salvati = JSON.parse(JSON.stringify(turno.messages)) as UiMessage[];
+	// la chat si riapre (l'app è stata riavviata): le sue sessioni sono quelle che ha ricordato
+	const x = nuovo({
+		modelSel: { channel: 'cli', cli: 'codex', model: 'gpt-5.5' },
+		messaggi: salvati,
+		sessioni: {
+			sub: { sessionId: 'claude-1', visto: 1 },
+			'cli:codex': { sessionId: 'codex-1', visto: 3 }
+		}
+	});
+	await x.turno.invia('Un’altra cosa');
+	expect(x.trasporto.inviati.at(-1)).toMatchObject({
+		channel: 'cli',
+		cli: 'codex',
+		sessionId: 'codex-1'
+	});
+	// una chat in cui Codex non ha mai lavorato: la sua sessione parte nuova, anche se Claude ne ha una
+	const y = nuovo({
+		messaggi: salvati.slice(0, 2),
+		sessioni: { sub: { sessionId: 'claude-1', visto: 1 } }
+	});
+	y.turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	await y.turno.invia('Prova');
+	expect(y.trasporto.inviati.at(-1)!.sessionId).toBeUndefined();
+	expect(y.trasporto.inviati.at(-1)).toMatchObject({ channel: 'cli', cli: 'codex' });
+});
+
+test('le chat di prima: la sessione di sempre va all’AI del modello salvato, e non c’è niente da passare', async () => {
+	const x = nuovo({
+		sessionId: 'vecchia-sess',
+		modelSel: { channel: 'subscription', model: 'sonnet' },
+		messaggi: [
+			{
+				id: 'a',
+				role: 'user',
+				blocks: [{ kind: 'text', id: 'a1', role: 'user', sentences: ['ciao'], draft: '' }]
+			},
+			{
+				id: 'b',
+				role: 'assistant',
+				blocks: [{ kind: 'text', id: 'b1', role: 'assistant', sentences: ['ecco'], draft: '' }]
+			}
+		]
+	});
+	await x.turno.invia('e adesso?');
+	const a = x.trasporto.inviati.at(-1)!;
+	expect(a).toMatchObject({
+		channel: 'subscription',
+		sessionId: 'vecchia-sess',
+		prompt: 'e adesso?'
+	});
+	// la chat ricorda la sua sessione per AI
+	expect(x.sessioniSalvate['sub']).toMatchObject({ sessionId: 'vecchia-sess' });
+});
+
+test('durante un turno la scelta vale dopo il turno: la riga lo dice subito, la testata cambia a turno finito', async () => {
+	const { turno, trasporto, scritti } = nuovo();
+	await turno.invia('Un lavoro lungo');
+	turno.scegliModello('cli:codex:gpt-5.5');
+	expect(turno.passaggio).toMatchObject({ stato: 'dopo-turno' });
+	expect(turno.ai.nome).toBe('Claude');
+	expect(scritti).toHaveLength(0);
+	expect(turno.annunci.at(-1)?.testo).toBe(
+		'Claude finisce la risposta in corso. Con la prossima richiesta Codex riceve la chat e risponde.'
+	);
+	// il menu mostra già la scelta
+	expect(turno.sceltoNelMenu).toBe('cli:codex:gpt-5.5');
+	trasporto.manda(testo('claude-1', 'Finito.'));
+	trasporto.manda(fine('claude-1'));
+	await attesa();
+	expect(turno.passaggio).toMatchObject({ stato: 'fatto' });
+	expect(turno.ai.nome).toBe('Codex');
+	expect(scritti).toHaveLength(1);
+});
+
+test('il file non si scrive: la chat resta com’era (anche il modello), la riga dice perché, e «Riprova» ripassa', async () => {
+	let riesce = false;
+	const scritti: string[] = [];
+	const { turno, modelliSalvati } = await conClaude({
+		scriviFile: async (_c, nome) => {
+			if (!riesce) throw new Error('Permission denied (os error 13)');
+			scritti.push(nome);
+			return 'x';
+		}
+	});
+	turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	expect(turno.passaggio).toMatchObject({ stato: 'non-riuscito', motivo: 'file' });
+	expect(turno.passaggio?.registro).toBeGreaterThan(0);
+	expect(turno.ai.nome).toBe('Claude');
+	expect(turno.sceltoNelMenu).toBe('sub:opus');
+	expect(modelliSalvati.filter((s) => s.channel === 'cli')).toEqual([]);
+	expect(turno.annunci.at(-1)?.testo).toBe(
+		'Il passaggio a Codex non è riuscito. Non riesco a salvare la chat nella cartella del progetto. La chat resta con Claude.'
+	);
+	// «Riprova» rifà il passaggio, e questa volta riesce
+	riesce = true;
+	turno.riprovaIlPassaggio();
+	expect(turno.passaggio?.stato).toBe('prepara');
+	await attesa();
+	expect(turno.passaggio?.stato).toBe('fatto');
+	expect(turno.ai.nome).toBe('Codex');
+	expect(scritti).toHaveLength(1);
+});
+
+test('l’AI nuova non parte: la richiesta torna nel campo, la chat resta con l’AI di prima con la sua sessione, e «Riprova» ripassa', async () => {
+	const { turno, trasporto, sessioniSalvate, modelliSalvati } = await conClaude();
+	turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	trasporto.rifiuta = (o) => o.cli === 'codex';
+	await turno.invia('Aggiungi il prezzo');
+	// la domanda non c'è più nella chat: è nel campo, da rimandare
+	expect(turno.messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+	expect(composerDraft.text).toBe('Aggiungi il prezzo');
+	expect(turno.streaming).toBe(false);
+	expect(turno.passaggio).toMatchObject({ stato: 'non-riuscito', motivo: 'parte' });
+	expect(turno.ai.nome).toBe('Claude');
+	expect(turno.annunci.at(-1)?.testo).toBe(
+		'Il passaggio a Codex non è riuscito. Il programma si è chiuso appena aperto. La chat resta con Claude.'
+	);
+	// niente è stato salvato per Codex, e Claude ha ancora la sua sessione
+	expect(sessioniSalvate['cli:codex']).toBeUndefined();
+	expect(sessioniSalvate['sub']).toMatchObject({ sessionId: 'claude-1' });
+	expect(modelliSalvati.filter((s) => s.channel === 'cli')).toEqual([]);
+	// una richiesta a Claude, nel frattempo, riprende la sua sessione (il suo processo si era fermato, riparte con --resume)
+	await turno.invia('Intanto, un’altra cosa');
+	expect(trasporto.inviati.at(-1)).toMatchObject({
+		channel: 'subscription',
+		sessionId: 'claude-1'
+	});
+	expect(turno.passaggio).toBeNull();
+});
+
+test('senza la cartella di un progetto non c’è il file: la riga lo dice, e l’AI nuova riceve solo la scelta', async () => {
+	const { turno, trasporto, scritti } = await conClaude({ senzaCartella: true });
+	turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	expect(scritti).toHaveLength(0);
+	expect(turno.passaggio).toMatchObject({ stato: 'fatto', file: false });
+	expect(turno.annunci.at(-1)?.testo).toBe(
+		'Da qui risponde Codex, gpt-5.5. Riceve le parti principali della chat fin qui.'
+	);
+	await turno.invia('Aggiungi il prezzo');
+	const p = trasporto.inviati.at(-1)!.prompt;
+	expect(p).toContain('Fai una pagina per la ciclofficina');
+	expect(p).not.toContain('.reasonance');
+	expect(turno.messages.findLast((m) => m.role === 'user')?.passaggio?.file).toBeUndefined();
+});
+
+test('il canale API: il testo c’è già come cronologia, la nota dice chi ha risposto e che cosa è stato fatto; la sessione riparte da lì', async () => {
+	const { turno, trasporto, sessioniSalvate } = await conClaude();
+	turno.scegliModello('api:openrouter:anthropic/claude-sonnet-4.5');
+	await attesa();
+	await turno.invia('Dimmi com’è andata');
+	const a = trasporto.inviati.at(-1)!;
+	expect(a).toMatchObject({ channel: 'api', provider: 'openrouter' });
+	expect(a.sessionId).toBeUndefined();
+	expect(a.history?.map((h) => h.role)).toEqual(['user', 'assistant']);
+	expect(a.history?.[0]?.text).toBe('Fai una pagina per la ciclofficina');
+	expect(a.prompt).toContain('already in the history above');
+	expect(a.prompt).not.toContain('Fai una pagina per la ciclofficina');
+	trasporto.manda(testo('openrouter-1', 'Bene.'));
+	trasporto.manda(fine('openrouter-1'));
+	// a Claude e di nuovo all'API: la sessione API ha perso ciò che è successo intanto, e riparte da zero con tutto il testo
+	turno.scegliModello('sub:opus');
+	await attesa();
+	await turno.invia('Un ritocco');
+	trasporto.manda(testo('claude-1', 'Fatto.'));
+	trasporto.manda(fine('claude-1'));
+	turno.scegliModello('api:openrouter:anthropic/claude-sonnet-4.5');
+	await attesa();
+	await turno.invia('Grazie');
+	const b = trasporto.inviati.at(-1)!;
+	expect(b.sessionId).toBeUndefined();
+	expect(b.history!.length).toBeGreaterThanOrEqual(4);
+	expect(sessioniSalvate['api:openrouter']).toMatchObject({ sessionId: 'openrouter-2' });
+});
+
+test('un altro account della stessa AI è un’altra sessione, come un’altra AI', async () => {
+	const { turno, trasporto, nuoveChat } = await conClaude();
+	turno.scegliModello('sub@p-2f9a1c00:opus');
+	await attesa();
+	expect(nuoveChat()).toBe(0);
+	expect(turno.passaggio).toMatchObject({ stato: 'fatto' });
+	await turno.invia('Con l’altro account');
+	const a = trasporto.inviati.at(-1)!;
+	expect(a).toMatchObject({ channel: 'subscription', profile: 'p-2f9a1c00' });
+	expect(a.sessionId).toBeUndefined();
+	expect(a.prompt).toContain('This is not a new request');
+});
+
+test('la stessa AI con un altro modello resta com’era: nessun passaggio, la stessa sessione, nessuna nota', async () => {
+	const { turno, trasporto } = await conClaude();
+	turno.scegliModello('sub:sonnet');
+	expect(turno.passaggio).toBeNull();
+	await turno.invia('Ancora');
+	const a = trasporto.inviati.at(-1)!;
+	expect(a).toMatchObject({ sessionId: 'claude-1', prompt: 'Ancora' });
+});
+
+test('scegliere un’altra AI e poi tornare a quella di prima senza mandare niente toglie la riga', async () => {
+	const { turno } = await conClaude();
+	turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	expect(turno.passaggio).not.toBeNull();
+	turno.scegliModello('sub:opus');
+	expect(turno.passaggio).toBeNull();
+	expect(turno.ai.nome).toBe('Claude');
+});
+
+test('la CLI ritirata e l’account tolto restano com’erano: si leggono, e per andare avanti si apre una chat nuova', async () => {
+	const { turno, nuoveChat } = nuovo({
+		modelSel: { channel: 'cli', cli: 'gemini' as never, model: 'default' },
+		messaggi: [
+			{
+				id: 'a',
+				role: 'user',
+				blocks: [{ kind: 'text', id: 'a1', role: 'user', sentences: ['ciao'], draft: '' }]
+			}
+		]
+	});
+	turno.scegliModello('cli:codex:gpt-5.5');
+	expect(nuoveChat()).toBe(1);
+	expect(turno.passaggio).toBeNull();
+});

@@ -10,6 +10,7 @@ import { ritorniDi, ritornoInCorso } from '../file/ripristino.svelte';
 import { chiaveGiorno, giorno, quandoGiorno, type QuandoGiorno } from './ore';
 import { alle } from './quotaInParole';
 import { risultatoInParole } from './risultatoStrumento';
+import type { RigaCambioAi } from './cambioAi';
 import { getLocale } from '../paraglide/runtime.js';
 import { m } from '../paraglide/messages.js';
 
@@ -339,7 +340,32 @@ export type VoceStoria =
 			at: number;
 			tornatoAt: number;
 			domanda: string;
+	  }
+	| {
+			/** Da qui risponde un altro modello, un'altra AI o un altro account (#345): una voce nel grigio della riga della chat. */
+			tipo: 'cambio';
+			id: string;
+			msgId: string;
+			at: number;
+			cambio: CambioInStoria;
 	  };
+
+/**
+ * Il cambio di chi risponde, come lo dice la storia (#345): la frase, e se è un'altra AI (o un altro account) che cosa ha ricevuto, con l'AI da
+ * mettere in evidenza. Lo scrive la conversazione, che sa i nomi (`ui.cambio`); qui si legge soltanto.
+ */
+export interface CambioInStoria {
+	/** La frase in parole semplici: «Da qui risponde Codex · GPT-5.5», «Da qui risponde» (e poi il modello, in evidenza). */
+	frase: string;
+	/** Il nome in evidenza: «Sonnet» dopo «Da qui risponde»; per un'altra AI la frase lo contiene già (`ai`). */
+	chi: string;
+	/** Per un'altra AI o un altro account: la riga com'è nella chat, per metterne in evidenza l'AI. Assente per un altro modello. */
+	ai?: RigaCambioAi;
+	/** Per un'altra AI o un altro account: che cosa ha ricevuto («Riceve le parti principali della chat…»). Assente per un altro modello. */
+	ricevuto?: string;
+	/** L'ora del cambio, se la chat la ricorda; se no quella della domanda. */
+	at?: number | undefined;
+}
 
 /** Un giorno della storia: la testata («Oggi») e le sue voci. Le chat vecchie senza ore stanno in un giorno senza nome. */
 export interface GiornoStoria {
@@ -365,7 +391,12 @@ const testoDi = (m: UiMessage) =>
  */
 export function storia(
 	messaggi: readonly UiMessage[],
-	opz: { lavora?: boolean; adesso?: number } = {}
+	opz: {
+		lavora?: boolean;
+		adesso?: number;
+		/** Il cambio che comincia con la domanda `i`, detto come lo dice la riga della chat (#345); senza, la storia non ne parla. */
+		cambio?: ((i: number) => CambioInStoria | null) | null | undefined;
+	} = {}
 ): GiornoStoria[] {
 	const adesso = opz.adesso ?? Date.now();
 	const turni: Extract<VoceStoria, { tipo: 'turno' }>[] = [];
@@ -373,6 +404,15 @@ export function storia(
 	let aperto: (typeof turni)[number] | undefined;
 	messaggi.forEach((m, i) => {
 		if (m.role === 'user') {
+			const c = opz.cambio?.(i);
+			if (c)
+				eventi.push({
+					tipo: 'cambio',
+					id: `${m.id}-cambio`,
+					msgId: m.id,
+					at: c.at ?? m.at ?? 0,
+					cambio: c
+				});
 			aperto = {
 				tipo: 'turno',
 				id: m.id,

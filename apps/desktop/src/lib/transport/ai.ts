@@ -5,7 +5,7 @@
  */
 import { API_PROVIDER_LABELS } from '../preferences.svelte';
 import { tintaDi } from '../shell/progetti';
-import type { ModelOption, ModelSelection } from '../chat/modelSelection';
+import { chiaveAi, type ModelOption, type ModelSelection } from '../chat/modelSelection';
 import { ricetta, ritirata, tipoDiAccesso, type TipoDiAccesso } from './recipes';
 import type { CliId as CliTutte } from './cli';
 import { m } from '../paraglide/messages.js';
@@ -96,7 +96,7 @@ export function identita(sel: ModelSelection | null | undefined): IdentitaAi {
 		const profilo = sel?.profile;
 		const account = profili.nomeSeServe('claude', profilo);
 		return {
-			chiave: profilo ? `sub@${profilo}` : 'sub',
+			chiave: chiaveAi(sel ?? { channel: 'subscription', model: 'default' }),
 			...dallaRicetta('claude'),
 			gruppo: 'computer',
 			...(account ? { account } : {})
@@ -116,7 +116,7 @@ export function identita(sel: ModelSelection | null | undefined): IdentitaAi {
 			: dallaRicetta(sel.cli);
 		const account = r ? undefined : profili.nomeSeServe(sel.cli, sel.profile);
 		return {
-			chiave: sel.profile ? `cli:${sel.cli}@${sel.profile}` : `cli:${sel.cli}`,
+			chiave: chiaveAi(sel),
 			...chi,
 			gruppo: 'computer',
 			...(account ? { account } : {})
@@ -124,7 +124,7 @@ export function identita(sel: ModelSelection | null | undefined): IdentitaAi {
 	}
 	const nome = API_PROVIDER_LABELS[sel.provider] ?? sel.provider;
 	return {
-		chiave: `api:${sel.provider}`,
+		chiave: chiaveAi(sel),
 		nome,
 		iniziale: (nome.match(/[\p{L}\p{N}]/u)?.[0] ?? '·').toUpperCase(),
 		tinta: tintaDi(sel.provider),

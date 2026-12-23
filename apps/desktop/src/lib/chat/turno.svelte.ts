@@ -26,7 +26,7 @@ import { ora as oraDi } from './ore';
 import { composerDraft } from './composerDraft.svelte';
 import { startupState } from '../transport/startupState.svelte';
 import { extractSentences } from './sentences';
-import type { UiMessage, UiBlock, StreamingBlock } from './types';
+import { ricevutoDi, type UiMessage, type UiBlock, type StreamingBlock } from './types';
 import { preferences } from '../preferences.svelte';
 import { pickWorkingPhrase } from './workingPhrases';
 import { activityLog, toDetail } from './activityLog.svelte';
@@ -45,17 +45,22 @@ import {
 	type DocAttachment
 } from './attachments';
 import { flattenHistory } from './resumeHistory';
+import { notaDelPassaggio } from './passaggio';
+import { fileDellaChat, nomeDelFile, percorsoDelFile } from './fileChat';
+import { scriviFileDellaChat } from './fileSalvato';
+import { sessioniDellaChat, type SessioneAi, type SessioniAi } from './sessioniAi';
+import { annuncioDelCambio, fraseDelCambio, ricevutoInParole, type RigaCambioAi } from './cambioAi';
 import { detectLocalUrl } from '../preview/detectServer';
 import { contestoInParole } from './contestoInParole';
 import { testoDellAvviso } from './quotaInParole';
 import {
 	buildModelOptions,
+	chiaveAi,
 	instradamento,
 	nomeDellaScelta,
 	parseSelection,
 	nomeInterlocutore,
 	serializeSelection,
-	stessaAi,
 	cliDellaScelta,
 	accountDellaScelta,
 	sceltaDellaCli,
@@ -67,6 +72,7 @@ import { sceltaIniziale, statoCanali } from './sceltaIniziale';
 import { livelliDiRagionamento, nomeLivello } from './livelli';
 import {
 	fraseTroppoVecchia,
+	inTauri,
 	perOgniAltraCli,
 	TUTTE_LE_CLI,
 	type CliId as CliTutte
@@ -74,9 +80,9 @@ import {
 import { profili } from '../transport/profili.svelte';
 import { finita, poco, quota, type FinestraQuota } from '../transport/quota.svelte';
 import { ricetta, ritirata } from '../transport/recipes';
-import { passi as passiDi, fileToccati } from './lavoro';
+import { passi as passiDi, fileToccati, type CambioInStoria } from './lavoro';
 import { cambioDiModello as cambioFra } from './linea';
-import { identita, nomeDelModello, nomeModello, NESSUNA } from '../transport/ai';
+import { identita, nomeConAccount, nomeDelModello, nomeModello, NESSUNA } from '../transport/ai';
 import { ui } from '../lavoro/stato.svelte';
 import * as ripristino from '../file/ripristino.svelte';
 import { CARTELLA_SPARITA, CartellaSparita, cartellaCe } from '../file/cartella';
@@ -87,8 +93,10 @@ export interface PropsTurno {
 	adapter: Adapter;
 	/** La trascrizione iniziale (chat ripresa). */
 	initialMessages?: UiMessage[] | undefined;
-	/** La sessione salvata: la conversazione riprende (`--resume`). */
+	/** La sessione salvata di una chat di prima del #345: la conversazione riprende (`--resume`). */
 	sessionId?: string | undefined;
+	/** Una sessione per ogni AI che ha lavorato nella chat, e fin dove ha visto la chat (#345). */
+	sessioni?: SessioniAi | undefined;
 	projectDir?: string | undefined;
 	/** Il modello fissato sulla chat; assente = chat nuova, si sceglie dal menu. */
 	modelSel?: ModelSelection | undefined;
@@ -96,7 +104,13 @@ export interface PropsTurno {
 	chatKey?: string | undefined;
 	/** Il nome del lavoro come lo conosce la persona (il progetto, o la chat): le notifiche del sistema lo dicono (#355). */
 	nomeDelLavoro?: (() => string) | undefined;
-	onSessionId?: ((id: string) => void) | undefined;
+	/** Una sessione di un'AI della chat è partita, o ha visto di più (#345): la chat la ricorda per chiave d'AI. */
+	onSessione?: ((chiave: string, sessione: SessioneAi) => void) | undefined;
+	/** Il titolo della chat e il nome del progetto, per il file della chat (#345). */
+	titolo?: (() => string) | undefined;
+	progetto?: (() => string) | undefined;
+	/** Scrive il file della chat dentro il progetto (#345): di serie il comando del lato Rust; le prove ne danno uno loro. */
+	scriviFile?: ((cartella: string, nome: string, contenuto: string) => Promise<string>) | undefined;
 	onFirstMessage?: ((text: string) => void) | undefined;
 	onModelSel?: ((sel: ModelSelection) => void) | undefined;
 	/** Il livello di ragionamento salvato con la chat (#417); assente = Automatico. */
@@ -204,6 +218,31 @@ export interface AvvisoQuota {
 	etichetta?: string;
 }
 
+/**
+ * Il passaggio a un'altra AI o a un altro account, dalla scelta nel menu fino alla richiesta che porta la chat (#345): la riga nel
+ * punto del cambio, finché la domanda non la porta con sé (`UiMessage.passaggio`). `a` e `da` sono scelte (`cli:codex:gpt-5.5`).
+ *
+ * - `prepara`: si sta scrivendo il file della chat (di solito è un attimo, e la riga non si vede finché dura poco);
+ * - `dopo-turno`: la scelta è fatta durante un turno, vale dal messaggio dopo: la chat passa quando il turno finisce;
+ * - `fatto`: la chat è pronta per l'AI nuova, la testata dice il suo nome;
+ * - `non-riuscito`: la chat resta all'AI di prima (anche `modelSel`), e la riga dice perché e offre «Riprova».
+ */
+export interface PassaggioInCorso {
+	n: number;
+	a: string;
+	da: string;
+	stato: 'prepara' | 'dopo-turno' | 'fatto' | 'non-riuscito';
+	at: number;
+	/** L'AI nuova è già stata usata in questa chat. */
+	ritorno: boolean;
+	/** La chat ha una cartella di progetto, e il file della chat c'è (o si sta scrivendo). */
+	file: boolean;
+	/** Perché non è riuscito: l'AI non parte, o il file non si scrive. */
+	motivo?: 'parte' | 'file';
+	/** La riga del registro con l'errore vero («Vedi i dettagli»). */
+	registro?: number;
+}
+
 export class Turno {
 	#p: PropsTurno;
 	#agganci: AgganciTurno;
@@ -242,6 +281,8 @@ export class Turno {
 	get avvisoQuotaAttivo(): AvvisoQuota | undefined {
 		const a = this.avvisoQuota;
 		if (!a) return undefined;
+		// a cambio fatto (#345) la carta di un'AI che non è più quella della chat esce: parlava di lei
+		if (this.#cambiata(a.cli, a.account)) return undefined;
 		const f = quota.finestraDi(a.cli, a.account, a.finestra.id, a.finestra.rinnovo);
 		if (!f || !poco(f) || finita(f)) return undefined;
 		return { ...a, finestra: f };
@@ -282,6 +323,21 @@ export class Turno {
 	#streamBlocks = new Map<string, StreamingBlock>();
 	#buffer: AgentEvent[] = [];
 	#lastSessionId: string | undefined;
+	/**
+	 * Una sessione per ogni AI che ha lavorato in questa chat, e fin dove ha visto la chat (#345). `#lastSessionId` è quella dell'AI
+	 * di adesso (`#chiaveSessione`): un id non va mai a un'AI che non è la sua.
+	 */
+	#sessioni: SessioniAi;
+	#chiaveSessione: string | undefined;
+	/** Le AI che hanno già lavorato in questa chat, per chiave: il menu dice «riceve ciò che è successo intanto» per loro. */
+	aiUsate = $state<string[]>([]);
+	/** Il passaggio a un'altra AI scelto e non ancora portato da una richiesta: la sua riga sta in fondo alla chat (#345). */
+	passaggio = $state.raw<PassaggioInCorso | null>(null);
+	#nPassaggi = 0;
+	/** La scrittura del file che il passaggio ha avviato: la richiesta che lo porta la aspetta. */
+	#preparazione: Promise<void> | undefined;
+	/** La chat ha il suo file nel progetto (#345): da lì in poi si aggiorna a ogni turno. */
+	#fileEsiste = false;
 	// l'invio di un turno è in corso (l'id della sessione non è ancora tornato), e «Ferma» premuto nel frattempo
 	#avvioInCorso = false;
 	#fermaInAttesa = false;
@@ -322,7 +378,18 @@ export class Turno {
 			id: this.#nid(),
 			blocks: m.blocks.map((b) => ({ ...b, id: this.#nid() }))
 		}));
-		this.#lastSessionId = p.sessionId;
+		this.#sessioni = sessioniDellaChat({
+			sessioni: p.sessioni,
+			sessionId: p.sessionId,
+			modelSel: p.modelSel,
+			messaggi: this.messages.length
+		});
+		this.aiUsate = Object.keys(this.#sessioni);
+		this.#chiaveSessione = this.#chiaveUltima();
+		this.#lastSessionId = this.#chiaveSessione
+			? this.#sessioni[this.#chiaveSessione]?.sessionId
+			: undefined;
+		this.#fileEsiste = this.messages.some((x) => x.passaggio?.file);
 		this.#currentProjectDir = p.projectDir;
 		this.boundFolder = p.projectDir;
 		this.chosenModelId = sceltaDiPrima ?? '';
@@ -548,6 +615,22 @@ export class Turno {
 		}
 	};
 
+	/**
+	 * L'AI di un turno (#345): quella con cui è partita la sua domanda, non quella che la chat userà adesso. Con un'altra AI nella stessa
+	 * chat ogni turno ricorda la sua: «Claude si è fermato» resta di Claude anche quando poi lavora Codex. Senza scelta (le chat di prima del
+	 * #350) è quella di adesso.
+	 */
+	aiDelTurno = (domanda?: UiMessage, risposta?: UiMessage): ReturnType<typeof identita> => {
+		const scelta = domanda?.scelta ?? risposta?.scelta;
+		const sel = scelta ? parseSelection(scelta) : null;
+		return sel ? identita(sel) : this.ai;
+	};
+	/** La scelta di un turno: la CLI e l'account con cui lavorava, per l'accesso e per il limite. */
+	sceltaDelTurno = (domanda?: UiMessage, risposta?: UiMessage): ModelSelection | null => {
+		const scelta = domanda?.scelta ?? risposta?.scelta;
+		return (scelta ? parseSelection(scelta) : null) ?? this.selezione;
+	};
+
 	/** Un'AI troppo vecchia toccata nel menu (#378): non si sceglie; un avviso dice perché e porta a come si aggiorna. */
 	daAggiornare = (cli: CliTutte): void => {
 		const p = ricetta(cli).presentation;
@@ -563,35 +646,304 @@ export class Turno {
 	};
 
 	/**
-	 * Una scelta dal menu del modello. Prima del primo messaggio si sceglie qualunque AI. Dopo, un modello della
-	 * stessa AI vale dal messaggio successivo e si salva con la chat (#350); un'altra AI apre una chat nuova già con
-	 * lei, perché la conversazione vive nella sua CLI o nel suo provider (il passaggio con la conversazione è #345).
+	 * Una scelta dal menu del modello. Prima del primo messaggio si sceglie qualunque AI. Dopo, un modello della stessa AI vale
+	 * dal messaggio successivo e si salva con la chat (#350). Un'altra AI, o un altro account, no: la chat continua con lei (#345).
+	 * La scelta vale dalla richiesta dopo (durante un turno, dopo il turno); l'AI nuova riceve la chat fin qui con quella richiesta
+	 * (`passaggio.ts`), e la riga nel punto del cambio lo dice. Resta com'è solo la chat di una CLI ritirata (#359) o di un account
+	 * tolto (#373): si legge e basta, e per andare avanti si apre una chat nuova.
 	 */
 	scegliModello = (id: string): void => {
 		const sel = parseSelection(id);
 		if (!sel) return;
-		const ora = parseSelection(this.selectedModelId);
-		if (this.aiFissa && ora && !stessaAi(ora, sel)) {
-			preferences.setUltimaAi(id);
-			this.#p.onNuovaChat?.();
+		const ultima = this.#chiaveUltima();
+		if (this.aiFissa && ultima && chiaveAi(sel) !== ultima) {
+			if (this.ritirataQui || this.senzaAccountQui) {
+				preferences.setUltimaAi(id);
+				this.#p.onNuovaChat?.();
+				return;
+			}
+			this.#passa(id, sel);
 			return;
 		}
+		// la stessa AI di prima (anche se se n'era scelta un'altra e non si è mandato niente): il modello si cambia dal messaggio dopo
+		this.passaggio = null;
 		this.chosenModelId = id;
 		if (this.aiFissa) this.#p.onModelSel?.(sel);
-		// l'account scelto lo dice una frase viva (C28, P19): nel menu il fuoco torna sul comando, che ha il nome nuovo, ma
-		// non lo dice nessuno a chi non lo guarda. Solo se cambia l'account della stessa AI, e solo dove se ne nomina uno
-		const cli = cliDellaScelta(sel);
-		if (
-			ora &&
-			cli &&
-			cli === cliDellaScelta(ora) &&
-			accountDellaScelta(ora) !== accountDellaScelta(sel)
-		) {
-			const nuovo = identita(sel);
-			if (nuovo.account)
-				this.annuncia(m.chat_turno_ai_con_account({ nome: nuovo.nome, account: nuovo.account }));
+	};
+
+	// ---------- Un'altra AI nella stessa chat (#345) ----------
+
+	/** La scelta con cui la chat ha lavorato per ultima: quella dell'ultima domanda, o il modello fissato sulla chat. */
+	#sceltaUltima(): string {
+		const dalleDomande = this.messages.findLast((x) => x.role === 'user' && x.scelta)?.scelta;
+		return (
+			dalleDomande ??
+			(this.#p.modelSel ? serializeSelection(this.#p.modelSel) : this.selectedModelId)
+		);
+	}
+	/** La chiave dell'AI con cui la chat ha lavorato per ultima; `undefined` per una chat che non ha ancora cominciato. */
+	#chiaveUltima(): string | undefined {
+		const scelta = this.messages.findLast((x) => x.role === 'user' && x.scelta)?.scelta;
+		const sel = (scelta ? parseSelection(scelta) : null) ?? this.#p.modelSel;
+		if (sel) return chiaveAi(sel);
+		// una chat vecchissima, senza scelta né modello, ha sempre ripreso con Claude (#195)
+		return this.messages.length || this.#p.sessionId ? 'sub' : undefined;
+	}
+	/** L'AI di una carta (la sua CLI e il suo account) non è più quella con cui la chat lavora adesso. */
+	#cambiata(cli: string, account: string | null): boolean {
+		const sel = this.selezione;
+		const questa = cliDellaScelta(sel);
+		return !!questa && (questa !== cli || (accountDellaScelta(sel) ?? null) !== account);
+	}
+	/** Il nome di un'AI da una scelta, con l'account dove ce n'è più d'uno: «Claude», «Claude · lavoro@studio.it». */
+	#nomeDi(scelta: string): string {
+		return nomeConAccount(identita(parseSelection(scelta)));
+	}
+	/** Si può scrivere il file della chat: la chat ha una cartella di progetto, e c'è chi lo scrive (l'app, o la prova). */
+	#puoScrivere(): boolean {
+		return !!this.#currentProjectDir && (!!this.#p.scriviFile || inTauri());
+	}
+	/** Il menu mostra la scelta fatta anche mentre il passaggio non è finito (la testata cambia dopo). */
+	sceltoNelMenu = $derived(
+		this.passaggio && this.passaggio.stato !== 'non-riuscito'
+			? this.passaggio.a
+			: this.selectedModelId
+	);
+
+	/** Il passaggio comincia: durante un turno aspetta che finisca, se no prepara la chat per l'AI nuova. */
+	#passa(id: string, sel: ModelSelection): void {
+		const p: PassaggioInCorso = {
+			n: ++this.#nPassaggi,
+			a: id,
+			da: this.#sceltaUltima(),
+			stato: this.streaming ? 'dopo-turno' : 'prepara',
+			at: Date.now(),
+			ritorno: !!this.#sessioni[chiaveAi(sel)],
+			file: this.#puoScrivere()
+		};
+		this.passaggio = p;
+		if (p.stato === 'dopo-turno') {
+			this.annuncia(
+				m.chat_cambio_annuncio_dopo_il_turno({
+					da: this.#nomeDi(p.da),
+					chi: identita(sel).nome
+				})
+			);
+			return;
+		}
+		this.#preparazione = this.#prepara(p);
+	}
+
+	/** La riga del passaggio, come la dice la schermata: chi risponde da qui, e che cosa ha ricevuto. */
+	#rigaDel(p: Pick<PassaggioInCorso, 'a' | 'ritorno' | 'file' | 'at'>): RigaCambioAi {
+		const sel = parseSelection(p.a);
+		const chi = identita(sel);
+		return {
+			chi: chi.nome,
+			account: chi.account,
+			modello: this.#modelloDellaScelta(p.a),
+			ritorno: p.ritorno,
+			file: p.file,
+			at: p.at
+		};
+	}
+	/** Il nome del modello di una scelta, come lo dice il menu; con «Automatico» quello che la CLI mette al suo posto, se lo sa. */
+	#modelloDellaScelta(scelta: string): string {
+		const sel = parseSelection(scelta);
+		if (!sel) return '';
+		const o = this.modelOptions.find((x) => x.id === scelta);
+		if (sel.channel !== 'api' && sel.model === 'default') {
+			const cli = cliDellaScelta(sel);
+			const scelto =
+				cli && sel.channel !== 'subscription'
+					? startupState.modelloDiAutomatico(cli as CliTutte, accountDellaScelta(sel))
+					: undefined;
+			return scelto?.nome ?? m.chat_modello_automatico();
+		}
+		return o ? nomeModello(o) : nomeDellaScelta(sel);
+	}
+
+	/** Prepara la chat per l'AI nuova: scrive il file, poi la testata passa a lei e la riga lo dice. Se non riesce, la chat resta com'era. */
+	async #prepara(p: PassaggioInCorso): Promise<void> {
+		try {
+			if (p.file) await this.#scriviIlFile();
+		} catch (e) {
+			if (this.passaggio?.n === p.n) this.#nonRiuscito(p, 'file', e);
+			return;
+		}
+		if (this.passaggio?.n !== p.n) return;
+		this.passaggio = { ...p, stato: 'fatto' };
+		if (p.file) this.#fileEsiste = true;
+		this.chosenModelId = p.a;
+		this.annuncia(annuncioDelCambio(this.#rigaDel(p)));
+	}
+
+	/** Il passaggio non è riuscito: la chat resta all'AI di prima, testata e menu compresi, e la riga dice perché con «Riprova». */
+	#nonRiuscito(p: PassaggioInCorso, motivo: 'parte' | 'file', errore: unknown): void {
+		const sel = parseSelection(p.a);
+		const chi = identita(sel).nome;
+		const da = this.#nomeDi(p.da);
+		const vero =
+			errore instanceof Error ? errore.message : typeof errore === 'string' ? errore : '';
+		const registro = registraErrore(
+			motivo === 'parte' ? chi : this.#p.progetto?.() || this.#p.titolo?.() || chi,
+			motivo === 'parte'
+				? m.chat_cambio_non_parte({ chi, da })
+				: m.chat_cambio_file_non_scritto({ chi, da }),
+			vero
+		);
+		this.chosenModelId = p.da;
+		this.passaggio = { ...p, stato: 'non-riuscito', motivo, registro };
+		this.annuncia(
+			m.chat_cambio_annuncio_errore({
+				chi,
+				da,
+				motivo:
+					motivo === 'parte'
+						? m.chat_cambio_non_parte_motivo()
+						: m.chat_cambio_file_non_scritto_motivo()
+			})
+		);
+	}
+
+	/**
+	 * La richiesta che portava la chat a un'altra AI non è partita (il file non si scrive, l'AI non parte): la domanda torna nel campo
+	 * (la persona non deve riscriverla), la chat resta con l'AI di prima, sessione compresa, e la riga dice perché con «Riprova» (#345).
+	 */
+	#rinuncia(
+		motivo: 'parte' | 'file',
+		errore: unknown,
+		c: {
+			prompt: string;
+			images: ImageAttachment[];
+			da: string;
+			prima: { id: string | undefined; chiave: string | undefined };
+			a: string;
+		}
+	): void {
+		const domanda = this.messages.at(-1);
+		if (domanda?.role === 'user') this.messages.pop();
+		composerDraft.set(c.prompt, c.images);
+		this.#lastSessionId = c.prima.id;
+		this.#chiaveSessione = c.prima.chiave;
+		this.#avvioInCorso = false;
+		this.#fermaInAttesa = false;
+		this.#puntoTurno = undefined;
+		this.puntoInCorso = undefined;
+		if (this.streaming) turnoFinisce();
+		this.streaming = false;
+		this.paused = false;
+		this.#buffer = [];
+		this.#stopInterval();
+		this.#stopPhrases();
+		this.#persisti();
+		this.version++;
+		const sel = parseSelection(c.a);
+		this.#nonRiuscito(
+			{
+				n: ++this.#nPassaggi,
+				a: c.a,
+				da: c.da,
+				stato: 'prepara',
+				at: Date.now(),
+				ritorno: !!(sel && this.#sessioni[chiaveAi(sel)]),
+				file: this.#puoScrivere()
+			},
+			motivo,
+			errore
+		);
+	}
+
+	/** La sessione di un'AI della chat: l'id con cui riprende e fin dove ha visto la chat (#345). Lo ricorda la chat, per chiave d'AI. */
+	#registraSessione(chiave: string, sessionId: string | undefined, visto: number): void {
+		// «fin dove ha visto» non torna indietro: la risposta può finire (e dirlo) prima che l'invio abbia l'id della sessione
+		const sessione: SessioneAi = {
+			...(sessionId ? { sessionId } : {}),
+			visto: Math.max(this.#sessioni[chiave]?.visto ?? -1, visto)
+		};
+		this.#sessioni[chiave] = sessione;
+		if (!this.aiUsate.includes(chiave)) this.aiUsate = [...this.aiUsate, chiave];
+		this.#p.onSessione?.(chiave, { ...sessione });
+	}
+
+	/** «Riprova» sulla riga del passaggio non riuscito: la stessa riga torna «Preparo la chat…» e poi fatta, o di nuovo l'errore. */
+	riprovaIlPassaggio = (): void => {
+		const p = this.passaggio;
+		const sel = p ? parseSelection(p.a) : null;
+		if (!p || !sel || p.stato !== 'non-riuscito') return;
+		this.annuncia(m.chat_cambio_annuncio_riprova({ chi: identita(sel).nome }));
+		const { motivo: _motivo, registro: _registro, ...resto } = p;
+		const nuovo: PassaggioInCorso = {
+			...resto,
+			stato: this.streaming ? 'dopo-turno' : 'prepara',
+			ritorno: !!this.#sessioni[chiaveAi(sel)],
+			file: this.#puoScrivere()
+		};
+		this.passaggio = nuovo;
+		if (nuovo.stato === 'prepara') this.#preparazione = this.#prepara(nuovo);
+	};
+
+	/** La riga del passaggio per la schermata, finché la domanda che lo porta non c'è: `null` se non c'è niente da dire. */
+	rigaDelPassaggio = $derived.by(() => {
+		const p = this.passaggio;
+		return p ? { passaggio: p, riga: this.#rigaDel(p), da: this.#nomeDi(p.da) } : null;
+	});
+
+	/** La frase della riga, in parole semplici (senza il grassetto): per il file, la storia, il lettore di schermo. */
+	frasePlainDelCambio = (r: RigaCambioAi): string => fraseDelCambio(r);
+
+	/**
+	 * Il file della chat, riscritto con tutto quello che c'è fino a qui. `undefined` se la chat non ha una cartella di progetto
+	 * (niente file: la riga lo dice). Torna il percorso intero del file.
+	 */
+	async #scriviIlFile(): Promise<string | undefined> {
+		const cartella = this.#currentProjectDir;
+		if (!cartella) return undefined;
+		const scrivi = this.#p.scriviFile ?? scriviFileDellaChat;
+		const nome = nomeDelFile(this.#p.titolo?.() ?? '', this.#p.chatKey ?? '');
+		const contenuto = fileDellaChat($state.snapshot(this.messages), {
+			titolo: this.#p.titolo?.() ?? '',
+			cartella: this.#p.progetto?.() ?? '',
+			chi: (r) => this.#chiHaRisposto(r),
+			cambio: (d) => {
+				const idx = this.messages.findIndex((x) => x.id === d.id);
+				const c = idx >= 0 ? this.cambioDiModello(idx) : null;
+				return c?.ai
+					? {
+							frase: fraseDelCambio(c.ai),
+							ricevuto: ricevutoInParole(ricevutoDi(c.ai)),
+							at: c.ai.at ?? d.at ?? 0
+						}
+					: null;
+			}
+		});
+		await scrivi(cartella, nome, contenuto);
+		return `${cartella.replace(/[\\/]+$/, '')}/${percorsoDelFile(nome)}`;
+	}
+	/**
+	 * Per «Apri la chat salvata»: il file si riscrive prima di aprirlo, così dice tutto fino a questo momento. Torna il percorso
+	 * intero, o `undefined` se non si può (la schermata non apre niente).
+	 */
+	aggiornaIlFile = async (): Promise<string | undefined> => {
+		if (!this.#puoScrivere()) return undefined;
+		try {
+			return await this.#scriviIlFile();
+		} catch (e) {
+			this.annuncia(m.chat_cambio_file_non_scritto_motivo());
+			registraErrore(
+				this.#p.progetto?.() || this.ai.nome,
+				m.chat_cambio_file_non_scritto_motivo(),
+				String(e)
+			);
+			return undefined;
 		}
 	};
+	/** Chi ha scritto una risposta, per il file e per la nota all'AI nuova: «Claude (Opus 5.5)». */
+	#chiHaRisposto(r: UiMessage): string {
+		const sel = r.scelta ? parseSelection(r.scelta) : null;
+		const chi = identita(sel ?? this.selezione);
+		return `${nomeConAccount(chi)} (${this.modelloDellaRisposta(r)})`;
+	}
 
 	/** Il nome del modello di una risposta: quello che ha detto la CLI, se l'ha detto; se no quello scelto. */
 	modelloDellaRisposta = (msg: UiMessage): string => {
@@ -608,11 +960,38 @@ export class Turno {
 	 */
 	cambioDiModello = (
 		i: number
-	): { frase: string; chi: string; annuncio: string; livello?: string } | null => {
+	): {
+		frase: string;
+		chi: string;
+		annuncio: string;
+		livello?: string;
+		ai?: RigaCambioAi;
+	} | null => {
 		const cambio = cambioFra(this.messages, i);
 		if (!cambio) return null;
 		const sel = parseSelection(cambio.a);
 		if (!sel) return null;
+		// un'altra AI o un altro account (#345): la riga a due livelli, con ciò che la domanda ha salvato di quel passaggio
+		const daSel = parseSelection(cambio.da);
+		if (daSel && chiaveAi(daSel) !== chiaveAi(sel)) {
+			const domanda = this.messages[i];
+			const risposta = this.messages.slice(i + 1).find((x) => x.role === 'assistant');
+			const chi = identita(sel);
+			const automatico = sel.channel !== 'api' && sel.model === 'default';
+			const ai: RigaCambioAi = {
+				chi: chi.nome,
+				account: chi.account,
+				// con «Automatico» la riga dice il modello che ha risposto davvero, se lo si sa
+				modello:
+					automatico && risposta?.modello
+						? this.modelloDellaRisposta(risposta)
+						: this.#modelloDellaScelta(cambio.a),
+				ritorno: !!domanda?.passaggio?.ritorno,
+				file: !!domanda?.passaggio?.file,
+				at: domanda?.passaggio?.at ?? domanda?.at
+			};
+			return { frase: fraseDelCambio(ai), chi: chi.nome, annuncio: annuncioDelCambio(ai), ai };
+		}
 		const o = this.modelOptions.find((x) => x.id === cambio.a);
 		const quale = o ? nomeModello(o) : nomeDellaScelta(sel);
 		// «Automatico» si riconosce dalla scelta ('default'), non dalla parola: cambia con la lingua
@@ -761,6 +1140,27 @@ export class Turno {
 			ui.ritorno = comandi;
 			return () => {
 				if (ui.ritorno === comandi) ui.ritorno = null;
+			};
+		});
+		// … e il cambio di chi risponde (un altro modello, un'altra AI, un altro account): la storia ne fa una voce come la riga della chat (#345)
+		$effect(() => {
+			const cambio = (i: number): CambioInStoria | null => {
+				const c = this.cambioDiModello(i);
+				if (!c) return null;
+				const at = c.ai?.at ?? this.messages[i]?.at;
+				return c.ai
+					? {
+							frase: c.frase,
+							chi: c.chi,
+							ai: c.ai,
+							ricevuto: ricevutoInParole(ricevutoDi(c.ai)),
+							at
+						}
+					: { frase: c.frase, chi: c.chi, at };
+			};
+			ui.cambio = cambio;
+			return () => {
+				if (ui.cambio === cambio) ui.cambio = null;
 			};
 		});
 	}
@@ -1343,6 +1743,24 @@ export class Turno {
 		const cartella = this.#currentProjectDir;
 		if (punto && risposta && ripristino.siPuo(cartella))
 			void this.#ricordaIlPunto(risposta, cartella, punto);
+		this.#dopoIlTurno();
+	}
+	/**
+	 * Finito il turno (#345): l'AI che ha risposto ha visto la chat fin qui (la sua risposta compresa); il file della chat, se c'è, si
+	 * aggiorna; e un passaggio scelto durante il turno comincia adesso.
+	 */
+	#dopoIlTurno(): void {
+		const chiave = this.#chiaveSessione;
+		const s = chiave ? this.#sessioni[chiave] : undefined;
+		if (chiave && s && s.visto < this.messages.length - 1)
+			this.#registraSessione(chiave, s.sessionId, this.messages.length - 1);
+		if (this.#fileEsiste && this.#puoScrivere()) void this.#scriviIlFile().catch(() => {});
+		const p = this.passaggio;
+		if (p?.stato === 'dopo-turno') {
+			const nuovo: PassaggioInCorso = { ...p, stato: 'prepara', file: this.#puoScrivere() };
+			this.passaggio = nuovo;
+			this.#preparazione = this.#prepara(nuovo);
+		}
 	}
 	#persisti(): void {
 		this.#p.onPersist?.($state.snapshot(this.messages));
@@ -1616,6 +2034,8 @@ export class Turno {
 	): Promise<void> => {
 		const p = this.#p;
 		const messages = this.messages;
+		// il passaggio a un'altra AI che sta scrivendo il file (di solito è un attimo): la richiesta parte quando la chat è pronta (#345)
+		if (this.passaggio?.stato === 'prepara') await this.#preparazione;
 		this.#turnoDettato = opts?.dettato ?? false;
 		const isFirst = messages.length === 0;
 		let chosenFolderName: string | undefined;
@@ -1649,6 +2069,15 @@ export class Turno {
 		this.#modelloTurno = undefined;
 		this.#costoTurno = undefined;
 		const nota = this.#notaDiRitorno();
+		// la chat passa a un'altra AI o a un altro account con questa richiesta (#345): la domanda ricorda ciò che la riga dice, così
+		// riaprendo la chat la riga resta uguale; la riga in fondo (`passaggio`) lascia il posto a quella della domanda
+		const selDelTurno = parseSelection(this.selectedModelId);
+		const chiave = chiaveAi(selDelTurno);
+		const ultima = isFirst ? undefined : this.#chiaveUltima();
+		const cambia = !!selDelTurno && !!ultima && chiave !== ultima;
+		const daScelta = cambia ? this.#sceltaUltima() : '';
+		const prima = { id: this.#lastSessionId, chiave: this.#chiaveSessione };
+		const dellaRiga = this.passaggio?.a === this.selectedModelId ? this.passaggio : null;
 		messages.push({
 			id: this.#nid(),
 			role: 'user',
@@ -1656,8 +2085,19 @@ export class Turno {
 			at: Date.now(),
 			...(opts?.parti?.nomi.length ? { parti: opts.parti.nomi } : {}),
 			...(this.#sceltaTurno ? { scelta: this.#sceltaTurno } : {}),
+			...(cambia
+				? {
+						passaggio: {
+							at: dellaRiga?.at ?? Date.now(),
+							...(this.#sessioni[chiave] ? { ritorno: true as const } : {}),
+							...((dellaRiga?.file ?? this.#puoScrivere()) ? { file: true as const } : {})
+						}
+					}
+				: {}),
 			...this.#livelloDelTurno()
 		});
+		this.passaggio = null;
+		const indiceDomanda = messages.length - 1;
 		// il nome scelto per una cartella nuova vale per la chat e per la cartella; in una cartella che c'è già la chat si
 		// chiama dal suo primo messaggio: col nome del progetto, tutte le chat del progetto si chiamavano uguali
 		// (trovato dalla suite personas il 05/11/2026), e il progetto la colonna lo mostra già come intestazione
@@ -1666,7 +2106,7 @@ export class Turno {
 		// «Da qui risponde Sonnet»: la riga si vede sopra la domanda, e lo screen reader la sente (#379: la conversazione
 		// non è più una regione viva)
 		const cambio = this.cambioDiModello(messages.length - 1);
-		if (cambio) this.annuncia(cambio.annuncio);
+		if (cambio && !cambio.ai) this.annuncia(cambio.annuncio);
 		this.#turnAssistantIdx = -1;
 		this.#turnHadError = false;
 		this.#aspettaLaRisposta = false;
@@ -1688,6 +2128,8 @@ export class Turno {
 		this.version++;
 		this.#startPhrases();
 		if (preferences.verbosity === 'interval') this.#startInterval();
+		// l'invio vero e proprio è in corso: se l'AI nuova non parte, è il passaggio che non è riuscito (#345)
+		let inInvio = false;
 		try {
 			if (!this.#currentProjectDir && p.onEnsureProject)
 				this.#currentProjectDir = await p.onEnsureProject(chosenFolderName ?? prompt);
@@ -1726,8 +2168,11 @@ export class Turno {
 			// Ogni turno porta il suo modello (#350): se è cambiato, il trasporto lo passa alla stessa sessione. Una
 			// chat vecchissima senza modello salvato riprende sull'abbonamento, come ha sempre fatto (#195): la scelta
 			// di adesso potrebbe essere un'altra AI, che non conosce quella sessione.
+			// ogni AI ha la sua sessione (#345): quella dell'AI scelta, mai l'ultima della chat
+			const sessione = this.#sessioni[chiave];
+			let sessioneDelTurno = sessione?.sessionId;
 			let routing: ReturnType<typeof instradamento> =
-				this.#lastSessionId && !p.modelSel && !this.chosenModelId ? {} : instradamento(sel);
+				sessioneDelTurno && !p.modelSel && !this.chosenModelId ? {} : instradamento(sel);
 			// «Automatico» con una CLI che lo dice «il primo del suo elenco» (Codex, RSNNC/reasonance#2): il modello si passa
 			// e si sa già chi risponde, anche se la CLI non lo dice nei suoi eventi
 			if (routing.channel === 'cli' && routing.cli && (routing.model ?? 'default') === 'default') {
@@ -1752,11 +2197,47 @@ export class Turno {
 				};
 			const cwd = this.#currentProjectDir;
 			const history = flattenHistory(messages.slice(0, -1));
+			// il file della chat si riscrive con tutto ciò che c'è, prima che l'AI nuova lo rilegga: se non si scrive la richiesta non parte (#345)
+			if (cambia && this.#puoScrivere()) {
+				try {
+					await this.#scriviIlFile();
+					this.#fileEsiste = true;
+				} catch (e) {
+					return this.#rinuncia('file', e, {
+						prompt,
+						images,
+						da: daScelta,
+						prima,
+						a: this.selectedModelId
+					});
+				}
+			}
+			// ciò che l'AI non ha visto (#345): la chat intera la prima volta che entra, poi solo ciò che è successo intanto. Il canale API
+			// riceve già il testo come cronologia (`history`): se dalla sua ultima volta è successo altro, la sua sessione riparte da lì
+			// con tutto il testo, e la nota dice solo chi ha risposto e che cosa è stato fatto
+			const api = routing.channel === 'api';
+			let daVedere = sessione ? sessione.visto + 1 : 0;
+			if (api && sessione && daVedere < indiceDomanda) {
+				sessioneDelTurno = undefined;
+				daVedere = 0;
+			}
+			const notaAi =
+				!isFirst && daVedere < indiceDomanda
+					? notaDelPassaggio(messages.slice(0, indiceDomanda), {
+							da: daVedere,
+							per: identita(sel).nome,
+							chi: (r) => this.#chiHaRisposto(r),
+							file: this.#fileEsiste
+								? percorsoDelFile(nomeDelFile(this.#p.titolo?.() ?? '', this.#p.chatKey ?? ''))
+								: undefined,
+							senzaTesto: api
+						})
+					: '';
 			const conDocumenti = foldTextDocuments(
 				opts?.parti?.contesto ? `${opts.parti.contesto}${prompt}` : prompt,
 				docs
 			);
-			const transportPrompt = nota ? `${nota}\n\n${conDocumenti}` : conDocumenti;
+			const transportPrompt = [notaAi, nota, conDocumenti].filter(Boolean).join('\n\n');
 			const pdfs = docs
 				.filter((d): d is Extract<DocAttachment, { kind: 'pdf' }> => d.kind === 'pdf')
 				.map(pdfToDocumentAttachment);
@@ -1771,7 +2252,14 @@ export class Turno {
 				this.#avvioInCorso = false;
 				return;
 			}
-			const lastSessionId = this.#lastSessionId;
+			// l'AI di prima non resta accesa: il suo processo si ferma (la sua sessione resta sul disco, e tornando riprende), e da qui l'id
+			// è quello dell'AI nuova (o nessuno, se non ha ancora lavorato qui)
+			if (this.#lastSessionId && this.#chiaveSessione !== chiave)
+				await p.adapter.stop(this.#lastSessionId).catch(() => {});
+			this.#lastSessionId = sessioneDelTurno;
+			this.#chiaveSessione = chiave;
+			const lastSessionId = sessioneDelTurno;
+			inInvio = true;
 			this.#lastSessionId = await p.adapter.send({
 				prompt: transportPrompt,
 				...(images.length || opts?.parti?.immagini?.length
@@ -1783,10 +2271,11 @@ export class Turno {
 				...(cwd ? { cwd } : {}),
 				...(history.length ? { history } : {})
 			});
+			inInvio = false;
 			this.#avvioInCorso = false;
 			// cambiata chat mentre partiva: il processo c'è adesso, e si spegne come quello di ogni chat lasciata (#382)
 			if (this.#lasciata) {
-				p.onSessionId?.(this.#lastSessionId);
+				this.#registraSessione(chiave, this.#lastSessionId, indiceDomanda);
 				void p.adapter.stop(this.#lastSessionId);
 				return;
 			}
@@ -1808,7 +2297,9 @@ export class Turno {
 					.filter(Boolean)
 					.join('\n')
 			);
-			p.onSessionId?.(this.#lastSessionId);
+			this.#registraSessione(chiave, this.#lastSessionId, indiceDomanda);
+			// la scelta dell'AI nuova si salva con la chat solo ora che la sua richiesta è partita (#345): se non parte, la chat resta com'era
+			if (cambia && sel) p.onModelSel?.(sel);
 			// la domanda dell'AI è arrivata prima che l'invio avesse un id: adesso che c'è, il turno si interrompe (#356)
 			if (this.#interrompiPerLaDomanda && this.#lastSessionId) {
 				this.#interrompiPerLaDomanda = false;
@@ -1822,6 +2313,15 @@ export class Turno {
 		} catch (e) {
 			this.#avvioInCorso = false;
 			this.#fermaInAttesa = false;
+			// un'altra AI che non parte (#345): la richiesta torna nel campo e la chat resta con l'AI di prima, con «Riprova» sulla riga
+			if (cambia && inInvio && !(e instanceof CartellaSparita))
+				return this.#rinuncia('parte', e, {
+					prompt,
+					images,
+					da: daScelta,
+					prima,
+					a: this.selectedModelId
+				});
 			// l'avvio fallito sblocca l'interfaccia invece di restare «al lavoro» per sempre (#98). Il lato Rust rifiuta con
 			// una stringa (`Err(String)`), non con un Error: è l'errore vero, e «Mostra l'errore» lo deve far vedere
 			const sparita = e instanceof CartellaSparita;

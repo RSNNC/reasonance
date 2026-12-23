@@ -1,0 +1,47 @@
+/* Un'altra AI nella stessa chat (#345, percorso-v1.8.44): la riga nel punto del cambio, `.evento-riga--cambio`.
+   È la gemella della riga del cambio di modello (`.evento-riga--modello`, «Da qui risponde Claude Sonnet.», composizione.css): stesso posto nella
+   conversazione, stessa misura del testo, stesso rientro, l'ora in fondo a destra della prima riga, nessun fondo e nessun bordo. Una riga in più
+   sotto: che cosa ha ricevuto l'AI nuova («Riceve le parti principali della chat. Può rileggerla per intero.», parole definitive) e, se la chat ha la cartella di un progetto, un comando discreto per aprire
+   la chat salvata (il file `.reasonance/chat/<nome>.md`) dove si aprono i file del progetto. La prima riga parla un passo più forte di quella del
+   modello (testo secondo, il nome nel colore del testo e nel peso medio): cambiare AI è un fatto più grande che cambiare modello, ma resta una riga
+   quieta della conversazione, non una carta e non un divisore.
+   Abbozzi provati prima di scegliere (una riga sola, divisore centrato, «Claude → Codex», due righe con un filetto, due righe con un punto):
+   porting/cambio-ai-345/foto/abbozzi-ABCD.png, abbozzi-zoom.png, abbozzi-zoom2.png (diario). Nessun colore, misura, tempo o curva nuovi. */
+.evento-riga--cambio { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--s-1) var(--s-3); }
+.evento-riga--cambio > .ora { grid-column: 2; grid-row: 1; align-self: baseline; }
+.evento-riga__chi { grid-column: 1; grid-row: 1; min-width: 0; color: var(--c-testo-2); text-wrap: pretty; }
+.evento-riga__chi b { color: var(--c-testo); font-weight: var(--peso-medio); }
+/* il nome dell'account o del modello non si spezza a metà («lavoro@studio.it», «GPT-5.5»): va a capo intero */
+.evento-riga__chi .intero { white-space: nowrap; }
+.evento-riga__passa { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-2); text-wrap: pretty; }
+/* il comando discreto si allinea alle parole anche quando va a capo (al telefono col testo grande): come «Che cosa ha fatto» nell'esito (turno.css),
+   il suo riempimento sta fuori dal bordo e la frase prima gli lascia lo stesso spazio */
+.evento-riga__passa .comando--discreto { margin-inline-start: calc(-1 * var(--discreto-riempimento)); }
+.evento-riga__passa > span:has(+ .comando--discreto) { margin-inline-end: var(--discreto-riempimento); }
+/* «sta preparando»: il punto che respira dei comandi in corso (comando.css), davanti alle parole; si vede solo se il passaggio dura più di un attimo */
+.evento-riga__attesa { display: inline-flex; align-items: center; gap: var(--s-2); }
+.evento-riga__attesa::before {
+  content: ""; flex: none; width: var(--s-2); height: var(--s-2); border-radius: var(--r-tondo); background: currentColor;
+  animation: comando-respiro var(--t-respiro) var(--curva-respiro) infinite;
+}
+/* passaggio non riuscito: la riga del ritorno che non riesce (elenco.css, `.evento-riga--errore`): un filetto rosso, il testo nel colore del testo,
+   il motivo in parole, «Riprova»; la chat resta all'AI di prima */
+.evento-riga--cambio.evento-riga--errore { padding: var(--s-2) var(--s-3); }
+.evento-riga--cambio.evento-riga--errore .evento-riga__chi { color: var(--c-testo); }
+.evento-riga--cambio.evento-riga--errore .evento-riga__passa { color: var(--c-testo-2); }
+.evento-riga--cambio.evento-riga--errore .evento-riga__passa > span { flex: 1 1 100%; } /* il motivo su una riga sua, i comandi sotto: «Vedi i dettagli» non resta solo a capo */
+.evento-riga--cambio.evento-riga--errore .evento-riga__passa { gap: var(--s-2); }
+.evento-riga--cambio.evento-riga--errore .evento-riga__passa .comando:not(.comando--discreto) { margin-inline-start: 0; }
+.evento-riga--cambio.evento-riga--errore .evento-riga__passa .comando--discreto { margin-inline-start: 0; }
+
+/* nella storia: la voce del cambio (d'AI e di modello) dice chi risponde da lì, nel grigio della riga della chat; il giallo è del ritorno */
+.storia__evento--cambio span { background: transparent; color: var(--c-testo-2); padding-inline: 0; }
+.storia__evento--cambio b { color: var(--c-testo); font-weight: var(--peso-medio); }
+.storia__evento--cambio small { display: block; font-size: var(--testo-minimo); color: var(--c-testo-3); }
+
+@media (forced-colors: active) {
+  /* la riga resta quieta come quella del modello; il passaggio non riuscito ha il bordo di sistema delle righe d'errore */
+  .evento-riga--cambio.evento-riga--errore { border: var(--filetto) solid var(--fc-bordo); }
+  .evento-riga__attesa::before { forced-color-adjust: none; background: var(--fc-bordo); }
+}
+/* col movimento ridotto il punto è fermo: --t-respiro vale 0 (token.css) */

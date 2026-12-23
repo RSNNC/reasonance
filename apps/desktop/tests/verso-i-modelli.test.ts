@@ -1,10 +1,12 @@
 import { test, expect } from 'vitest';
 import pilota from '../src/lib/preview/pilot.ts?raw';
 import conducente from '../src/lib/preview/pilot-driver.ts?raw';
+import passaggio from '../src/lib/chat/passaggio.ts?raw';
 
 // La regola del progetto (16/07/2026, #264): tutto ciò che Reasonance manda ai modelli è in inglese. Il pilota
 // dell'anteprima risponde al modello (l'albero della pagina, gli esiti, gli errori): era tutto in italiano fino al
-// 05/11/2026. La guardia gemella lato Rust è `src-tauri/src/verso_i_modelli.rs`.
+// 05/11/2026. La guardia gemella lato Rust è `src-tauri/src/verso_i_modelli.rs`. Dal #345 ci sta anche la nota che
+// l'AI riceve quando la chat passa a lei (`passaggio.ts`).
 
 const PAROLE = new Set(
 	(
@@ -40,10 +42,11 @@ function frasi(sorgente: string): string[] {
 	return out;
 }
 
-test('il pilota dell’anteprima risponde ai modelli in inglese', () => {
+test('il pilota dell’anteprima e la nota del passaggio rispondono ai modelli in inglese', () => {
 	const sbagli = [
 		['pilot.ts', pilota],
-		['pilot-driver.ts', conducente]
+		['pilot-driver.ts', conducente],
+		['passaggio.ts', passaggio]
 	].flatMap(([file, src]) =>
 		frasi(src!).flatMap((f) => {
 			const p = sembraItaliano(f);

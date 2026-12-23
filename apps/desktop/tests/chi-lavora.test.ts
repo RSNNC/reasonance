@@ -184,19 +184,27 @@ test('#350 chat cominciata: i modelli della sua AI si scelgono, le altre AI dico
 	expect(onScegli).toHaveBeenLastCalledWith('sub:sonnet');
 
 	await screen.rerender({ aperto: true });
-	// le altre AI restano, dicono che cosa succede e non mostrano i loro modelli
+	// le altre AI restano, dicono che cosa succede (#345: la chat continua con loro e ricevono la chat fin qui) e non mostrano i loro modelli
 	const codex = screen.getByRole('button', { name: /^Codex/ });
-	await expect.element(codex).toMatchTextContent(/apre una chat nuova/);
+	await expect.element(codex).toMatchTextContent(/riceve le parti principali della chat/);
 	await expect
 		.element(screen.getByRole('button', { name: /^Groq/ }))
-		.toMatchTextContent(/apre una chat nuova/);
+		.toMatchTextContent(/riceve le parti principali della chat/);
+	await expect.element(screen.getByText('apre una chat nuova')).not.toBeInTheDocument();
 	await codex.click();
 	expect(onScegli).toHaveBeenLastCalledWith('cli:codex:default');
 
-	// prima del primo messaggio (nessuna AI della chat) nessuna «apre una chat nuova»; scelto Codex, i suoi modelli
+	// un'AI che ha già lavorato nella chat dice che riceve solo ciò che è successo intanto
+	await screen.rerender({ aperto: true, usate: ['sub', 'cli:codex'] });
+	await expect.element(codex).toMatchTextContent(/riceve ciò che è successo intanto/);
+	await expect
+		.element(screen.getByRole('button', { name: /^Groq/ }))
+		.toMatchTextContent(/riceve le parti principali della chat/);
+
+	// prima del primo messaggio (nessuna AI della chat) nessuna nota; scelto Codex, i suoi modelli
 	await screen.rerender({ aperto: true, aiDellaChat: undefined, scelto: 'cli:codex:default' });
 	await expect.element(screen.getByRole('radiogroup', { name: 'Modelli di Codex' })).toBeVisible();
-	await expect.element(screen.getByText('apre una chat nuova')).not.toBeInTheDocument();
+	await expect.element(screen.getByText(/riceve le parti principali/)).not.toBeInTheDocument();
 });
 
 // #373 (P19, giudizio 6 e 9): con più account l'account della chat è il primo di quelli della sua AI (come nel disegno: il
