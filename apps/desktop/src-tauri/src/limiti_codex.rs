@@ -134,6 +134,12 @@ pub async fn cli_limiti(
 	else {
 		return Ok(None);
 	};
+	// come la chat (`codex_app_server.rs`, `troppo_vecchia`): un Codex senza l'app-server di serie non lo si lancia nemmeno per leggere
+	if let Some(v) = crate::claude::versione_per_il_lancio(&cli).await {
+		if crate::versione::troppo_vecchia(&v, &server.min_version) {
+			return Ok(None);
+		}
+	}
 	let programma = crate::claude::resolve_program(&ricetta.binary).await;
 	let ambiente = crate::profili::ambiente_per(&app, &cli, profile.as_deref()).await?;
 	let r = leggi_se_libero(&state.1, &programma, &server.args, &ambiente).await;
