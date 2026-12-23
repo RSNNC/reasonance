@@ -40,9 +40,9 @@ async function apri(page: Page, tema: Tema, m: Misura, extra: Partial<Computer> 
 	await page.addInitScript(
 		(t) => {
 			localStorage.setItem('reasonance.benvenuto', 'si');
-			localStorage.setItem('reasonance.tema', t);
+			localStorage.setItem('reasonance-theme', t);
 		},
-		tema === 'notte' ? 'notte' : 'giorno'
+		tema === 'notte' ? 'dark' : 'light'
 	);
 	await computer(page, { ...DUE_AI, ...extra });
 	await page.setViewportSize({ width: m.width, height: m.height });

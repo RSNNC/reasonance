@@ -268,6 +268,11 @@ for (const [larghezza, altezza, scala] of [
 		test(`a ${larghezza}×${altezza}${scala > 1 ? ' col testo al 200%' : ''}, di ${tema}: la riga e il passaggio non riuscito stanno nello schermo, senza scorrere di lato né tagliare`, async ({
 			page
 		}) => {
+			// il tema è una scelta della persona (`reasonance-theme`), non un attributo che la pagina può riscrivere
+			await page.addInitScript(
+				(t) => localStorage.setItem('reasonance-theme', t),
+				tema === 'notte' ? 'dark' : 'light'
+			);
 			const errori = await apri(page);
 			await page.setViewportSize({ width: larghezza, height: altezza });
 			await page.evaluate(

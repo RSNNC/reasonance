@@ -19,6 +19,8 @@ class Trasporto implements Adapter {
 	inviati: SendOptions[] = [];
 	fermati: string[] = [];
 	rifiuta: ((o: SendOptions) => boolean) | undefined;
+	/** La risposta arriva (e finisce) prima che `send` dia l'id della sessione: come una CLI veloce. */
+	rispondeSubito: string | undefined;
 	#n = new Map<string, number>();
 	#ascolto: AgentEventListener | undefined;
 	async send(o: SendOptions): Promise<string> {
@@ -27,7 +29,12 @@ class Trasporto implements Adapter {
 		const chi = o.channel === 'cli' ? o.cli : o.channel === 'api' ? o.provider : 'claude';
 		const k = (this.#n.get(String(chi)) ?? 0) + 1;
 		this.#n.set(String(chi), k);
-		return o.sessionId ?? `${chi}-${k}`;
+		const id = o.sessionId ?? `${chi}-${k}`;
+		if (this.rispondeSubito) {
+			this.manda(testo(id, this.rispondeSubito));
+			this.manda(fine(id));
+		}
+		return id;
 	}
 	async interrupt(): Promise<void> {}
 	async stop(sid: string): Promise<void> {
@@ -465,4 +472,14 @@ test('la CLI ritirata e l’account tolto restano com’erano: si leggono, e per
 	turno.scegliModello('cli:codex:gpt-5.5');
 	expect(nuoveChat()).toBe(1);
 	expect(turno.passaggio).toBeNull();
+});
+
+test('la risposta che finisce prima che l’invio dia l’id: la stessa AI non riceve la chat da sé stessa al messaggio dopo', async () => {
+	const { turno, trasporto } = nuovo();
+	trasporto.rispondeSubito = 'Fatto.';
+	await turno.invia('Uno');
+	expect(turno.streaming).toBe(false);
+	await turno.invia('Due');
+	const secondo = trasporto.inviati.at(-1)!;
+	expect(secondo).toMatchObject({ sessionId: 'claude-1', prompt: 'Due' });
 });

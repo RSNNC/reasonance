@@ -872,10 +872,15 @@ export class Turno {
 
 	/** La sessione di un'AI della chat: l'id con cui riprende e fin dove ha visto la chat (#345). Lo ricorda la chat, per chiave d'AI. */
 	#registraSessione(chiave: string, sessionId: string | undefined, visto: number): void {
-		// «fin dove ha visto» non torna indietro: la risposta può finire (e dirlo) prima che l'invio abbia l'id della sessione
+		// «fin dove ha visto» non torna indietro: la risposta può finire (e dirlo) prima che l'invio abbia l'id della sessione. Se il turno è già
+		// finito, quando la sessione si registra, l'AI ha visto tutto ciò che c'è (la sua risposta compresa)
 		const sessione: SessioneAi = {
 			...(sessionId ? { sessionId } : {}),
-			visto: Math.max(this.#sessioni[chiave]?.visto ?? -1, visto)
+			visto: Math.max(
+				this.#sessioni[chiave]?.visto ?? -1,
+				visto,
+				this.streaming ? -1 : this.messages.length - 1
+			)
 		};
 		this.#sessioni[chiave] = sessione;
 		if (!this.aiUsate.includes(chiave)) this.aiUsate = [...this.aiUsate, chiave];
