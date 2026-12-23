@@ -158,3 +158,21 @@
 	padding: 0;
 	overflow: clip;
 }
+
+/* Quarta parte di #354 (revisione del codice e giudizio dell'app, 23/12/2026): due ritocchi che il disegno non ha, da riportare nel suo foglio.
+   a) Nei dettagli della risposta («Che cosa ha fatto») il nome del modello («anthropic/claude-sonnet-5») non si spezza al trattino: con il costo
+      in coda (`.costo` non va a capo) il browser lo spezzava dentro il nome («anthropic/claude-» a capo «sonnet-5 · circa 0,05 $»), cosa che
+      la 2.3.1 non faceva. Un blocco in linea va a capo intero; solo se è più largo della riga (un nome lunghissimo) si spezza dove serve.
+   b) Con i colori forzati la carta «Resta poco» (e «La chat è quasi piena», la stessa `.avviso-chat__carta`) perdeva il bordo: lo disegna
+      un'ombra interna (`box-shadow: inset`), che il sistema toglie. Come per le altre carte (`--fc-bordo`), un bordo vero. */
+.modello-intero {
+	display: inline-block;
+	max-inline-size: 100%;
+	overflow-wrap: anywhere;
+}
+@media (forced-colors: active) {
+	.avviso-chat__carta {
+		border: var(--filetto) solid var(--fc-bordo);
+		box-shadow: none;
+	}
+}

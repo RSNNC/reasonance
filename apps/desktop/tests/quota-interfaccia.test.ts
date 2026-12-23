@@ -639,3 +639,208 @@ test('con un abbonamento nessun costo: né nella riga che chiude la risposta né
 	expect(document.querySelector('.storia__costo')).toBeNull();
 	ui.messaggi = [];
 });
+
+// ── Le correzioni dalla revisione del codice (quarta parte, 23/12/2026) ──
+
+/** Una chat con la sua prima risposta che dice «resta poco» (five_hour all'82%, rinnovo fra 3 ore). */
+const chatConAvviso = (rinnovo: number) =>
+	cheDice((giro, s) => [
+		{
+			type: 'rate_limits',
+			id: `l${giro}`,
+			sessionId: s,
+			complete: false,
+			windows: [
+				{
+					kind: 'five_hour',
+					usedPercent: 82,
+					resetsAt: Math.round(rinnovo / 1000),
+					status: 'allowed_warning'
+				}
+			]
+		},
+		testoDellAI(s, giro)
+	]);
+
+test('la chat: l’avviso «resta poco» non resta per sempre: sparisce quando una misura dopo dice che la finestra non è più «poco»', async () => {
+	const adapter = chatConAvviso(Date.now() + 3 * ORA);
+	const screen = await render(Conversazione, { adapter });
+	await invia(screen, 'ciao');
+	await expect.element(screen.getByText('Resta poco con Claude')).toBeVisible();
+	// la misura dopo (una risposta di un'altra chat, una lettura): resta il 70%
+	quota.applica('claude', null, limiti([claudeFin(30, 3 * ORA)]));
+	await expect.element(screen.getByText('Resta poco con Claude')).not.toBeInTheDocument();
+	expect(document.querySelectorAll('[data-avviso-quota]')).toHaveLength(0);
+	// e finita (al 100%) non è più l'avviso: c'è l'errore del limite
+	quota.applica('claude', null, limiti([claudeFin(100, 3 * ORA, 'five_hour', 'rejected')]));
+	expect(document.querySelectorAll('[data-avviso-quota]')).toHaveLength(0);
+});
+
+test('la chat: l’avviso sparisce quando la finestra si rinnova, e non torna con la misura nuova', async () => {
+	const rinnovo = Date.now() + 3 * ORA;
+	const adapter = chatConAvviso(rinnovo);
+	const screen = await render(Conversazione, { adapter });
+	await invia(screen, 'ciao');
+	await expect.element(screen.getByText('Resta poco con Claude')).toBeVisible();
+	// passate le 3 ore: la finestra si è rinnovata (la prima risposta dopo porta un'altra finestra, nuova e quasi vuota)
+	quota.applica(
+		'claude',
+		null,
+		limiti([claudeFin(2, 5 * ORA, 'five_hour')]),
+		'risposta',
+		Date.now() + 4 * ORA
+	);
+	await expect.element(screen.getByText('Resta poco con Claude')).not.toBeInTheDocument();
+});
+
+test('la chat: l’avviso dice l’AI e l’account di quando è nato, anche se l’account si chiama in un altro modo dopo', async () => {
+	startupState.setCliProbe({
+		cli: 'claude',
+		detect: { installed: true, path: null, version: '1' },
+		ready: true
+	});
+	profili.elenchi = {
+		claude: {
+			base: null,
+			profili: [
+				{ id: A, nome: null, numero: 2 },
+				{ id: B, nome: null, numero: 3 }
+			]
+		}
+	};
+	profili.info = {
+		'claude|': { email: 'marta@casa.it', plan: 'pro', organization: null },
+		[`claude|${A}`]: { email: 'lavoro@studio.it', plan: 'max', organization: null }
+	};
+	profili.accesso = { [`claude|${A}`]: 'si', [`claude|${B}`]: 'si' };
+	const adapter = cheDice((giro, s) => [
+		{
+			type: 'rate_limits',
+			id: `l${giro}`,
+			sessionId: s,
+			complete: false,
+			windows: [
+				{
+					kind: 'five_hour',
+					usedPercent: 82,
+					resetsAt: Math.round((Date.now() + 3 * ORA) / 1000),
+					status: 'allowed_warning'
+				}
+			]
+		},
+		testoDellAI(s, giro)
+	]);
+	const screen = await render(Conversazione, {
+		adapter,
+		modelSel: { channel: 'subscription', model: 'default', profile: A }
+	});
+	await invia(screen, 'ciao');
+	await expect.element(screen.getByText('Resta poco con Claude')).toBeVisible();
+	const frase = () => testo(document.querySelector('[data-avviso-quota] .avviso-chat__testo'));
+	expect(frase()).toContain('lavoro@studio.it');
+	// l'account cambia nome (o la chat passa a un altro): la carta resta di chi l'ha detta, non della chat di adesso
+	profili.info = {
+		...profili.info,
+		[`claude|${A}`]: { email: 'altro@studio.it', plan: 'max', organization: null }
+	};
+	await new Promise((r) => setTimeout(r, 50));
+	expect(frase()).toContain('lavoro@studio.it');
+	expect(frase()).not.toContain('altro@studio.it');
+});
+
+test('la chat: la scheda del limite di un turno vecchio non dice l’ora di rinnovo di oggi; quella dell’ultimo sì', async () => {
+	// un orario fisso (le 12:00): il rinnovo cade oggi, e la prova non dipende dall'ora in cui gira
+	vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 23, 12, 0, 0) });
+	try {
+		const rinnovo = Date.now() + 90 * 60_000;
+		const adapter = cheDice((giro, s) =>
+			giro === 1
+				? [
+						{
+							type: 'rate_limits',
+							id: `l${giro}`,
+							sessionId: s,
+							complete: false,
+							windows: [
+								{
+									kind: 'five_hour',
+									usedPercent: 100,
+									resetsAt: Math.round(rinnovo / 1000),
+									status: 'rejected'
+								}
+							]
+						},
+						{
+							type: 'error',
+							id: `e${giro}`,
+							sessionId: s,
+							message: 'API Error: 429 rate_limit_error',
+							code: '429'
+						}
+					]
+				: [testoDellAI(s, giro)]
+		);
+		const screen = await render(Conversazione, { adapter });
+		await invia(screen, 'ciao');
+		await expect
+			.element(screen.getByText(/Hai raggiunto il limite del tuo abbonamento con Claude\./))
+			.toBeVisible();
+		// la scheda dell'ultima (e per ora sola) risposta dice l'ora
+		expect(testo(document.querySelector('#turni .errore-scheda'))).toMatch(
+			/Torna disponibile (alle\s|all’)13:30\./
+		);
+		// un turno dopo: la misura resta quella (la finestra è ancora finita), ma la scheda del primo turno non è più dell'ultima risposta
+		await campo(screen).fill('ancora');
+		await screen.getByRole('button', { name: 'Invia' }).click();
+		await expect
+			.poll(() => document.querySelectorAll('#turni > li.turno[data-risposta]').length)
+			.toBe(2);
+		expect(testo(document.querySelector('#turni .errore-scheda'))).not.toMatch(/Torna disponibile/);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+test('nei dettagli della risposta il nome del modello non si spezza al trattino, a nessuna larghezza, anche col costo in coda', async () => {
+	const NOME = 'anthropic/claude-sonnet-5';
+	const adapter = cheDice((giro, s) => [
+		// il fornitore dice quale modello ha risposto: nei dettagli sta il suo nome intero
+		{ type: 'model', id: `mo${giro}`, sessionId: s, model: NOME },
+		testoDellAI(s, giro),
+		{
+			type: 'usage',
+			id: `u${giro}`,
+			sessionId: s,
+			inputTokens: 100,
+			outputTokens: 20,
+			costUsd: 0.05
+		}
+	]);
+	const screen = await render(Conversazione, {
+		adapter,
+		modelSel: { channel: 'api', provider: 'openrouter', modelId: NOME }
+	});
+	await invia(screen, 'ciao');
+	await expect.poll(() => document.querySelectorAll('#turni .costo').length).toBe(1);
+	await screen.getByRole('button', { name: 'Che cosa ha fatto' }).click();
+	// le righe su cui sta il nome: la stessa, sempre (un nome spezzato ha il suo inizio e la sua fine su righe diverse)
+	const righeDelNome = (): number => {
+		const radice = document.querySelector('#turni .dettaglio')!;
+		const giro = document.createTreeWalker(radice, NodeFilter.SHOW_TEXT);
+		for (let n = giro.nextNode(); n; n = giro.nextNode()) {
+			const i = (n.nodeValue ?? '').indexOf(NOME);
+			if (i < 0) continue;
+			const r = document.createRange();
+			r.setStart(n, i);
+			r.setEnd(n, i + NOME.length);
+			return new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size;
+		}
+		throw new Error('il nome del modello non è nei dettagli');
+	};
+	await expect.poll(() => testo(document.querySelector('#turni .dettaglio'))).toContain(NOME);
+	for (const larghezza of [300, 320, 340, 360, 380, 400, 420, 440, 480, 520]) {
+		await page.viewport(larghezza, 800);
+		await new Promise((r) => setTimeout(r, 60));
+		expect(righeDelNome(), `a ${larghezza} px il nome sta su una riga sola`).toBe(1);
+	}
+});

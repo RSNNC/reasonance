@@ -986,15 +986,16 @@
 			</div>
 		</li>
 	{/if}
-	{#if turno.avvisoQuota && !turno.streaming}
+	{#if turno.avvisoQuotaAttivo && !turno.streaming}
+		{@const avviso = turno.avvisoQuotaAttivo}
 		<!-- «Resta poco con Claude» (#354, `percorso-v1.8.39`): la riga calma di «La chat è quasi piena», una volta per finestra e per
 		     rinnovo. Dice quanto resta e quando inizia il prossimo periodo, e che si può continuare con un'altra AI. Mai un blocco, mai
 		     un conto alla rovescia: la chat continua com'era. Al 100% c'è l'errore del limite. -->
 		<li class="avviso-chat" data-avviso-quota in:sale>
 			<div class="avviso-chat__carta" role="status">
-				<p class="avviso-chat__titolo">{m.quota_avviso_titolo({ nome: turno.ai.nome })}</p>
+				<p class="avviso-chat__titolo">{m.quota_avviso_titolo({ nome: avviso.nome })}</p>
 				<p class="avviso-chat__testo">
-					{testoDellAvviso(turno.avvisoQuota.finestra, turno.ai.account)}
+					{testoDellAvviso(avviso.finestra, avviso.etichetta)}
 				</p>
 				<div class="avviso-chat__comandi">
 					<button type="button" class="comando comando--discreto" onclick={onNuovaChat}

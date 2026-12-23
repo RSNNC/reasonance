@@ -182,9 +182,13 @@
 	// l'account della chat (#373) che Reasonance non usa (l'indirizzo è di un altro account, o non è quello di prima): con lui non si lavora,
 	// e «Riprova la stessa domanda» non può riuscire. Negli altri casi di accesso perso c'è, come nel percorso (giudizio b16).
 	const nonInUso = $derived(!!cliAccesso && profili.bloccato(cliAccesso, accountAccesso));
-	/** Quando torna disponibile l'AI di questa chat, se la misura lo sa (#354): l'errore del limite dice la stessa ora del menu. */
+	/**
+	 * Quando torna disponibile l'AI di questa chat, se la misura lo sa (#354): l'errore del limite dice la stessa ora del menu. **Solo la
+	 * scheda dell'ultima risposta**: la misura è di adesso, e l'errore di un turno di ieri (o di prima della risposta dopo) non può dire l'ora
+	 * di rinnovo di oggi.
+	 */
 	const rinnovoDelLimite = $derived(
-		cliAccesso ? quota.rinnovoDelLimite(cliAccesso, accountAccesso) : undefined
+		ultimo && cliAccesso ? quota.rinnovoDelLimite(cliAccesso, accountAccesso) : undefined
 	);
 	// l'account della chat (#373): se ha ritrovato l'accesso lo dice lui, non quello di sempre
 	const ricollegata = $derived(
@@ -412,11 +416,9 @@
 		return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 	}
 	const quantiFile = $derived(Math.max(toccati.length, risposta?.ripristino?.cambiati ?? 0));
+	/** Ciò che chiude «Che cosa ha fatto» prima del modello: le azioni e l'AI. Il modello sta a parte (`.modello-intero`: non si spezza al trattino). */
 	const riepilogo = $derived(
-		[
-			riepilogoAzioni(lista.length, quantiFile, risposta?.durata),
-			modello ? `${nomeAi} · ${modello}` : nomeAi
-		]
+		[riepilogoAzioni(lista.length, quantiFile, risposta?.durata), nomeAi]
 			.filter(Boolean)
 			.join(' · ')
 	);
@@ -803,9 +805,11 @@
 					{/each}
 					<li>
 						<span class="numeri"></span><span
-							>{risposta.costo !== undefined
-								? `${riepilogo} `
-								: riepilogo}{#if risposta.costo !== undefined}<span class="costo"
+							>{`${riepilogo}${modello ? ' · ' : ''}`}{#if modello}<span class="modello-intero"
+									>{modello}</span
+								>{/if}{risposta.costo !== undefined
+								? ' '
+								: ''}{#if risposta.costo !== undefined}<span class="costo"
 									>{costoDellaRisposta(risposta.costo)}</span
 								>{/if}</span
 						>

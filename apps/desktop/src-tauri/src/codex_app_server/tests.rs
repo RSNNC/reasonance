@@ -1009,3 +1009,49 @@ async fn ferma_mentre_si_aspetta_il_server_mcp_non_aspetta() {
 	assert!(!diario(&d).iter().any(|l| l.starts_with("> turn/start")), "il turno fermato è partito");
 	s.chiudi_e_attendi("prov").await;
 }
+
+// ── #354: i limiti letti a parte non accendono un secondo app-server sullo stesso account ──
+
+/// Con la chat accesa per un account, `cli_limiti` non ne accende un altro sulla stessa casa (due `codex app-server` sullo stesso `CODEX_HOME`
+/// possono rinnovare l'accesso insieme, e il secondo invalida il primo): i limiti li dice già la chat. Per un altro account, o senza chat, si
+/// legge come prima. Spenta la chat, di nuovo.
+#[tokio::test]
+async fn i_limiti_non_accendono_un_secondo_app_server_dove_la_chat_e_accesa() {
+	let p = fixture("conversazione.jsonl");
+	let s = Sessioni::default();
+	assert!(!s.account_vivo(""), "nessuna chat, nessun account vivo");
+
+	// la chat dell'account A, con la sua casa
+	let casa_a = ("CODEX_HOME".to_string(), "/tmp/reasonance-354-casa-a".to_string());
+	let mut m = messaggio(&p, "prov", false, "ciao");
+	m.envs = vec![casa_a.clone()];
+	let (a, r) = ascolto();
+	s.invia(m, a).await.unwrap();
+	fino_all_uscita(&r).await;
+	assert!(s.account_vivo("/tmp/reasonance-354-casa-a"));
+	assert!(!s.account_vivo(""), "l'account di sempre non è quello della chat");
+	assert!(!s.account_vivo("/tmp/reasonance-354-casa-b"));
+
+	// i limiti dell'account A: niente secondo processo (il finto non scrive il suo pid), niente da dire
+	let (programma, args, mut envs, d) = crate::limiti_codex::tests::finto("senza-secondo", "limiti");
+	envs.push(casa_a.clone());
+	let r1 = crate::limiti_codex::leggi_se_libero(&s, &programma, &args, &envs).await;
+	assert_eq!(r1, Ok(None), "la chat accesa dice già i limiti");
+	assert!(!d.join("pid").exists(), "è partito un secondo app-server sull'account della chat");
+
+	// l'account B non ha chat: si legge, e il processo parte
+	let (programma, args, mut envs, d) = crate::limiti_codex::tests::finto("altro-account", "limiti");
+	envs.push(("CODEX_HOME".to_string(), "/tmp/reasonance-354-casa-b".to_string()));
+	let r2 = crate::limiti_codex::leggi_se_libero(&s, &programma, &args, &envs).await.unwrap();
+	assert!(r2.is_some(), "l'altro account si legge");
+	assert!(d.join("pid").exists());
+
+	// la chat spenta: l'account A è libero, e si legge
+	s.chiudi_e_attendi("prov").await;
+	assert!(!s.account_vivo("/tmp/reasonance-354-casa-a"));
+	let (programma, args, mut envs, d) = crate::limiti_codex::tests::finto("dopo-la-chat", "limiti");
+	envs.push(casa_a);
+	let r3 = crate::limiti_codex::leggi_se_libero(&s, &programma, &args, &envs).await.unwrap();
+	assert!(r3.is_some(), "senza la chat l'account si legge");
+	assert!(d.join("pid").exists());
+}

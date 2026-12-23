@@ -12,8 +12,20 @@ vi.mock('@tauri-apps/api/core', () => ({
 	Channel: class {}
 }));
 
-const { quota, finestraDa, unisci, vive, leggiRicordate, leggiDetti, poco, finita } =
-	await import('../src/lib/transport/quota.svelte');
+const {
+	quota,
+	finestraDa,
+	unisci,
+	vive,
+	leggiRicordate,
+	leggiDetti,
+	poco,
+	finita,
+	ETA_MASSIMA_SENZA_RINNOVO,
+	MASSIMO_DETTI,
+	aggiungiDetto,
+	giaDetto
+} = await import('../src/lib/transport/quota.svelte');
 const {
 	alle,
 	percentuale,
@@ -602,5 +614,148 @@ describe('il costo, solo dove il fornitore lo dice', () => {
 		expect(costoTotale([])).toBeUndefined();
 		// sotto mezzo centesimo il totale c'è: la storia lo dice con la sua frase («meno di 0,01 $»), non con «circa 0,00 $»
 		expect(costoTotale([r(0.001), r(0.002)])).toBeCloseTo(0.003, 10);
+	});
+});
+
+// ── Le correzioni dalla revisione del codice (quarta parte, 23/12/2026) ──
+
+describe('una finestra «allowed» senza cifre toglie quella di prima (CLI senza `unifiedWindows`)', () => {
+	const una = (status: string, resets?: number) =>
+		evento(
+			[{ kind: 'five_hour', status, ...(resets !== undefined ? { resetsAt: resets } : {}) }],
+			false
+		);
+	test('«vicino» e poi `allowed`: la finestra sparisce, e senza un rinnovo non resta per sempre', () => {
+		const vicino = unisci(undefined, una('allowed_warning'), 'risposta', ADESSO)!;
+		expect(vicino.finestre.map((f) => [f.id, poco(f)])).toEqual([['five_hour', true]]);
+		// la risposta dopo dice `allowed`: la finestra «poco» non c'è più, e `allowed` non aggiunge una riga vuota
+		expect(unisci(vicino, una('allowed'), 'risposta', ADESSO + 60_000)).toBeUndefined();
+		// con un'ora di rinnovo e un'altra finestra viva, resta quella sola
+		const due = unisci(
+			undefined,
+			evento(
+				[
+					{ kind: 'seven_day', usedPercent: 48, resetsAt: secondi(al(26, 4)) },
+					{ kind: 'five_hour', status: 'rejected', resetsAt: secondi(al(23, 17)) }
+				],
+				false
+			),
+			'risposta',
+			ADESSO
+		)!;
+		const dopo = unisci(due, una('allowed', secondi(al(23, 17))), 'risposta', ADESSO + 60_000)!;
+		expect(dopo.finestre.map((f) => f.id)).toEqual(['seven_day']);
+		expect(quota.finestre('claude')).toEqual([]);
+	});
+	test('una finestra senza rinnovo vale 5 ore dall’ultima volta che la CLI l’ha detta, anche fra un avvio e l’altro', () => {
+		const m = unisci(undefined, una('allowed_warning'), 'risposta', ADESSO)!;
+		expect(m.finestre[0]!.visto).toBe(ADESSO);
+		expect(vive(m, ADESSO + ETA_MASSIMA_SENZA_RINNOVO - 1)).toBe(m);
+		expect(vive(m, ADESSO + ETA_MASSIMA_SENZA_RINNOVO + 1)).toBeUndefined();
+		const grezzo = JSON.stringify({ 'claude|base': m });
+		expect(Object.keys(leggiRicordate(grezzo, ADESSO + 3_600_000))).toEqual(['claude|base']);
+		expect(leggiRicordate(grezzo, ADESSO + ETA_MASSIMA_SENZA_RINNOVO + 1)).toEqual({});
+		// l'età è della finestra, non della misura intera: una misura nuova di un'altra finestra non ringiovanisce la vecchia
+		const dopo = unisci(
+			m,
+			evento([{ kind: 'seven_day', usedPercent: 10, resetsAt: secondi(al(26, 4)) }], false),
+			'risposta',
+			ADESSO + 4 * 3_600_000
+		)!;
+		expect(vive(dopo, ADESSO + 6 * 3_600_000)!.finestre.map((f) => f.id)).toEqual(['seven_day']);
+	});
+});
+
+describe('l’avviso «resta poco» già detto: tolleranza sul rinnovo, e la memoria non cresce', () => {
+	const poco82 = (reset: number) =>
+		evento(
+			[{ kind: 'five_hour', usedPercent: 82, resetsAt: reset, status: 'allowed_warning' }],
+			false
+		);
+	test('un rinnovo che varia di qualche secondo non ripete l’avviso a ogni risposta', () => {
+		const base = Math.floor((Date.now() + 3 * 3600_000) / 60_000) * 60_000 + 59_500; // a un soffio dal minuto dopo
+		quota.applica('claude', null, poco82(secondi(base)));
+		expect(quota.daAvvisare('claude', null)).toBeDefined();
+		// la risposta dopo: il rinnovo è 1, 2, 40 secondi più in là (cambia anche il minuto): è lo stesso periodo
+		for (const spostamento of [1_000, 2_000, 40_000, -30_000]) {
+			quota.applica('claude', null, poco82(secondi(base + spostamento)));
+			expect(
+				quota.daAvvisare('claude', null),
+				`rinnovo spostato di ${spostamento} ms`
+			).toBeUndefined();
+		}
+		// un periodo davvero nuovo (5 ore dopo) ricomincia
+		quota.applica('claude', null, poco82(secondi(base + 5 * 3600_000)));
+		expect(quota.daAvvisare('claude', null)).toBeDefined();
+	});
+	test('i già detti: la stessa finestra non si accumula, quelli scaduti si tolgono e al più ne restano 100', () => {
+		const adesso = Date.now();
+		let detti: Record<string, number> = {};
+		// la stessa finestra detta 20 volte con rinnovi che variano di pochi secondi: una chiave sola
+		for (let i = 0; i < 20; i++)
+			detti = aggiungiDetto(
+				detti,
+				'claude|base',
+				'five_hour',
+				adesso + 3 * 3600_000 + i * 1000,
+				adesso
+			);
+		expect(Object.keys(detti)).toHaveLength(1);
+		expect(giaDetto(detti, 'claude|base', 'five_hour', adesso + 3 * 3600_000 + 90_000)).toBe(true);
+		expect(giaDetto(detti, 'claude|base', 'five_hour', adesso + 8 * 3600_000)).toBe(false);
+		expect(giaDetto(detti, 'claude|p-2f9a1c00', 'five_hour', adesso + 3 * 3600_000)).toBe(false);
+		// uno scaduto si toglie quando se ne aggiunge un altro
+		const conScaduto = { ...detti, 'claude|base|seven_day|1': adesso - 1000 };
+		expect(
+			Object.keys(aggiungiDetto(conScaduto, 'claude|base', 'seven_day', adesso + 86400_000, adesso))
+		).not.toContain('claude|base|seven_day|1');
+		// molte finestre diverse: il tetto
+		let tanti: Record<string, number> = {};
+		for (let i = 0; i < MASSIMO_DETTI + 40; i++)
+			tanti = aggiungiDetto(tanti, `codex|p-${i}`, 'primary', adesso + (i + 1) * 3600_000, adesso);
+		expect(Object.keys(tanti)).toHaveLength(MASSIMO_DETTI);
+		// restano i più lontani nel tempo (gli ultimi): il primo, che scade prima, se n'è andato
+		expect(giaDetto(tanti, 'codex|p-0', 'primary', adesso + 3600_000)).toBe(false);
+		expect(
+			giaDetto(
+				tanti,
+				`codex|p-${MASSIMO_DETTI + 39}`,
+				'primary',
+				adesso + (MASSIMO_DETTI + 40) * 3600_000
+			)
+		).toBe(true);
+		// e al caricamento la memoria troppo lunga si accorcia
+		expect(Object.keys(leggiDetti(JSON.stringify(tanti), adesso))).toHaveLength(MASSIMO_DETTI);
+	});
+});
+
+describe('le letture dei limiti non tengono ferma la coda dei modelli (startupState)', () => {
+	test('la lettura di Codex è lenta: i modelli della CLI dopo di lei arrivano lo stesso, subito', async () => {
+		const { startupState } = await import('../src/lib/transport/startupState.svelte');
+		for (const cli of ['codex', 'claude'] as const)
+			startupState.setCliProbe({
+				cli,
+				detect: { installed: true, path: null, version: '1' },
+				ready: true
+			});
+		let finisceLaLettura: (v: unknown) => void = () => {};
+		const chiamate: string[] = [];
+		invoke.mockImplementation((cmd, args) => {
+			chiamate.push(`${cmd}:${String(args?.cli)}`);
+			if (cmd === 'cli_models')
+				return Promise.resolve([
+					{ id: `m-${String(args?.cli)}`, nome: String(args?.cli), descrizione: null }
+				]);
+			// `cli_limiti` si fa aspettare (l'app-server di Codex risponde fino a 12 s dopo)
+			if (cmd === 'cli_limiti') return new Promise((r) => (finisceLaLettura = r));
+			return Promise.resolve(null);
+		});
+		startupState.chiediModelli(['codex', 'claude']);
+		await vi.waitFor(() => expect(startupState.modelli['claude']?.[0]?.id).toBe('m-claude'), {
+			timeout: 1500
+		});
+		expect(chiamate).toContain('cli_limiti:codex'); // la lettura è partita…
+		expect(chiamate.indexOf('cli_models:claude')).toBeGreaterThan(-1); // …e Claude ha avuto i suoi modelli senza aspettarla
+		finisceLaLettura(null);
 	});
 });

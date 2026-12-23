@@ -99,12 +99,29 @@ async fn risposta(
 	}
 }
 
+/// Come `leggi`, ma solo se per quell'account non c'è già un `codex app-server` della chat (`Sessioni::account_vivo`): lui i limiti li dice a ogni
+/// turno, e un secondo processo sullo stesso `CODEX_HOME` rischia di rinnovare l'accesso insieme al primo (uno invalida l'altro). In quel caso
+/// `Ok(None)`: la pagina tiene la misura che la chat le ha già dato, com'è.
+pub(crate) async fn leggi_se_libero(
+	sessioni: &crate::codex_app_server::Sessioni,
+	programma: &str,
+	args: &[String],
+	envs: &[(String, String)],
+) -> Result<Option<Value>, String> {
+	if sessioni.account_vivo(&crate::codex_app_server::casa_dell_account(envs)) {
+		return Ok(None);
+	}
+	leggi(programma, args, envs).await
+}
+
 /// I limiti dell'abbonamento di una CLI che parla l'app-server (Codex), per un account (#373) o per quello di sempre. La
-/// pagina li legge con lo stesso lettore della chat. `None` = non ce n'è uno da dire: la CLI non ha l'app-server, o non dà i limiti.
+/// pagina li legge con lo stesso lettore della chat. `None` = non ce n'è uno da dire: la CLI non ha l'app-server, non dà i limiti, o la
+/// chat di quell'account è già accesa e i limiti li dice lei.
 #[tauri::command]
 pub async fn cli_limiti(
 	webview: tauri::Webview,
 	app: tauri::AppHandle,
+	state: tauri::State<'_, crate::agent::AgentState>,
 	cli: String,
 	profile: Option<String>,
 ) -> Result<Option<Value>, String> {
@@ -119,21 +136,21 @@ pub async fn cli_limiti(
 	};
 	let programma = crate::claude::resolve_program(&ricetta.binary).await;
 	let ambiente = crate::profili::ambiente_per(&app, &cli, profile.as_deref()).await?;
-	let r = leggi(&programma, &server.args, &ambiente).await;
+	let r = leggi_se_libero(&state.1, &programma, &server.args, &ambiente).await;
 	#[cfg(feature = "diagnostica")]
 	eprintln!("[cli_limiti] {cli} → {r:?}");
 	r
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
 	use super::*;
 	use std::path::PathBuf;
 
 	/// Un finto app-server: risponde come quello vero (forme di Codex 0.179.0, valori finti). `MODO`: `limiti` risponde ai
 	/// limiti; `errore` risponde con un errore (nessun account); `muto` non risponde a `account/rateLimits/read`;
 	/// `esce` esce dopo `initialize`. Scrive il suo pid in `PID` e `ricevuto` in `RICEVUTO`, per vedere che cosa gli è arrivato.
-	fn finto(nome: &str, modo: &str) -> (String, Vec<String>, Vec<(String, String)>, PathBuf) {
+	pub(crate) fn finto(nome: &str, modo: &str) -> (String, Vec<String>, Vec<(String, String)>, PathBuf) {
 		let d = std::env::temp_dir().join(format!("reasonance-354-{nome}-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&d);
 		std::fs::create_dir_all(&d).unwrap();

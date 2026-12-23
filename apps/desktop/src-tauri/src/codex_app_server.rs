@@ -151,6 +151,14 @@ struct Maniglia {
 	id: u64,
 	tx: mpsc::UnboundedSender<Msg>,
 	figlio: Arc<Mutex<Option<Child>>>,
+	/// L'account del processo vivo: il valore di `CODEX_HOME` con cui è partito, o vuoto per quello di sempre (`casa_dell_account`). Vale
+	/// finché `figlio` c'è: serve a `cli_limiti` per non accendere un secondo app-server sullo stesso account (#354).
+	account: Arc<Mutex<Option<String>>>,
+}
+
+/// L'account di un processo, dall'ambiente con cui parte: `CODEX_HOME` di un account aggiunto (#373), vuoto per quello di sempre.
+pub(crate) fn casa_dell_account(envs: &[(String, String)]) -> String {
+	envs.iter().find(|(k, _)| k == "CODEX_HOME").map(|(_, v)| v.clone()).unwrap_or_default()
 }
 
 static PROSSIMO_ATTORE: AtomicU64 = AtomicU64::new(1);
@@ -168,7 +176,12 @@ impl Sessioni {
 			return m.clone();
 		}
 		let (tx, rx) = mpsc::unbounded_channel();
-		let m = Maniglia { id: PROSSIMO_ATTORE.fetch_add(1, Ordering::SeqCst), tx: tx.clone(), figlio: Arc::new(Mutex::new(None)) };
+		let m = Maniglia {
+			id: PROSSIMO_ATTORE.fetch_add(1, Ordering::SeqCst),
+			tx: tx.clone(),
+			figlio: Arc::new(Mutex::new(None)),
+			account: Arc::new(Mutex::new(None)),
+		};
 		mappa.insert(chiave.to_string(), m.clone());
 		let attore = Attore::nuovo(chiave, rx, tx, self.mappa.clone(), m.clone());
 		tokio::spawn(attore.vivi());
@@ -191,6 +204,16 @@ impl Sessioni {
 			}
 		}
 		Err(Ripiego("l'attore della chat non risponde".into()))
+	}
+
+	/// C'è un processo di chat vivo per questo account (`casa_dell_account`)? Allora i limiti li dice già lui, a ogni turno (`account/rateLimits/read`
+	/// e `updated`), e chi li chiede a parte (`cli_limiti`) non deve accendere un secondo `codex app-server` sulla stessa casa: due processi sullo
+	/// stesso `CODEX_HOME` possono rinnovare l'accesso insieme, e il secondo invalida il primo.
+	pub(crate) fn account_vivo(&self, casa: &str) -> bool {
+		let tutte: Vec<Maniglia> = self.mappa.lock().unwrap().values().cloned().collect();
+		tutte.iter().any(|m| {
+			m.figlio.lock().unwrap().is_some() && m.account.lock().unwrap().as_deref() == Some(casa)
+		})
 	}
 
 	/// «Ferma» per la chat di questa chiave: `true` se la chat ha un attore (allora non c'è un `exec` da fermare).
@@ -453,6 +476,7 @@ impl Attore {
 		let stdout = figlio.stdout.take().ok_or_else(|| Ripiego("nessuno stdout".into()))?;
 		let stderr = figlio.stderr.take().ok_or_else(|| Ripiego("nessuno stderr".into()))?;
 		*self.maniglia.figlio.lock().unwrap() = Some(figlio);
+		*self.maniglia.account.lock().unwrap() = Some(casa_dell_account(&r.envs));
 		self.generazione += 1;
 		let generazione = self.generazione;
 		let (scrivi, mut da_scrivere) = mpsc::unbounded_channel::<String>();

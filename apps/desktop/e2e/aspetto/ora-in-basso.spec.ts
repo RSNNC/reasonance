@@ -387,14 +387,16 @@ for (const m of [...MISURE_COMPUTER, { nome: '390x844', w: 390, h: 844 }]) {
 			await chiedi(page, 'Fammi una pagina per la trattoria');
 			const avviso = page.locator('[data-avviso-quota]');
 			await expect(avviso).toHaveCount(1);
+			// l'avviso si misura ora: alla risposta dopo la finestra è finita, e al suo posto c'è l'errore del limite (sparisce da sola)
+			const nellAvviso = await oraDelBlocco(avviso.locator('.avviso-chat__comandi'));
 			await chiedi(page, 'Aggiungi il menù del giorno');
 			const scheda = page.locator('.errore-scheda').last();
 			await expect(scheda).toBeVisible();
+			await expect(avviso, 'finita la finestra, «resta poco» non c’è più').toHaveCount(0);
 
 			const esito = await oraDelBlocco(
 				log(page).locator('li.turno').first().locator('.turno__esito')
 			);
-			const nellAvviso = await oraDelBlocco(avviso.locator('.avviso-chat__comandi'));
 			// al telefono l'ora della scheda sta in fondo alla sua frase (la riga dei comandi non ne ha: `.ora--testo`), altrove nei comandi
 			const nellaScheda = await oraDelBlocco(
 				scheda.locator(m.w < 500 ? ':scope > p' : '.errore-scheda__comandi')
@@ -540,14 +542,16 @@ for (const w of SOGLIE) {
 			expect(esito.ultima).toBe(true);
 			expect(Math.abs(esito.aDestra)).toBeLessThanOrEqual(1.5);
 
-			// un secondo messaggio: la scheda del limite (l'avviso c'è già dal primo)
+			// l'avviso (c'è dal primo messaggio) si misura prima del secondo: alla risposta dopo la finestra è finita, e al suo posto c'è
+			// l'errore del limite («resta poco» sparisce da sola)
+			const avviso = page.locator('[data-avviso-quota]');
+			await expect(avviso).toHaveCount(1);
+			const nellAvviso = await oraDelBlocco(avviso.locator('.avviso-chat__comandi'));
 			await chiedi(page, 'Aggiungi il menù del giorno', { aspetta: false });
 			const scheda = page.locator('.errore-scheda').last();
 			await expect(scheda).toBeVisible({ timeout: 30_000 });
 			await expect(log(page)).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
-			const avviso = page.locator('[data-avviso-quota]');
-			await expect(avviso).toHaveCount(1);
-			const nellAvviso = await oraDelBlocco(avviso.locator('.avviso-chat__comandi'));
+			await expect(avviso, 'finita la finestra, «resta poco» non c’è più').toHaveCount(0);
 			const nellaScheda = await oraDelBlocco(
 				scheda.locator(w <= 768 ? ':scope > p' : '.errore-scheda__comandi')
 			);

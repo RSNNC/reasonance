@@ -39,7 +39,19 @@ export interface FinestraQuota {
 	/** Quando si rinnova (ms). */
 	rinnovo?: number;
 	stato?: StatoFinestra;
+	/**
+	 * Quando la CLI l'ha detta l'ultima volta (ms): solo per le finestre senza un'ora di rinnovo, che non scadrebbero mai; passata
+	 * `ETA_MASSIMA_SENZA_RINNOVO` non dicono più niente.
+	 */
+	visto?: number;
 }
+
+/**
+ * Una finestra di cui la CLI non dice quando si rinnova (una CLI più vecchia, senza `unifiedWindows` e senza `resetsAt`) vale 5 ore dall'ultima
+ * volta che l'ha detta: quanto la più breve delle finestre di Claude, e basta una risposta (o una lettura) a rinnovarla. Prima viveva per sempre,
+ * anche fra un avvio e l'altro, e «resta poco» non si toglieva più.
+ */
+export const ETA_MASSIMA_SENZA_RINNOVO = 5 * 3_600_000;
 
 export interface CreditiQuota {
 	saldo?: string;
@@ -97,10 +109,17 @@ export const inOrdine = (finestre: readonly FinestraQuota[]): FinestraQuota[] =>
 		(a, b) => (a.rinnovo ?? Number.MAX_SAFE_INTEGER) - (b.rinnovo ?? Number.MAX_SAFE_INTEGER)
 	);
 
-/** Le finestre di cui il rinnovo non è ancora passato: una passata non dice più niente. */
+/**
+ * Le finestre di cui il rinnovo non è ancora passato: una passata non dice più niente. Una senza un'ora di rinnovo vale
+ * `ETA_MASSIMA_SENZA_RINNOVO` dall'ultima volta che la CLI l'ha detta (`visto`, o la misura intera se manca).
+ */
 export function vive(m: MisuraQuota | undefined, adesso: number): MisuraQuota | undefined {
 	if (!m) return undefined;
-	const finestre = m.finestre.filter((f) => f.rinnovo === undefined || f.rinnovo > adesso);
+	const finestre = m.finestre.filter((f) =>
+		f.rinnovo === undefined
+			? (f.visto ?? m.quando) + ETA_MASSIMA_SENZA_RINNOVO > adesso
+			: f.rinnovo > adesso
+	);
 	if (!finestre.length && !m.crediti) return undefined;
 	return finestre.length === m.finestre.length ? m : { ...m, finestre };
 }
@@ -115,7 +134,13 @@ export function unisci(
 	fonte: MisuraQuota['fonte'],
 	adesso: number
 ): MisuraQuota | undefined {
-	const nuove = ev.windows.map(finestraDa).filter((f): f is FinestraQuota => f !== null);
+	const dette = ev.windows
+		.map(finestraDa)
+		.filter((f): f is FinestraQuota => f !== null)
+		.map((f) => (f.rinnovo === undefined ? { ...f, visto: adesso } : f));
+	// una finestra «allowed» senza cifre (una CLI senza `unifiedWindows` che dice solo «tutto bene») non ha niente da mostrare: ma toglie quella
+	// di prima con lo stesso nome (era «poco» o «finita», adesso non lo è più), e non la sostituisce con una riga vuota
+	const nuove = dette.filter((f) => !(f.stato === 'allowed' && f.resta === undefined));
 	const crediti: CreditiQuota | undefined = ev.credits?.hasCredits
 		? {
 				illimitati: ev.credits.unlimited,
@@ -126,9 +151,9 @@ export function unisci(
 		if (!nuove.length && !crediti) return undefined;
 		return { finestre: inOrdine(nuove), ...(crediti ? { crediti } : {}), quando: adesso, fonte };
 	}
-	if (!nuove.length && !ev.credits) return prima;
+	if (!dette.length && !ev.credits) return prima;
 	const rimaste = (vive(prima, adesso)?.finestre ?? []).filter(
-		(f) => !nuove.some((n) => n.id === f.id)
+		(f) => !dette.some((n) => n.id === f.id)
 	);
 	// una notizia con `credits` che non ce li ha più (`hasCredits: false`) li toglie; senza `credits` restano quelli di prima
 	const nuoviCrediti = ev.credits ? crediti : prima?.crediti;
@@ -141,15 +166,65 @@ const LS_QUOTA = 'reasonance-quota';
 /** Gli avvisi già detti nella chat («resta poco»): uno per finestra e per rinnovo, in tutte le chat e fra un avvio e l'altro. */
 const LS_DETTI = 'reasonance-quota-detti';
 
+/** Due rinnovi della stessa finestra a meno di così sono lo stesso: la CLI li dice al secondo e può variare di poco da una risposta all'altra. */
+export const TOLLERANZA_RINNOVO = 5 * 60_000;
+/** Quanti avvisi già detti si tengono, al massimo (i più lontani nel tempo): la memoria non cresce. */
+export const MASSIMO_DETTI = 100;
+
+/** La chiave di un avviso detto: AI e account, finestra, e il rinnovo arrotondato al minuto. */
+export const chiaveDetto = (k: string, id: string, rinnovo: number): string =>
+	`${k}|${id}|${Math.round(rinnovo / 60_000)}`;
+
+/**
+ * Questo avviso è già stato detto? Lo stesso AI e account, la stessa finestra e un rinnovo entro `TOLLERANZA_RINNOVO`: con un rinnovo che varia
+ * di qualche secondo (il minuto cambia) l'avviso non si ripeteva a ogni risposta solo se la chiave coincideva al millisecondo, e non coincideva.
+ */
+export function giaDetto(
+	detti: Record<string, number>,
+	k: string,
+	id: string,
+	rinnovo: number
+): boolean {
+	const prefisso = `${k}|${id}|`;
+	return Object.entries(detti).some(
+		([chiave, r]) => chiave.startsWith(prefisso) && Math.abs(r - rinnovo) <= TOLLERANZA_RINNOVO
+	);
+}
+
+/**
+ * Gli avvisi detti dopo averne aggiunto uno: quelli scaduti (la finestra si è rinnovata) e quelli della stessa finestra con un rinnovo
+ * quasi uguale si tolgono, e ne restano al più `MASSIMO_DETTI` (i più lontani nel tempo).
+ */
+export function aggiungiDetto(
+	detti: Record<string, number>,
+	k: string,
+	id: string,
+	rinnovo: number,
+	adesso: number
+): Record<string, number> {
+	const prefisso = `${k}|${id}|`;
+	const tenuti = Object.entries(detti).filter(
+		([chiave, r]) =>
+			(r === 0 || r > adesso) &&
+			!(chiave.startsWith(prefisso) && Math.abs(r - rinnovo) <= TOLLERANZA_RINNOVO)
+	);
+	tenuti.push([chiaveDetto(k, id, rinnovo), rinnovo]);
+	tenuti.sort((a, b) => b[1] - a[1]);
+	return Object.fromEntries(tenuti.slice(0, MASSIMO_DETTI));
+}
+
 /** Gli avvisi già detti: il rinnovo (ms) di ciascuno, per toglierli quando la finestra si è rinnovata. */
 export function leggiDetti(grezzo: string | null, adesso: number): Record<string, number> {
 	try {
 		const v: unknown = JSON.parse(grezzo ?? '{}');
 		if (!v || typeof v !== 'object') return {};
 		return Object.fromEntries(
-			Object.entries(v as Record<string, unknown>).filter(
-				(e): e is [string, number] => typeof e[1] === 'number' && (e[1] === 0 || e[1] > adesso)
-			)
+			Object.entries(v as Record<string, unknown>)
+				.filter(
+					(e): e is [string, number] => typeof e[1] === 'number' && (e[1] === 0 || e[1] > adesso)
+				)
+				.sort((a, b) => b[1] - a[1])
+				.slice(0, MASSIMO_DETTI)
 		);
 	} catch {
 		return {};
@@ -170,7 +245,8 @@ export function leggiRicordate(grezzo: string | null, adesso: number): Record<st
 					!!f &&
 					typeof f.id === 'string' &&
 					typeof f.tipo === 'string' &&
-					(f.rinnovo === undefined || typeof f.rinnovo === 'number')
+					(f.rinnovo === undefined || typeof f.rinnovo === 'number') &&
+					(f.visto === undefined || typeof f.visto === 'number')
 			);
 			const buona = vive(
 				{
@@ -199,6 +275,8 @@ class Quota {
 	#timer: ReturnType<typeof setTimeout> | undefined;
 	#detti: Record<string, number> = {};
 	#lettureInCorso = new Set<string>();
+	/** Le letture si fanno una per volta (ognuna accende una CLI), ma fuori dalla coda dei modelli: chi le chiede non aspetta. */
+	#codaLetture: Promise<void> = Promise.resolve();
 	#ultimaLettura = new Map<string, number>();
 
 	constructor() {
@@ -243,6 +321,25 @@ class Quota {
 		this.#programma();
 	}
 
+	/**
+	 * La finestra di cui si è detto «resta poco», com'è adesso: quella con lo stesso nome e lo stesso rinnovo (entro `TOLLERANZA_RINNOVO`).
+	 * `undefined` se non c'è più (si è rinnovata, o la misura dopo non la dice). Chi mostra l'avviso la chiede a ogni disegno: così sparisce da sola.
+	 */
+	finestraDi(
+		cli: CliId | string,
+		account: string | null | undefined,
+		id: string,
+		rinnovo: number | undefined
+	): FinestraQuota | undefined {
+		return this.finestre(cli, account).find(
+			(f) =>
+				f.id === id &&
+				(rinnovo === undefined || f.rinnovo === undefined
+					? f.rinnovo === rinnovo
+					: Math.abs(f.rinnovo - rinnovo) <= TOLLERANZA_RINNOVO)
+		);
+	}
+
 	/** Quando torna disponibile l'AI ferma: il rinnovo più lontano fra le finestre finite (se ne sono finite due, torna con l'ultima). */
 	rinnovoDelLimite(cli: CliId | string, account?: string | null): number | undefined {
 		const rinnovi = this.finestre(cli, account)
@@ -263,13 +360,10 @@ class Quota {
 				poco(x) &&
 				!finita(x) &&
 				x.rinnovo !== undefined &&
-				!(`${k}|${x.id}|${x.rinnovo}` in this.#detti)
+				!giaDetto(this.#detti, k, x.id, x.rinnovo)
 		);
-		if (!f) return undefined;
-		this.#detti = {
-			...leggiDetti(JSON.stringify(this.#detti), Date.now()),
-			[`${k}|${f.id}|${f.rinnovo}`]: f.rinnovo ?? 0
-		};
+		if (!f || f.rinnovo === undefined) return undefined;
+		this.#detti = aggiungiDetto(this.#detti, k, f.id, f.rinnovo, Date.now());
 		try {
 			if (typeof localStorage !== 'undefined')
 				localStorage.setItem(LS_DETTI, JSON.stringify(this.#detti));
@@ -316,6 +410,12 @@ class Quota {
 		if (!forza && ultima !== undefined && Date.now() - ultima < FRA_DUE_LETTURE) return;
 		this.#lettureInCorso.add(k);
 		this.#ultimaLettura.set(k, Date.now());
+		const fatta = this.#codaLetture.then(() => this.#leggiDavvero(cli, account, k));
+		this.#codaLetture = fatta;
+		return fatta;
+	}
+
+	async #leggiDavvero(cli: CliId, account: string | null | undefined, k: string): Promise<void> {
 		try {
 			const risultato = await invoke<unknown>(
 				'cli_limiti',
@@ -348,8 +448,10 @@ class Quota {
 	#programma(): void {
 		clearTimeout(this.#timer);
 		const rinnovi = Object.values(this.#misure)
-			.flatMap((m) => m.finestre.map((f) => f.rinnovo))
-			.filter((r): r is number => r !== undefined && r > Date.now());
+			.flatMap((m) =>
+				m.finestre.map((f) => f.rinnovo ?? (f.visto ?? m.quando) + ETA_MASSIMA_SENZA_RINNOVO)
+			)
+			.filter((r) => r > Date.now());
 		if (!rinnovi.length) return;
 		// un `setTimeout` non regge più di ~24 giorni; una finestra di una settimana ci sta
 		const fra = Math.min(Math.min(...rinnovi) - Date.now() + 250, 2 ** 31 - 1);

@@ -201,12 +201,21 @@ test('#354 un’utilizzazione fuori scala non esce dalla scala (0-100) e una fin
 	]);
 });
 
-test('#354 senza la mappa (una CLI più vecchia) la finestra del livello alto, solo se dice vicino o raggiunto', () => {
+test('#354 senza la mappa (una CLI più vecchia) la finestra del livello alto: vicino, raggiunto, e anche `allowed` (toglie quella di prima)', () => {
 	const vecchia = (info: Record<string, unknown>) =>
 		JSON.stringify({ type: 'rate_limit_event', rate_limit_info: info });
+	// `allowed` si dice: nell'app una finestra senza cifre non si mostra, ma sostituisce quella «vicina» o «finita» di prima. Senza, «resta
+	// poco» non si toglieva più (e senza `resetsAt` mai)
 	expect(
-		limiti(run([vecchia({ status: 'allowed', resetsAt: 1798081200, rateLimitType: 'five_hour' })]))
-	).toEqual([]);
+		limiti(
+			run([vecchia({ status: 'allowed', resetsAt: 1798081200, rateLimitType: 'five_hour' })])
+		)[0]!.windows
+	).toEqual([{ kind: 'five_hour', status: 'allowed', resetsAt: 1798081200 }]);
+	expect(
+		limiti(run([vecchia({ status: 'allowed', rateLimitType: 'seven_day' })]))[0]!.windows
+	).toEqual([{ kind: 'seven_day', status: 'allowed' }]);
+	// senza il tipo non si sa di quale finestra si parla: niente, nemmeno con `allowed`
+	expect(limiti(run([vecchia({ status: 'allowed', resetsAt: 1798081200 })]))).toEqual([]);
 	expect(
 		limiti(
 			run([vecchia({ status: 'rejected', resetsAt: 1798081200, rateLimitType: 'five_hour' })])

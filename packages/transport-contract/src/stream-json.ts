@@ -137,9 +137,11 @@ function finestreDiClaude(info: RawRateLimitInfo): RateLimitWindow[] {
 		}
 		return out;
 	}
+	// anche `allowed`: è ciò che toglie, nell'app, la finestra che prima era «vicina» o «finita» (una finestra `allowed` senza cifre non si mostra,
+	// ma sostituisce quella di prima); senza, «resta poco» non si toglieva più finché non passava il rinnovo, e senza `resetsAt` mai
 	if (
 		typeof info.rateLimitType === 'string' &&
-		(info.status === 'allowed_warning' || info.status === 'rejected')
+		(info.status === 'allowed' || info.status === 'allowed_warning' || info.status === 'rejected')
 	)
 		out.push({
 			kind: info.rateLimitType,

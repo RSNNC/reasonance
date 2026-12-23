@@ -72,7 +72,7 @@ import {
 	type CliId as CliTutte
 } from '../transport/cli';
 import { profili } from '../transport/profili.svelte';
-import { quota, type FinestraQuota } from '../transport/quota.svelte';
+import { finita, poco, quota, type FinestraQuota } from '../transport/quota.svelte';
 import { ricetta, ritirata } from '../transport/recipes';
 import { passi as passiDi, fileToccati } from './lavoro';
 import { cambioDiModello as cambioFra } from './linea';
@@ -195,6 +195,15 @@ interface ContoDelMenu {
 	presenza: Presenza;
 }
 
+/** «Resta poco» (#354): la finestra detta, di chi (la cli e l'account della misura) e con quali parole (il nome dell'AI e dell'account di allora). */
+export interface AvvisoQuota {
+	finestra: FinestraQuota;
+	cli: string;
+	account: string | null;
+	nome: string;
+	etichetta?: string;
+}
+
 export class Turno {
 	#p: PropsTurno;
 	#agganci: AgganciTurno;
@@ -224,9 +233,19 @@ export class Turno {
 	 * «Resta poco con Claude» (#354): la finestra dell'abbonamento che ha passato l'80% (o che la CLI dice vicina al limite) in
 	 * questa chat, detta una volta per finestra e per rinnovo. La chat la mostra dopo l'ultimo turno, come «La chat è quasi piena».
 	 */
-	avvisoQuota = $state.raw<
-		{ finestra: FinestraQuota; cli: string; account: string | null } | undefined
-	>(undefined);
+	avvisoQuota = $state.raw<AvvisoQuota | undefined>(undefined);
+	/**
+	 * L'avviso da mostrare adesso: quello detto, se la finestra è ancora «poco» e non si è rinnovata. Non è un ricordo ma lo stato della
+	 * quota: quando la finestra si rinnova (l'ora passa), o una misura dopo dice che non è più «poco» (o è finita: allora c'è l'errore del
+	 * limite), sparisce da sola. La finestra è com'è adesso (la percentuale dell'ultima misura).
+	 */
+	get avvisoQuotaAttivo(): AvvisoQuota | undefined {
+		const a = this.avvisoQuota;
+		if (!a) return undefined;
+		const f = quota.finestraDi(a.cli, a.account, a.finestra.id, a.finestra.rinnovo);
+		if (!f || !poco(f) || finita(f)) return undefined;
+		return { ...a, finestra: f };
+	}
 	/** L'annunciatore (#379): le frasi che il lettore di schermo deve sentire, che dopo un po' si tolgono. */
 	annunci = $state<{ id: number; testo: string }[]>([]);
 	copiedId = $state('');
@@ -1026,7 +1045,15 @@ export class Turno {
 		quota.applica(cli, account, e, 'risposta');
 		const finestra = quota.daAvvisare(cli, account);
 		if (finestra) {
-			this.avvisoQuota = { finestra, cli, account };
+			// il nome dell'AI e quello dell'account si prendono ora, con la cli e l'account della misura: chi scrive nella chat può cambiare
+			// account (o modello) dopo, e l'avviso resta di ciò che l'ha detto
+			this.avvisoQuota = {
+				finestra,
+				cli,
+				account,
+				nome: this.ai.nome,
+				...(this.ai.account ? { etichetta: this.ai.account } : {})
+			};
 			this.#quotaDaDire = true;
 		}
 	}
@@ -1200,8 +1227,9 @@ export class Turno {
 				// «Resta poco con Claude. Per queste 5 ore resta il 18%…»: la carta compare dopo la risposta, e chi non la vede la sente (come `avvisoChat` del disegno)
 				if (this.#quotaDaDire && this.avvisoQuota) {
 					this.#quotaDaDire = false;
+					const a = this.avvisoQuota;
 					this.annuncia(
-						`${m.quota_avviso_titolo({ nome: this.ai.nome })}. ${testoDellAvviso(this.avvisoQuota.finestra, this.ai.account)}`
+						`${m.quota_avviso_titolo({ nome: a.nome })}. ${testoDellAvviso(a.finestra, a.etichetta)}`
 					);
 				}
 				if (!this.#interrupting && !this.#turnHadError) this.#autoReadLast();

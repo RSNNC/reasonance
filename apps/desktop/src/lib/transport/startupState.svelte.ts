@@ -126,8 +126,12 @@ class StartupState {
 				modelliCli(cli)
 					.then((m) => this.setModelli(cli, m))
 					.catch(() => {}) // senza elenco restano i modelli di sempre
-					// quanto resta dell'abbonamento (#354), per le AI che lo dicono prima di una risposta (Codex): una cosa alla volta, dopo i modelli
-					.then(() => quota.leggi(cli))
+					// quanto resta dell'abbonamento (#354), per le AI che lo dicono prima di una risposta (Codex): parte dopo i modelli, ma **fuori
+					// dalla coda**: senza `await` la lettura (fino a 12 s per account) non ritarda i modelli della CLI dopo di lei; di una per volta
+					// si occupa lo store (`quota.leggi`)
+					.then(() => {
+						void quota.leggi(cli);
+					})
 			);
 	}
 
@@ -141,7 +145,10 @@ class StartupState {
 			modelliCli(cli, account)
 				.then((m) => this.setModelli(chiaveModelli(cli, account), m))
 				.catch(() => {})
-				.then(() => quota.leggi(cli, account))
+				// fuori dalla coda, come sopra
+				.then(() => {
+					void quota.leggi(cli, account);
+				})
 		);
 	}
 
