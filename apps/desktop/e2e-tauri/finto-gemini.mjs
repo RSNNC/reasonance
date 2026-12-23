@@ -65,6 +65,15 @@ const server = http.createServer((req, res) => {
 			fs.writeFileSync(`${CORPI}/${String(corpi).padStart(3, '0')}-gemini.json`, b || '{}');
 		}
 		if (/flash-lite/.test(req.url)) return sse(res, [parte({ text: 'Saluto' }, true)]);
+		// La frase-spia PROVA-LENTO <secondi> (#442): la domanda della persona (agy la mette in <USER_REQUEST>, e dopo aggiunge
+		// un suo messaggio di sistema) aspetta tanti secondi prima della risposta, ma solo se il modello non ha ancora risposto
+		// dopo di lei: per premere «Ferma» prima che agy scriva il suo primo evento
+		const richiesta = contents.findLastIndex((c) => JSON.stringify(c).includes('<USER_REQUEST>'));
+		const lento = Number(
+			/PROVA-LENTO (\d{1,3})/.exec(JSON.stringify(contents[richiesta] ?? ''))?.[1] ?? 0
+		);
+		if (lento && contents.findLastIndex((c) => c.role === 'model') < richiesta)
+			await pausa(lento * 1000);
 		// La frase-spia PROVA-STRUMENTO (#262): lo strumento dell'anteprima, con il `call_mcp_tool` di agy (che
 		// presenta il server del nostro plugin come `reasonance_reasonance-browser`), poi la risposta.
 		if (contents.some((c) => JSON.stringify(c).includes('PROVA-STRUMENTO'))) {

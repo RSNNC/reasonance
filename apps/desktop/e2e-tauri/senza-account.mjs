@@ -87,18 +87,30 @@ const GRUPPI = [
 			'coautore',
 			'chiave-api',
 			'livello-ragionamento',
-			'codex-app-server'
+			'codex-app-server',
+			'ferma-ripresa'
 		],
 		env: () => {
 			// il «programma del computer»: un `xdg-open` finto, primo nel PATH, che annota che cosa gli si chiede di aprire
 			const d = casa('apri');
 			writeFileSync(join(d, 'xdg-open'), '#!/bin/sh\necho "$*" >> "$(dirname "$0")/aperti.log"\n');
 			chmodSync(join(d, 'xdg-open'), 0o755);
+			// un `agy` che, finché c'è il file `agy-lento`, tarda a partire e poi passa tutto all'agy vero: per premere «Ferma»
+			// prima che agy scriva il suo primo evento (l'id della conversazione lo scrive subito, prima del modello; #442)
+			const agy = spawnSync('sh', ['-c', 'command -v agy'], { encoding: 'utf8' }).stdout.trim();
+			if (agy) {
+				writeFileSync(
+					join(d, 'agy'),
+					`#!/bin/sh\n[ -f "$(dirname "$0")/agy-lento" ] && sleep 20\nexec '${agy}' "$@"\n`
+				);
+				chmodSync(join(d, 'agy'), 0o755);
+			}
 			return {
 				REASONANCE_E2E_HOME: casa('casa'),
 				REASONANCE_E2E_ISTRUZIONI: '1',
 				REASONANCE_E2E_ANTIGRAVITY: '1',
 				REASONANCE_E2E_APRI: join(d, 'aperti.log'),
+				REASONANCE_E2E_AGY_LENTO: join(d, 'agy-lento'),
 				PATH: `${d}:${process.env.PATH}`
 			};
 		}

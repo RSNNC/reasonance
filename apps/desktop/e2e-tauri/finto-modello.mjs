@@ -955,7 +955,12 @@ const server = http.createServer((req, res) => {
 			return anthropic(res, j);
 		}
 		if (/count_tokens/.test(url)) return json(res, { input_tokens: 10 });
-		if (/\/chat\/completions\b/.test(url)) return chat(res, j);
+		if (/\/chat\/completions\b/.test(url)) {
+			// PROVA-LENTO anche qui (opencode, Qwen; #442): «Ferma» prima che la CLI scriva il suo primo evento
+			const attesa = secondiDiAttesa(j);
+			if (attesa) return void setTimeout(() => chat(res, j), attesa * 1000);
+			return chat(res, j);
+		}
 		if (/\/responses\b/.test(url)) return responses(res, j);
 		res.writeHead(404).end();
 	});
