@@ -149,7 +149,7 @@ test('turno nuovo: sale e sfuma, e «Ferma» sfuma il passo e riporta il fuoco n
 	).toBe(false);
 });
 
-test('errore (limite d’uso): la scheda sale, il fuoco va su «Apri una chat nuova», «Riprova» è discreto', async ({
+test('errore (limite d’uso): la scheda sale, il fuoco va su «Continua con un’altra AI» (#345), «Riprova» è discreto', async ({
 	page
 }) => {
 	await computer(page, {
@@ -165,7 +165,7 @@ test('errore (limite d’uso): la scheda sale, il fuoco va su «Apri una chat nu
 	const scheda = page.locator('.errore-scheda');
 	await expect(scheda).toBeVisible();
 	await expect(scheda).toContainText('Hai raggiunto il limite del tuo abbonamento con Claude.');
-	await expect(scheda.getByRole('button', { name: 'Apri una chat nuova' })).toBeFocused(); // b7, b3
+	await expect(scheda.getByRole('button', { name: 'Continua con un’altra AI' })).toBeFocused(); // b7, b3: il primo comando del recupero (#345)
 	await expect(scheda.getByRole('button', { name: 'Riprova la stessa domanda' })).toHaveClass(
 		/comando--discreto/
 	);

@@ -758,7 +758,7 @@ test('tre account Claude: la chat riaperta riprende col suo account, e l’accou
 	const menu = await menuChiLavora(page, 'clic');
 	await expect(menu.locator('.menu__voce--ai')).toContainText('pronta · lavoro@studio.it');
 	await expect(menu.getByRole('button', { name: /pronta · marta@casa\.it/ })).toContainText(
-		'apre una chat nuova'
+		'riceve le parti principali della chat'
 	);
 	await page.keyboard.press('Escape');
 	// continuare: la ripresa parte con lo stesso account

@@ -1063,6 +1063,7 @@
 	"chat_turno_perso_accesso_account": "{nome} lost access to account {account}.",
 	"chat_turno_account_non_in_uso_diverso": "Reasonance isn’t using this account. The AI app is signed in as {email}, but the previous address was {era}. Reconnect the account or confirm the new address.",
 	"chat_turno_account_non_in_uso_doppio": "Reasonance isn’t using this account. The AI app is signed in as {email}, which is already linked to another of your accounts.",
+	"chat_turno_ai_con_account": "{nome}, with {account}.",
 	"chat_turno_fermato_con_errore": "{nome} stopped because of an error.",
 	"chat_turno_errore_generico": "I couldn’t complete your request.",
 	"chat_turno_chiede_permesso": "{nome} is asking for permission.",

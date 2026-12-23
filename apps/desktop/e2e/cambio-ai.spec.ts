@@ -219,6 +219,45 @@ test('il limite: «Continua con un’altra AI» è il primo comando e apre il me
 	expect(errori, 'errori della pagina').toEqual([]);
 });
 
+test('«Resta poco»: «Continua con un’altra AI» è il comando normale e apre il menu sulle AI; a cambio fatto la carta esce e il fuoco non cade nel vuoto', async ({
+	page
+}) => {
+	const errori = await apri(page, {
+		cli: DUE_AI,
+		limitiClaude: {
+			base: [
+				{
+					finestre: { five_hour: { usata: 0.82, tornaTraMin: 100, stato: 'allowed_warning' } },
+					stato: 'allowed_warning'
+				}
+			]
+		}
+	});
+	await invia(page, 'Fammi una pagina per la trattoria');
+	const avviso = page.locator('[data-avviso-quota]');
+	await expect(avviso).toHaveCount(1);
+	await expect(avviso.getByRole('button', { name: 'Continua con un’altra AI' })).not.toHaveClass(
+		/comando--discreto/
+	);
+	await expect(avviso.getByRole('button', { name: 'Apri una chat nuova' })).toHaveClass(
+		/comando--discreto/
+	);
+	await foto(page, '08-resta-poco');
+	await avviso.getByRole('button', { name: 'Continua con un’altra AI' }).click();
+	await expect(menuAi(page)).toBeVisible();
+	await expect(menuAi(page).locator('[data-ai="cli:antigravity"]')).toBeFocused();
+	// Esc: il fuoco torna al comando da cui si è partiti
+	await page.keyboard.press('Escape');
+	await expect(avviso.getByRole('button', { name: 'Continua con un’altra AI' })).toBeFocused();
+	await avviso.getByRole('button', { name: 'Continua con un’altra AI' }).click();
+	await menuAi(page).locator('[data-ai="cli:antigravity"]').click();
+	// la carta parlava di Claude: a cambio fatto esce, la riga di Antigravity c'è, e il fuoco non è caduto sul corpo della pagina
+	await expect(avviso).toHaveCount(0);
+	await expect(riga(page)).toBeVisible();
+	expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
 for (const [larghezza, altezza, scala] of [
 	[1440, 900, 1],
 	[1024, 768, 1],

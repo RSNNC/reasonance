@@ -1063,6 +1063,7 @@
 	"chat_turno_perso_accesso_account": "{nome} ha perso l'accesso con {account}.",
 	"chat_turno_account_non_in_uso_diverso": "Reasonance non usa questo account: il programma dell’AI indica {email}, ma prima l’indirizzo era {era}. Collegalo di nuovo, o conferma il nuovo indirizzo.",
 	"chat_turno_account_non_in_uso_doppio": "Reasonance non usa questo account: il programma dell’AI indica {email}, che è già un altro dei tuoi account.",
+	"chat_turno_ai_con_account": "{nome}, con {account}.",
 	"chat_turno_fermato_con_errore": "{nome} si è fermato con un errore.",
 	"chat_turno_errore_generico": "Non sono riuscito a portare a termine la tua richiesta.",
 	"chat_turno_chiede_permesso": "Attenzione: {nome} chiede un permesso.",

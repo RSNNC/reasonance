@@ -937,7 +937,7 @@ test.describe('computer', () => {
 			"Hai raggiunto il limite dell'account lavoro@studio.it con Claude."
 		);
 		await expect(scheda).toContainText(
-			"Intanto puoi continuare con un altro account, o con un'altra AI, in una chat nuova."
+			'Intanto puoi continuare questa chat con un altro account o con un’altra AI.'
 		);
 		await foto(page, PERSONA, '09-limite');
 		expect(errori).toEqual([]);

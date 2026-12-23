@@ -127,10 +127,14 @@ test.describe('Claude', () => {
 		await expect(avviso.locator('.avviso-chat__titolo')).toHaveText('Resta poco con Claude');
 		const frase = await testo(avviso.locator('.avviso-chat__testo'));
 		expect(frase).toMatch(
-			/^Per queste 5 ore resta il 18%\. Il prossimo periodo inizia ((alle |all’)\d{1,2}(:\d{2})?|domani (alle |all’)\d{1,2}(:\d{2})?)\. Se raggiungi il limite, puoi aprire una chat nuova con un’altra AI\.$/u
+			/^Per queste 5 ore resta il 18%\. Il prossimo periodo inizia ((alle |all’)\d{1,2}(:\d{2})?|domani (alle |all’)\d{1,2}(:\d{2})?)\. Se raggiungi il limite, puoi continuare questa chat con un’altra AI\.$/u
 		);
 		// parla della finestra, non dell'abbonamento: il 18% è delle 5 ore
 		expect(frase).not.toContain('abbonamento');
+		// #345: «Continua con un’altra AI» è il comando normale, la chat nuova resta discreta
+		await expect(avviso.getByRole('button', { name: 'Continua con un’altra AI' })).not.toHaveClass(
+			/comando--discreto/
+		);
 		const comando = avviso.getByRole('button', { name: 'Apri una chat nuova' });
 		await expect(comando).toHaveClass(/comando--discreto/);
 		await foto(page, 'avviso-nella-chat');

@@ -666,9 +666,25 @@ export class Turno {
 			return;
 		}
 		// la stessa AI di prima (anche se se n'era scelta un'altra e non si è mandato niente): il modello si cambia dal messaggio dopo
+		const ora = parseSelection(this.selectedModelId);
 		this.passaggio = null;
 		this.chosenModelId = id;
 		if (this.aiFissa) this.#p.onModelSel?.(sel);
+		// prima del primo messaggio l'account scelto lo dice una frase viva (C28, P19): nel menu il fuoco torna sul comando, che ha il nome
+		// nuovo, ma non lo dice nessuno a chi non lo guarda. Solo se cambia l'account della stessa AI, e solo dove se ne nomina uno. Dopo il
+		// primo messaggio un altro account è un passaggio (#345), e lo dice l'annuncio del cambio.
+		const cli = cliDellaScelta(sel);
+		if (
+			!this.aiFissa &&
+			ora &&
+			cli &&
+			cli === cliDellaScelta(ora) &&
+			accountDellaScelta(ora) !== accountDellaScelta(sel)
+		) {
+			const nuovo = identita(sel);
+			if (nuovo.account)
+				this.annuncia(m.chat_turno_ai_con_account({ nome: nuovo.nome, account: nuovo.account }));
+		}
 	};
 
 	// ---------- Un'altra AI nella stessa chat (#345) ----------

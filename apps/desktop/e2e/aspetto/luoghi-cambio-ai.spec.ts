@@ -147,3 +147,38 @@ for (const tema of TEMI)
 			await controlla(page, 'cambio-ai-storia', tema, m, errori);
 		});
 	}
+
+// colori forzati e più contrasto (`percorso-v1.8.45`): la riga resta quieta, il passaggio non riuscito ha il suo bordo di sistema, i comandi si vedono
+test('colori forzati: la riga fatta e il passaggio non riuscito si leggono, e quello non riuscito ha il bordo', async ({
+	page
+}) => {
+	const m = MISURE[0];
+	const errori = await apri(page, 'giorno', m);
+	await page.emulateMedia({ forcedColors: 'active' });
+	await invia(page, 'Fammi una pagina per il mio ristorante');
+	await page.evaluate(() => sessionStorage.setItem('finto.chatFileNonSiScrive', '1'));
+	await passaAdAntigravity(page);
+	const r = page.locator('[data-cambio-ai][data-stato="non-riuscito"]');
+	await expect(r).toBeVisible();
+	await page.waitForTimeout(900);
+	const bordo = await r.evaluate((el) => parseFloat(getComputedStyle(el).borderTopWidth));
+	expect(bordo).toBeGreaterThan(0);
+	await expect(r.getByRole('button', { name: 'Riprova' })).toBeVisible();
+	mkdirSync(FOTO, { recursive: true });
+	await page.screenshot({ path: resolve(FOTO, 'cambio-ai-fallisce-colori-forzati-1440x900.png') });
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+test('più contrasto: la riga e i suoi comandi si vedono', async ({ page }) => {
+	const m = MISURE[0];
+	const errori = await apri(page, 'giorno', m);
+	await page.evaluate(() => document.documentElement.setAttribute('data-contrasto', 'alto'));
+	await invia(page, 'Fammi una pagina per il mio ristorante');
+	await passaAdAntigravity(page);
+	await expect(page.locator('[data-cambio-ai][data-stato="fatto"]')).toBeVisible();
+	await page.waitForTimeout(900);
+	mkdirSync(FOTO, { recursive: true });
+	await page.screenshot({ path: resolve(FOTO, 'cambio-ai-contrasto-alto-1440x900.png') });
+	await expectNoPageA11yViolations(page);
+	expect(errori, 'errori della pagina').toEqual([]);
+});
