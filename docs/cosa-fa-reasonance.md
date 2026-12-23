@@ -29,7 +29,7 @@ tablet, pieghevoli: il telefono non è un computer piccolo).
 - **Più account della stessa AI** (Claude e Codex, #373): sotto la riga dell'AI nelle Impostazioni si vedono i suoi account (l'indirizzo dove la CLI lo
   dice), se ne **aggiunge** un altro («Aggiungi un account» apre «Collega» su di lui), si cambia il nome (lo vede solo chi usa Reasonance) e si rimuove
   (Reasonance dimentica l'accesso, l'account resta dov'è). Nel menu «Chi lavora con te» c'è una riga per account e la frase della testata dice con quale si
-  lavora; la chat resta col suo account (per un altro serve una chat nuova), e gli errori lo nominano. Se si chiude «Collega» prima di finire, l'account nuovo non
+  lavora; la chat resta col suo account (per un altro la chat continua con lui, come per un'altra AI: #345), e gli errori lo nominano. Se si chiude «Collega» prima di finire, l'account nuovo non
   resta in elenco; se la pagina d'accesso dà un account che c'è già, Reasonance lo dice e non lo aggiunge due volte. Lo stesso vale per **ogni** account, anche quello di sempre, e a ogni controllo (alla fine di «Collega», all'avvio, a «Ricontrolla»): un account che risulta collegato con l'indirizzo di un altro non si usa (resta «Serve l'accesso.», e la sua riga dice perché), e uno che risulta con un indirizzo diverso da quello di prima si chiede prima di cambiarlo; «Collega» non dice «collegato» finché non ha controllato con quale account si è fatto l'accesso. Con un account solo non cambia niente. Le altre AI non
   hanno più account: la loro cartella di configurazione non è verificata (Gemini: da verificare su una CLI vera).
 - In alternativa: usare una propria **chiave API** di un fornitore (provarla e salvarla; un indirizzo personalizzato).
@@ -45,6 +45,18 @@ tablet, pieghevoli: il telefono non è un computer piccolo).
   modello**; scegliere **quanto ragiona** il modello, con i livelli che la sua CLI dice per lui o «Decide l'AI» (#417): si
   legge nella frase della testata, «con Claude · Ragionamento: Alto»; cambiare modello a metà chat (fra quelli della
   stessa AI), e sapere da che punto risponde l'altro, e quale livello gli resta se quello scelto non c'è nel nuovo.
+- **Un'altra AI, o un altro account, nella stessa chat** (#345): dal menu «Chi lavora con te» si sceglie senza conferme, la chat resta e la scelta
+  vale dalla richiesta dopo (durante un turno, dopo il turno). La chat ricorda **una sessione per ogni AI** (`sessioni`: l'id con cui la sua CLI
+  riprende e fin dove ha visto la chat). L'AI nuova riceve, davanti alla prima richiesta, **una scelta della chat fatta da Reasonance, senza un
+  modello che riassume** (`chat/passaggio.ts`, in inglese): la prima richiesta, l'ultima domanda e risposta, le ultime azioni (i file toccati,
+  i comandi con l'esito accorciato), i ritorni a un punto, poi il resto dal più recente, fino a ~64 000 caratteri; il ragionamento, gli allegati e
+  le uscite grezze non passano. Tornando a un'AI già usata riprende la sua sessione e riceve solo ciò che è successo intanto. Se la chat ha una
+  cartella, la chat intera sta in `.reasonance/chat/<nome>.md` (Markdown nella lingua dell'app, scritto dal lato Rust in modo atomico, fuori da git
+  con `.git/info/exclude`, mai nel `.gitignore`), e l'AI nuova sa che c'è e può rileggerlo; la riga nel punto del cambio lo offre («Apri la chat
+  salvata»). Nel canale API il testo c'è già come cronologia e la nota dice solo chi ha risposto e che cosa è stato fatto. Se il file non si scrive o
+  l'AI non parte, la chat resta con l'AI di prima (anche `modelSel`) e la riga lo dice con «Riprova». «Resta poco» e il limite raggiunto offrono
+  «Continua con un'altra AI»; a cambio fatto la carta esce e «Riprova la stessa domanda» rimanda la domanda all'AI nuova. Resta com'è solo la chat di una CLI
+  ritirata (#359) o di un account tolto (#373): si legge, e per andare avanti si apre una chat nuova.
 - Mentre l'AI lavora: vedere che cosa sta facendo adesso, in parole semplici (il passo in corso, il file, il tempo),
   e il testo che arriva frase per frase; **fermarla**; metterla in pausa.
 - Dopo: che cosa è cambiato (quanti file, quali), rifare l'ultima risposta, copiarla, farsela leggere.

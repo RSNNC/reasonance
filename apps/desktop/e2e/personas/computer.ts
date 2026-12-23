@@ -1572,6 +1572,14 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 						case 'cartella_c_e':
 							// la cartella della chat spostata con l'app aperta (#426): la prova lo dice con `sessionStorage`
 							return Promise.resolve(!sessionStorage.getItem('finto.cartellaSparita'));
+						// il file della chat dentro il progetto (#345): si scrive fra i file finti, dove «Apri la chat salvata» lo apre; la prova può farlo fallire
+						case 'chat_file_scrivi': {
+							if (sessionStorage.getItem('finto.chatFileNonSiScrive'))
+								return Promise.reject('Permission denied (os error 13)');
+							const rel = `.reasonance/chat/${String(args.nome)}.md`;
+							scriviFile(String(args.cartella), rel, String(args.contenuto));
+							return Promise.resolve(rel);
+						}
 						case 'dev_server_find':
 							return Promise.resolve(
 								c.progettoAvviabile && w.__progettoAcceso !== false

@@ -25,6 +25,39 @@ export async function primaRisposta(page: Page) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- il tipo dei test con le loro opzioni
 export function proveDelTelefono(test: TestType<any, any>, nome: string): void {
 	test.describe(`al telefono (${nome})`, () => {
+		// #345: un'altra AI nella stessa chat si sceglie con un tocco, dal foglio; la riga a due livelli arriva e sta tutta nello schermo
+		test('un’altra AI nella stessa chat, con un tocco: il foglio si chiude, la testata cambia, la riga sta nello schermo e «Apri la chat salvata» non la fa sfuggire', async ({
+			page
+		}) => {
+			const errori: string[] = [];
+			page.on('pageerror', (e) => errori.push(e.message));
+			await primaRisposta(page);
+			await page.locator('.conversazione__dove .testata__scelta').nth(1).tap();
+			const menu = page.locator('#menu-ai');
+			await expect(menu).toBeVisible();
+			await expect(menu.locator('[data-ai="cli:codex"]')).toContainText(
+				'riceve le parti principali della chat'
+			);
+			await menu.locator('[data-ai="cli:codex"]').tap();
+			await expect(menu).toBeHidden();
+			await expect(page.locator('#turni > li.turno')).toHaveCount(1);
+			await expect(page.locator('.conversazione__dove .testata__scelta').nth(1)).toContainText(
+				'Codex'
+			);
+			const riga = page.locator('[data-cambio-ai]');
+			await expect(riga).toBeVisible();
+			await expect(riga).toContainText('Da qui risponde Codex');
+			const misure = await page.evaluate(() => {
+				const r = document.querySelector('[data-cambio-ai]')!.getBoundingClientRect();
+				return {
+					sfora: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+					dentro: r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1
+				};
+			});
+			expect(misure).toEqual({ sfora: false, dentro: true });
+			expect(errori, 'errori della pagina').toEqual([]);
+		});
+
 		test('la testata non si accavalla, «La pagina» apre il risultato a tutto schermo, «Torna alla chat» lo chiude', async ({
 			page
 		}) => {

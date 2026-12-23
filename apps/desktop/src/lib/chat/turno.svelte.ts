@@ -978,14 +978,15 @@ export class Turno {
 			const risposta = this.messages.slice(i + 1).find((x) => x.role === 'assistant');
 			const chi = identita(sel);
 			const automatico = sel.channel !== 'api' && sel.model === 'default';
+			const salvato = domanda?.passaggio;
 			const ai: RigaCambioAi = {
-				chi: chi.nome,
-				account: chi.account,
-				// con «Automatico» la riga dice il modello che ha risposto davvero, se lo si sa
+				chi: salvato?.chi ?? chi.nome,
+				account: salvato ? salvato.account : chi.account,
+				// con «Automatico» la riga dice il modello che ha risposto davvero, se lo si sa; se no quello che diceva quando è nata
 				modello:
 					automatico && risposta?.modello
 						? this.modelloDellaRisposta(risposta)
-						: this.#modelloDellaScelta(cambio.a),
+						: (salvato?.modello ?? this.#modelloDellaScelta(cambio.a)),
 				ritorno: !!domanda?.passaggio?.ritorno,
 				file: !!domanda?.passaggio?.file,
 				at: domanda?.passaggio?.at ?? domanda?.at
@@ -2078,6 +2079,9 @@ export class Turno {
 		const daScelta = cambia ? this.#sceltaUltima() : '';
 		const prima = { id: this.#lastSessionId, chiave: this.#chiaveSessione };
 		const dellaRiga = this.passaggio?.a === this.selectedModelId ? this.passaggio : null;
+		const comeDice = cambia
+			? this.#rigaDel({ a: this.selectedModelId, ritorno: false, file: false, at: 0 })
+			: null;
 		messages.push({
 			id: this.#nid(),
 			role: 'user',
@@ -2089,6 +2093,13 @@ export class Turno {
 				? {
 						passaggio: {
 							at: dellaRiga?.at ?? Date.now(),
+							...(comeDice
+								? {
+										chi: comeDice.chi,
+										...(comeDice.account ? { account: comeDice.account } : {}),
+										modello: comeDice.modello
+									}
+								: {}),
 							...(this.#sessioni[chiave] ? { ritorno: true as const } : {}),
 							...((dellaRiga?.file ?? this.#puoScrivere()) ? { file: true as const } : {})
 						}

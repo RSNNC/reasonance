@@ -178,6 +178,18 @@ test('la riga si salva sulla domanda: riaprendo la chat resta uguale, con «di n
 		frase: 'Da qui risponde Codex · gpt-5.5',
 		ai: { chi: 'Codex', modello: 'gpt-5.5', ritorno: false, file: true }
 	});
+	// i nomi sono salvati con la domanda: la riga resta identica anche se l'AI, riaperta la chat, non ha ancora detto i suoi modelli
+	expect(domanda.passaggio).toMatchObject({ chi: 'Codex', modello: 'gpt-5.5' });
+	const conUnaltroNome = JSON.parse(JSON.stringify(turno.messages)) as UiMessage[];
+	conUnaltroNome[turno.messages.indexOf(domanda)]!.passaggio!.modello = 'GPT-5.5 Astra';
+	const nominata = new Turno({
+		adapter: trasporto,
+		modelSel: { channel: 'cli', cli: 'codex', model: 'gpt-5.5' },
+		initialMessages: conUnaltroNome
+	});
+	expect(nominata.cambioDiModello(turno.messages.indexOf(domanda))?.ai?.modello).toBe(
+		'GPT-5.5 Astra'
+	);
 	// una chat riaperta con questi messaggi dice la stessa riga
 	const salvati = JSON.parse(JSON.stringify(turno.messages)) as UiMessage[];
 	const riaperta = new Turno({

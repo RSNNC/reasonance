@@ -137,8 +137,8 @@ test.describe('computer', () => {
 		await expect(menu).toContainText('pronta · lavoro@studio.it');
 		await expect(menu).toContainText('da collegare · Account 3');
 		await foto(page, PERSONA, '02-chi-lavora');
-		// in una chat nuova si sceglie con un tocco, senza «apre una chat nuova»
-		await expect(menu).not.toContainText('apre una chat nuova');
+		// in una chat nuova si sceglie con un tocco, senza note su che cosa riceve l'AI
+		await expect(menu).not.toContainText('riceve le parti principali della chat');
 		await menu.getByRole('button', { name: /pronta · lavoro@studio\.it/ }).click();
 		await expect(menu).toBeHidden();
 		await expect(dove(page)).toContainText('Claude · lavoro@studio.it');
@@ -166,18 +166,20 @@ test.describe('computer', () => {
 		await expect(dove(page)).toContainText('Claude · lavoro@studio.it');
 		await foto(page, PERSONA, '03-chat-con-lavoro');
 
-		// a chat cominciata gli altri account dicono «apre una chat nuova», e il «Collega» di quello senza accesso resta
+		// a chat cominciata gli altri account dicono che cosa ricevono (#345: la chat continua con loro), e il «Collega» di quello senza accesso resta
 		const dopo = await menuChiLavora(page, 'clic');
 		await expect(dopo.locator('.menu__voce--ai')).toContainText('pronta · lavoro@studio.it');
 		await expect(dopo.getByRole('button', { name: /pronta · marta@casa\.it/ })).toContainText(
-			'apre una chat nuova'
+			'riceve le parti principali della chat'
 		);
 		await expect(dopo.getByRole('button', { name: /da collegare · Account 3/ })).toContainText(
 			'Collega'
 		);
-		// un altro account: una chat nuova, con lui
+		// un altro account: la chat continua con lui, e la riga nel punto del cambio lo dice (#345)
 		await dopo.getByRole('button', { name: /pronta · marta@casa\.it/ }).click();
 		await expect(dove(page)).toContainText('Claude · marta@casa.it');
+		await expect(page.locator('[data-cambio-ai]')).toContainText('Da qui risponde Claude');
+		await expect(page.locator('[data-cambio-ai]')).toContainText('marta@casa.it');
 		await expect(campo(page)).toHaveValue('');
 		await avvia(page, 'Un’altra cosa');
 		await expect(page.getByRole('list', { name: 'La conversazione' })).toHaveAttribute(

@@ -132,6 +132,13 @@ export interface PassaggioSalvato {
 	at: number;
 	/** L'AI era già stata usata in questa chat: la riga dice «di nuovo» e che ha ricevuto solo ciò che è successo intanto. */
 	ritorno?: true;
+	/**
+	 * I nomi com'erano quando la riga è nata: l'AI, l'account (solo se l'AI ne aveva più d'uno) e il modello. Riaprendo la chat la riga resta
+	 * identica anche prima che le AI dicano i loro modelli («gpt-6.3-astra» non diventa «GPT-6.3 Astra» a metà).
+	 */
+	chi?: string;
+	account?: string;
+	modello?: string;
 	/** La chat intera sta in un file del progetto (`.reasonance/chat/<nome>.md`): la riga lo dice e lo offre. */
 	file?: true;
 }

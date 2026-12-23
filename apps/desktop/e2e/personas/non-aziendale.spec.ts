@@ -481,11 +481,11 @@ test('più account della stessa AI: ne aggiunge uno senza un terminale e sceglie
 	const [partenza] = await chiamate(page, 'agent_start');
 	expect(partenza!.args).toMatchObject({ cli: 'claude' });
 	expect(String(partenza!.args?.['profile'])).toMatch(/^p-[0-9a-f]{8}$/);
-	// la chat resta con quell'account: la frase lo dice ancora, e l'altro account «apre una chat nuova»
+	// la chat resta con quell'account: la frase lo dice ancora, e l'altro account dice che riceve le parti principali della chat (#345)
 	await expect(page.locator('.conversazione__dove')).toContainText('Claude · lavoro@studio.it');
 	const dopo = await menuChiLavora(page, 'clic');
 	await expect(dopo.getByRole('button', { name: /pronta · marta@casa\.it/ })).toContainText(
-		'apre una chat nuova'
+		'riceve le parti principali della chat'
 	);
 	expect(errori, 'errori della pagina').toEqual([]);
 });

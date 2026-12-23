@@ -85,8 +85,10 @@ test('menu: i modelli di Claude sono scelte dentro la sua riga, e «Che cosa ha 
 	await scelta.click();
 	const aperto = menuAi(page);
 	await expect(aperto).toBeVisible();
-	// le altre AI ci sono e dicono che cosa succede
-	await expect(aperto.getByRole('button', { name: /^Codex/ })).toContainText('apre una chat nuova');
+	// le altre AI ci sono e dicono che cosa succede: la chat continua con loro, e ricevono la chat fin qui (#345)
+	await expect(aperto.getByRole('button', { name: /^Codex/ })).toContainText(
+		'riceve le parti principali della chat'
+	);
 	await aperto
 		.getByRole('radiogroup', { name: 'Modelli di Claude' })
 		.getByRole('radio', { name: 'Sonnet' })
@@ -103,7 +105,7 @@ test('menu: i modelli di Claude sono scelte dentro la sua riga, e «Che cosa ha 
 	await expect(page.getByText('Questa chat resta con il modello')).toHaveCount(0);
 });
 
-test('menu: in una chat cominciata un’altra AI apre una chat nuova già con lei', async ({
+test('menu: in una chat cominciata un’altra AI non apre una chat nuova: la chat continua con lei, e la riga lo dice', async ({
 	page
 }) => {
 	await page.goto('/');
@@ -112,10 +114,16 @@ test('menu: in una chat cominciata un’altra AI apre una chat nuova già con le
 	await menuAi(page)
 		.getByRole('button', { name: /^Codex/ })
 		.click();
-	// la chat nuova è vuota (la casa) e parte con Codex
-	await expect(page.getByRole('heading', { level: 1, name: 'Nuova chat' })).toBeVisible();
-	await expect(page.locator('#turni > li.turno')).toHaveCount(0);
+	// la chat è la stessa (il suo turno c'è ancora), la testata dice Codex e nel punto del cambio c'è la riga
+	await expect(page.locator('#turni > li.turno')).toHaveCount(1);
+	await expect(page.getByRole('heading', { level: 1, name: 'Nuova chat' })).toHaveCount(0);
 	await expect(sceltaAi(page)).toHaveText('Codex');
+	const riga = page.locator('[data-cambio-ai]');
+	await expect(riga).toBeVisible();
+	await expect(riga).toContainText('Da qui risponde Codex');
+	await expect(riga).toContainText('Riceve le parti principali della chat fin qui.');
+	// niente conferme, niente file (nel browser non c'è la cartella di un progetto): nessun «Apri la chat salvata»
+	await expect(riga.getByRole('button', { name: 'Apri la chat salvata' })).toHaveCount(0);
 });
 
 test('menu: Esc chiude e il fuoco torna all’AI della frase; le frecce scorrono le voci', async ({
