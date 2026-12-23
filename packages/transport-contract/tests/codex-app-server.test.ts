@@ -156,7 +156,8 @@ describe('codex app-server: la conversazione vera', () => {
 		const ultimo = consumi.at(-1)!;
 		expect(ultimo.total.inputTokens).toBeGreaterThan(ultimo.last.inputTokens);
 		expect(ultimo.last).toMatchObject({ inputTokens: 10, outputTokens: 1 });
-		expect(ev.some((e) => e.type === 'rate_limits')).toBe(true);
+		// il finto modello non dà limiti: Codex scrive tutto `null`, e non c'è niente da dire (#354: una notizia vuota non si inoltra)
+		expect(ev.some((e) => e.type === 'rate_limits')).toBe(false);
 		const usage = ev.find((e) => e.type === 'usage') as Extract<AgentEvent, { type: 'usage' }>;
 		expect(usage).toMatchObject({
 			inputTokens: ultimo.total.inputTokens,
@@ -241,10 +242,102 @@ describe('codex app-server: la ripresa e l’accesso', () => {
 			expect.objectContaining({
 				type: 'rate_limits',
 				limitId: 'codex',
-				primary: { usedPercent: 12, windowMinutes: 300, resetsAt: 1797932000 },
+				complete: true,
+				windows: [{ kind: 'primary', usedPercent: 12, windowMinutes: 300, resetsAt: 1797932000 }],
 				planType: 'plus'
 			})
 		]);
+	});
+
+	// ── #354: la forma vera di `account/rateLimits/read` e `…/updated` (codex-cli 0.179.0, 23/12/2026; i valori sono finti) ──
+	const limitiCodex = (r: Record<string, unknown>) => ({
+		limitId: 'codex',
+		limitName: null,
+		normalModelSlug: null,
+		primary: null,
+		secondary: null,
+		credits: null,
+		individualLimit: null,
+		spendControlReached: null,
+		planType: 'self_serve_business_prolite',
+		rateLimitReachedType: null,
+		...r
+	});
+	const letti = (rateLimits: unknown) =>
+		new CodexCliParser('t', 't1').push(
+			JSON.stringify({ risposta: 'account/rateLimits/read', result: { rateLimits } })
+		);
+	const aggiornati = (rateLimits: unknown) =>
+		new CodexCliParser('t', 't1').push(
+			JSON.stringify({
+				method: 'account/rateLimits/updated',
+				params: { rateLimits },
+				emittedAtMs: 1797945512820
+			})
+		);
+	const lim = (ev: AgentEvent[]) =>
+		ev.filter((e) => e.type === 'rate_limits') as Extract<AgentEvent, { type: 'rate_limits' }>[];
+
+	test('#354 la lettura vera: una sola finestra settimanale (secondary è null), i crediti senza saldo', () => {
+		const [e] = lim(
+			letti(
+				limitiCodex({
+					primary: { usedPercent: 23, windowDurationMins: 10080, resetsAt: 1798347533 },
+					credits: { hasCredits: false, unlimited: false, balance: null },
+					spendControlReached: false
+				})
+			)
+		);
+		expect(e).toMatchObject({
+			complete: true,
+			windows: [{ kind: 'primary', usedPercent: 23, windowMinutes: 10080, resetsAt: 1798347533 }],
+			credits: { hasCredits: false, unlimited: false },
+			planType: 'self_serve_business_prolite'
+		});
+		expect(e!.credits && 'balance' in e!.credits).toBe(false);
+	});
+
+	test('#354 due finestre: primary e secondary, con i crediti e il saldo come testo', () => {
+		const [e] = lim(
+			letti(
+				limitiCodex({
+					primary: { usedPercent: 9, windowDurationMins: 300, resetsAt: 1797990000 },
+					secondary: { usedPercent: 23, windowDurationMins: 10080, resetsAt: 1798347533 },
+					credits: { hasCredits: true, unlimited: false, balance: '120' }
+				})
+			)
+		);
+		expect(e!.windows.map((w) => [w.kind, w.usedPercent, w.windowMinutes])).toEqual([
+			['primary', 9, 300],
+			['secondary', 23, 10080]
+		]);
+		expect(e!.credits).toEqual({ hasCredits: true, unlimited: false, balance: '120' });
+		// il saldo può arrivare come numero
+		expect(
+			lim(letti(limitiCodex({ credits: { hasCredits: true, unlimited: false, balance: 7 } })))[0]!
+				.credits
+		).toMatchObject({ balance: '7' });
+	});
+
+	test('#354 la notizia (`updated`) con tutto null non è una notizia; con una finestra è una notizia da unire, non da sostituire', () => {
+		// quella che Codex manda davvero quando parla con un server di prova: niente da dire
+		expect(lim(aggiornati(limitiCodex({})))).toEqual([]);
+		const [e] = lim(
+			aggiornati(
+				limitiCodex({
+					primary: { usedPercent: 24, windowDurationMins: 10080, resetsAt: 1798347533 },
+					credits: { hasCredits: false, unlimited: false, balance: '0' }
+				})
+			)
+		);
+		expect(e).toMatchObject({ complete: false, windows: [{ kind: 'primary', usedPercent: 24 }] });
+		// anche una lettura vuota si dice: è la risposta intera («nessuna finestra»), e sostituisce
+		expect(lim(letti(limitiCodex({})))[0]).toMatchObject({ complete: true, windows: [] });
+	});
+
+	test('#354 il limite raggiunto: il tipo arriva, anche senza finestre', () => {
+		const [e] = lim(aggiornati(limitiCodex({ rateLimitReachedType: 'rate_limit_reached' })));
+		expect(e).toMatchObject({ complete: false, windows: [], reached: 'rate_limit_reached' });
 	});
 
 	test('una riga in chiaro del nucleo (il turno non è partito) resta testo da mostrare, come con exec', () => {

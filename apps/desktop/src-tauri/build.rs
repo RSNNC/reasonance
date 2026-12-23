@@ -24,6 +24,8 @@ fn main() {
             "cli_detect",
             "cli_access",
             "cli_models",
+            // i limiti dell'abbonamento di Codex prima del primo messaggio (#354)
+            "cli_limiti",
             // gli account della stessa AI (#373)
             "cli_profili",
             "cli_profilo_nuovo",

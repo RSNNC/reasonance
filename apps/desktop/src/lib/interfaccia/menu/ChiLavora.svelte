@@ -13,6 +13,7 @@
 	import Icona from '../../aspetto/Icona.svelte';
 	import { stretta } from '../../aspetto/radice';
 	import { nomeLivello } from '../../chat/livelli';
+	import { statoFerma } from '../../chat/quotaInParole';
 	import type { ModelOption } from '../../chat/modelSelection';
 	import {
 		accountDellaFamiglia,
@@ -23,6 +24,9 @@
 		type FamigliaAi
 	} from '../../transport/ai';
 	import type { CliId } from '../../transport/cli';
+	import { quota } from '../../transport/quota.svelte';
+	import Quota from '../quota/Quota.svelte';
+	import StatoDellaRiga from '../quota/StatoDellaRiga.svelte';
 	import { m } from '../../paraglide/messages.js';
 
 	let {
@@ -129,6 +133,16 @@
 		void tick().then(chiudi);
 	}
 	const idNota = 'menu-livelli-nota';
+	/**
+	 * Al limite la riga non dice «pronta» (#354, decisione 1): dice quando torna, «ferma fino alle 3 · il tuo abbonamento». Vale per ogni
+	 * riga di cui la misura dice che una finestra è finita, finché non passa l'ora in cui si rinnova.
+	 */
+	function fermaFino(f: FamigliaAi): string | undefined {
+		const cli = cliDellaFamiglia(f.chiave);
+		if (!cli || f.gruppo !== 'computer') return undefined;
+		const rinnovo = quota.rinnovoDelLimite(cli, accountDellaFamiglia(f.chiave));
+		return rinnovo === undefined ? undefined : statoFerma(rinnovo);
+	}
 	function stato(f: FamigliaAi, dentro = false): string {
 		if (f.daAggiornare) return m.menu_chi_da_aggiornare();
 		// con più account l'account sta nella riga al posto di «come» (C28): è ciò che distingue una riga dall'altra
@@ -140,11 +154,18 @@
 			return f.opzioni.length === 1
 				? m.menu_chi_modello_uno({ n: f.opzioni.length })
 				: m.menu_chi_modelli_molti({ n: f.opzioni.length });
-		const come = f.account
-			? m.menu_chi_pronta_account({ account: f.account })
-			: f.comeTipo === 'abbonamento' || f.comeTipo === 'account'
-				? m.menu_chi_pronta_tuo({ come: f.come })
-				: m.menu_chi_pronta({ come: f.come });
+		const ferma = fermaFino(f);
+		const come = ferma
+			? f.account
+				? m.menu_chi_ferma_account({ stato: ferma, account: f.account })
+				: f.comeTipo === 'abbonamento' || f.comeTipo === 'account'
+					? m.menu_chi_ferma_tuo({ stato: ferma, come: f.come })
+					: m.menu_chi_ferma({ stato: ferma, come: f.come })
+			: f.account
+				? m.menu_chi_pronta_account({ account: f.account })
+				: f.comeTipo === 'abbonamento' || f.comeTipo === 'account'
+					? m.menu_chi_pronta_tuo({ come: f.come })
+					: m.menu_chi_pronta({ come: f.come });
 		// il nome del modello non va a capo in mezzo («Sonnet» a una riga e «5.5» all'altra)
 		return dentro && inUso
 			? m.menu_chi_ora_risponde({ stato: come, modello: inUso.replace(' ', '\u00a0') })
@@ -179,7 +200,16 @@
 			{@const altrove = !!aiDellaChat && f.chiave !== aiDellaChat}
 			{#if dentro && !f.daAggiornare}
 				<div class="menu__voce menu__voce--ai">
-					<span><b>{f.nome}</b><span class="menu__stato">{stato(f, true)}</span></span>
+					<span
+						><b>{f.nome}</b><StatoDellaRiga
+							testo={stato(f, true)}
+							ferma={!!fermaFino(f)}
+						/>{#if cliDellaFamiglia(f.chiave)}<Quota
+								cli={cliDellaFamiglia(f.chiave)!}
+								account={accountDellaFamiglia(f.chiave)}
+								annuncia
+							/>{/if}</span
+					>
 					{#if f.opzioni.length > 1}
 						<div
 							class="menu__modelli"
@@ -229,11 +259,14 @@
 				</div>
 			{:else}
 				<button type="button" class="menu__voce" onclick={() => tocca(f)}
-					><span><b>{f.nome}</b><span class="menu__stato">{stato(f)}</span></span
+					><span><b>{f.nome}</b><StatoDellaRiga testo={stato(f)} ferma={!!fermaFino(f)} /></span
 					>{#if f.daAggiornare}<span class="menu__nota">{m.menu_chi_come_si_aggiorna()}</span
 						>{:else if f.daCollegare}<span class="menu__nota">{m.menu_chi_collega()}</span
 						>{:else if altrove}<span class="menu__nota">{m.menu_chi_apre_una_chat_nuova()}</span
-						>{/if}</button
+						>{/if}{#if f.account && !f.daCollegare && !f.daAggiornare && cliDellaFamiglia(f.chiave)}<Quota
+							cli={cliDellaFamiglia(f.chiave)!}
+							account={accountDellaFamiglia(f.chiave)}
+						/>{/if}</button
 				>
 			{/if}
 		{/each}

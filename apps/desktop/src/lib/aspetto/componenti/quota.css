@@ -1,0 +1,47 @@
+/* Quanto resta (#354, percorso-v1.8.38): la misura di una finestra d'uso dell'abbonamento, `.quota`, e il costo di una risposta con la chiave, `.costo`.
+   Un pezzo solo, nel menu «Chi lavora con te» (sotto «pronta · …» della riga dell'AI in uso) e nelle Impostazioni (sotto la nota di ogni account).
+   Una riga per finestra che la CLI dà: a sinistra la finestra e quando si rinnova, a destra quanto resta (mai quanto è usato); sotto, un filo alto
+   --filetto-forte lungo quanto resta. Il filo non ha un colore suo: a riposo è il grigio delle note (--c-testo-3) sul grigio dei filetti (--c-linea);
+   quando resta poco (l'80% usato, o la CLI dice `allowed_warning`) la riga e il filo passano al colore del testo, e a finestra finita il filo è vuoto.
+   Il blu resta dell'«adesso», della scelta e del comando da premere: quanto resta non è nessuno dei tre. Niente rosso: non è un errore (lo è il limite, e
+   ha già la sua scheda nella chat). Abbozzi provati prima di scegliere: porting/quanto-resta-354/foto/abbozzi-ABC.png, abbozzi-DE.png (diario). */
+.quota { display: grid; gap: var(--s-1); max-width: var(--misura-frase); margin-top: var(--s-1); font-size: var(--testo-minimo); font-weight: var(--peso-normale); color: var(--c-testo-3); line-height: var(--interlinea-stretta); }
+.quota__finestra { display: grid; gap: var(--filetto-forte); }
+/* (la larghezza massima è quella delle frasi lunghe: nel foglio largo del testo al 200% la finestra e quanto resta non stanno a 800 px l'una dall'altro) */
+/* le parole su una riga: la finestra e il rinnovo a sinistra, quanto resta a destra; col testo grande quanto resta va sotto, sempre intero */
+.quota__parole { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s-2); }
+.quota__quando { min-width: 0; text-wrap: pretty; }
+.quota__resta { white-space: nowrap; color: var(--c-testo-2); font-weight: var(--peso-medio); transition: color var(--t-medio) var(--curva-standard); }
+.quota__filo { display: block; height: var(--filetto-forte); border-radius: var(--r-chip); background: var(--c-linea); overflow: hidden; }
+.quota__filo > span { display: block; height: 100%; width: var(--resta, 0%); border-radius: inherit; background: var(--c-testo-3); transition: background-color var(--t-medio) var(--curva-standard); }
+/* resta poco: la riga parla col colore del testo, una volta sola (nessun lampeggio, nessun colore nuovo) */
+.quota__finestra[data-poco] .quota__resta { color: var(--c-testo); }
+.quota__finestra[data-poco] .quota__filo > span { background: var(--c-testo); }
+.quota__finestra[data-finita] .quota__resta { color: var(--c-testo); }
+/* la CLI dice solo che si è vicini al limite, senza un numero (Claude, `allowed_warning` senza `utilization`): le parole senza filo */
+.quota__finestra[data-senza-numero] .quota__filo { display: none; }
+/* i crediti (Codex): una riga di parole, senza filo; non sono una finestra che si rinnova */
+.quota__crediti { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-2); }
+.quota__crediti > b { font-weight: var(--peso-medio); color: var(--c-testo-2); white-space: nowrap; }
+/* v1.8.39: nella riga di un altro account (un pulsante con «apre una chat nuova» a destra) la misura va a capo sotto tutta la riga, larga quanto lei */
+.menu__voce:has(> .quota) { flex-wrap: wrap; row-gap: 0; }
+.menu__voce > .quota { flex: 1 0 100%; }
+.menu__voce:has(> .quota) > span:first-child { flex: 1 1 0; } /* il nome e lo stato vanno a capo loro, e «apre una chat nuova» resta sulla prima riga a destra */
+/* nelle Impostazioni la misura sta sotto la nota dell'account, larga quanto il nome e la nota (non spinge i comandi) */
+/* il nome prende la riga (come una nota lunga, .imp-riga--nota-lunga) così ogni account ha la misura della stessa larghezza, non quella del suo indirizzo */
+/* v1.8.39 (giudizio, minore 5): la misura ha una larghezza sola, non quella che resta accanto ai comandi (336 e 355 px prima): così ogni account ha la
+   misura della stessa larghezza e lo stesso bordo destro. 17 rem (la nota minima meno --s-12): con 20 rem l'account con «Cambia nome» e «Rimuovi»
+   mandava i comandi sotto a 1440; dove non ci sta prende la riga */
+.imp-riga__nome > .quota { width: calc(var(--nota-minima) - var(--s-12)); max-width: 100%; margin-top: var(--s-2); }
+.imp-riga__nome > .quota-nota { margin-top: var(--s-1); font-size: var(--testo-minimo); font-weight: var(--peso-normale); color: var(--c-testo-3); }
+
+/* il costo di una risposta con la chiave: in coda alla riga che chiude «Che cosa ha fatto», dopo un punto in mezzo; nella storia, il totale della chat */
+.costo { white-space: nowrap; }
+.storia__costo { margin: 0 0 var(--s-4); padding-bottom: var(--s-3); border-bottom: var(--filetto) solid var(--c-linea); color: var(--c-testo-3); font-size: var(--testo-piccolo); }
+.storia__costo b { font-weight: var(--peso-medio); color: var(--c-testo-2); }
+
+/* colori forzati: il filo è un bordo del sistema e quanto resta il colore d'evidenza, come la barra dello scaricamento (primo.css) */
+@media (forced-colors: active) {
+  .quota__filo { height: var(--s-1); border: var(--filetto) solid var(--fc-bordo); }
+  .quota__filo > span, .quota__finestra[data-poco] .quota__filo > span { forced-color-adjust: none; background: var(--fc-evidenza); }
+}

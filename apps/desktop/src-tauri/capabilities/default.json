@@ -38,6 +38,7 @@
 		"allow-cli-detect",
 		"allow-cli-access",
 		"allow-cli-models",
+		"allow-cli-limiti",
 		"allow-cli-profili",
 		"allow-cli-profilo-nuovo",
 		"allow-cli-profilo-nome",

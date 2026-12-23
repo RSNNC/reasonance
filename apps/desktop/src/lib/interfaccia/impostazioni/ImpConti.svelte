@@ -20,11 +20,14 @@
 	import Conferma from '../../aspetto/Conferma.svelte';
 	import Icona from '../../aspetto/Icona.svelte';
 	import { annuncia } from '../../annunci.svelte';
+	import { quandoMisurata } from '../../chat/quotaInParole';
 	import { ui } from '../../lavoro/stato.svelte';
 	import { registraErrore } from '../../registro.svelte';
 	import type { CliId } from '../../transport/cli';
 	import { profili, type Conto } from '../../transport/profili.svelte';
+	import { quota } from '../../transport/quota.svelte';
 	import { ricetta } from '../../transport/recipes';
+	import Quota from '../quota/Quota.svelte';
 	import { m } from '../../paraglide/messages.js';
 
 	let { cli }: { cli: CliId } = $props();
@@ -33,6 +36,21 @@
 	const conti = $derived(profili.conti(cli));
 	const piu = $derived(conti.length > 1);
 	let radice = $state<HTMLElement>();
+
+	// Quanto resta (#354): chi lo dice prima di una risposta (Codex) si chiede adesso, a ogni account, senza scrivere niente; chi lo dice dopo
+	// (Claude) ha l'ultima misura, e la riga dice di quando è
+	$effect(() => {
+		for (const c of conti) if (c.stato === 'pronto') void quota.leggi(cli, c.id);
+	});
+	/** Di quando è la misura: «adesso», o l'ultima risposta («ieri alle 18:40»); una lettura vecchia non dice niente (non è una risposta). */
+	function misuratoIn(id: string | null): string {
+		const misura = quota.di(cli, id);
+		if (!misura) return '';
+		if (Date.now() - misura.quando < 120_000) return m.quota_misurato_adesso();
+		return misura.fonte === 'risposta'
+			? m.quota_misurato_risposta({ quando: quandoMisurata(misura.quando) })
+			: '';
+	}
 
 	const riga = (id: string | null): HTMLElement | null =>
 		radice?.querySelector<HTMLElement>(`[data-conto="${id ?? 'base'}"]`) ?? null;
@@ -178,7 +196,12 @@
 	</p>
 	{#each conti as c (c.id ?? 'base')}
 		<div class="imp-riga" data-conto={c.id ?? 'base'} data-stato={c.stato}>
-			<span class="imp-riga__nome">{c.nome}<span class="imp-riga__nota">{c.nota}</span></span>
+			<span class="imp-riga__nome"
+				>{c.nome}<span class="imp-riga__nota">{c.nota}</span><Quota
+					{cli}
+					account={c.id}
+				/>{#if misuratoIn(c.id)}<span class="quota-nota">{misuratoIn(c.id)}</span>{/if}</span
+			>
 			<span class="imp-riga__comandi">
 				{#if c.stato === 'accesso'}
 					<button

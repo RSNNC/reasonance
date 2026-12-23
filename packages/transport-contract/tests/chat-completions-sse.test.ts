@@ -148,3 +148,35 @@ test('tool_calls in un colpo solo (Cerebras/GLM non spezzano gli arguments)', ()
 	});
 	expect(es.some((e) => e.type === 'done')).toBe(false);
 });
+
+// ── #354: il costo vero, dove il fornitore lo dice (OpenRouter: `usage.cost`, dollari). Gli altri compatibili non lo dicono:
+//    niente costo, mai uno calcolato. ──
+const conCosto = (cost: unknown) => [
+	'{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}',
+	`{"choices":[],"usage":{"prompt_tokens":11,"completion_tokens":6,"total_tokens":17,"cost":${JSON.stringify(cost)}}}`,
+	'[DONE]'
+];
+
+test('#354 il costo in dollari che il fornitore dice arriva con l’uso della richiesta', () => {
+	const u = run(conCosto(0.00123)).find((e) => e.type === 'usage');
+	expect(u).toMatchObject({ inputTokens: 11, outputTokens: 6, costUsd: 0.00123 });
+});
+
+test('#354 senza `cost` (gli altri compatibili) l’uso non ha costo; un costo che non è un numero non si inventa', () => {
+	expect('costUsd' in (run(SSE_TURN).find((e) => e.type === 'usage') ?? {})).toBe(false);
+	for (const cattivo of ['0.5', null, -1, 'x']) {
+		expect('costUsd' in (run(conCosto(cattivo)).find((e) => e.type === 'usage') ?? {})).toBe(false);
+	}
+});
+
+test('#354 con gli strumenti il costo è quello di ogni giro, e non passa al giro dopo', () => {
+	const p = new ChatCompletionsSseParser('cc-1');
+	const giro1 = [
+		'{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}',
+		'{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"cost":0.01}}',
+		'[DONE]'
+	].flatMap((l) => p.push(l));
+	const giro2 = conCosto(0.02).flatMap((l) => p.push(l));
+	expect(giro1.find((e) => e.type === 'usage')).toMatchObject({ costUsd: 0.01 });
+	expect(giro2.find((e) => e.type === 'usage')).toMatchObject({ costUsd: 0.02 });
+});

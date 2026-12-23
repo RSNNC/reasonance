@@ -24,7 +24,7 @@
  *  - `usage` a fine turno porta il TOTALE del thread, come `turn.completed` di `exec` (e il misuratore del contesto resta
  *    nascosto come prima); i dati nuovi (`token_usage`, `rate_limits`, #354) arrivano come eventi loro, solo raccolti.
  */
-import type { AgentEvent, RateLimitWindow, TokenCounts } from './events';
+import type { AgentEvent, RateLimitCredits, RateLimitWindow, TokenCounts } from './events';
 
 type Json = Record<string, unknown>;
 
@@ -66,16 +66,29 @@ function conti(v: unknown): TokenCounts | undefined {
 	};
 }
 
-function finestra(v: unknown): RateLimitWindow | undefined {
+/** Una finestra di Codex (`RateLimitWindow`): `kind` è il suo posto (`primary`, `secondary`). Senza la percentuale usata non dice niente. */
+function finestra(kind: string, v: unknown): RateLimitWindow | undefined {
 	if (!isObj(v)) return undefined;
 	const usedPercent = num(v.usedPercent);
 	if (usedPercent === undefined) return undefined;
 	const windowMinutes = num(v.windowDurationMins);
 	const resetsAt = num(v.resetsAt);
 	return {
+		kind,
 		usedPercent,
 		...(windowMinutes !== undefined ? { windowMinutes } : {}),
 		...(resetsAt !== undefined ? { resetsAt } : {})
+	};
+}
+
+/** I crediti dopo il limite (`CreditsSnapshot`). `null` = la CLI non li dice adesso. */
+function crediti(v: unknown): RateLimitCredits | undefined {
+	if (!isObj(v) || typeof v.hasCredits !== 'boolean') return undefined;
+	const saldo = typeof v.balance === 'number' ? String(v.balance) : str(v.balance);
+	return {
+		hasCredits: v.hasCredits,
+		unlimited: v.unlimited === true,
+		...(saldo !== undefined ? { balance: saldo } : {})
 	};
 }
 
@@ -140,7 +153,7 @@ export class CodexAppServerParser {
 	pushJson(v: Json): AgentEvent[] {
 		// la risposta a `account/rateLimits/read` che il nucleo chiede a inizio chat (#354)
 		if (v.risposta === 'account/rateLimits/read' && isObj(v.result))
-			return this.limiti(v.result.rateLimits);
+			return this.limiti(v.result.rateLimits, true);
 		const method = str(v.method);
 		if (!method) return [];
 		const p = isObj(v.params) ? v.params : {};
@@ -171,7 +184,7 @@ export class CodexAppServerParser {
 			case 'thread/tokenUsage/updated':
 				return this.consumo(p.tokenUsage);
 			case 'account/rateLimits/updated':
-				return this.limiti(p.rateLimits);
+				return this.limiti(p.rateLimits, false);
 			case 'turn/completed':
 				return this.fine(isObj(p.turn) ? p.turn : {});
 			case 'error': {
@@ -333,21 +346,31 @@ export class CodexAppServerParser {
 		];
 	}
 
-	private limiti(r: unknown): AgentEvent[] {
+	/**
+	 * I limiti (#354). La lettura (`account/rateLimits/read`) è la risposta intera: `complete`. La notizia
+	 * (`account/rateLimits/updated`) porta `null` per ciò che non sa (anche tutto: è ciò che Codex scrive quando il suo
+	 * server non dà i limiti), e non dice che quella finestra non c'è più: chi la riceve la unisce al valore di prima.
+	 */
+	private limiti(r: unknown, complete: boolean): AgentEvent[] {
 		if (!isObj(r)) return [];
-		const primary = finestra(r.primary);
-		const secondary = finestra(r.secondary);
+		const windows = [finestra('primary', r.primary), finestra('secondary', r.secondary)].filter(
+			(w): w is RateLimitWindow => w !== undefined
+		);
 		const limitId = str(r.limitId);
 		const planType = str(r.planType);
 		const reached = str(r.rateLimitReachedType);
+		const credits = crediti(r.credits);
+		// una notizia senza niente dentro non è una notizia
+		if (!complete && !windows.length && !credits && !reached) return [];
 		return [
 			{
 				type: 'rate_limits',
 				id: this.id(),
 				sessionId: this.sessionId,
+				windows,
+				complete,
 				...(limitId ? { limitId } : {}),
-				...(primary ? { primary } : {}),
-				...(secondary ? { secondary } : {}),
+				...(credits ? { credits } : {}),
 				...(planType ? { planType } : {}),
 				...(reached ? { reached } : {})
 			}

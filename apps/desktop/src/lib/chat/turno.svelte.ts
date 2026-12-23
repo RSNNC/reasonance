@@ -71,6 +71,7 @@ import {
 	type CliId as CliTutte
 } from '../transport/cli';
 import { profili } from '../transport/profili.svelte';
+import { quota, type FinestraQuota } from '../transport/quota.svelte';
 import { ricetta, ritirata } from '../transport/recipes';
 import { passi as passiDi, fileToccati } from './lavoro';
 import { cambioDiModello as cambioFra } from './linea';
@@ -218,6 +219,13 @@ export class Turno {
 	 */
 	consumo = $state.raw<TokenUsageEvent | undefined>(undefined);
 	limiti = $state.raw<RateLimitsEvent | undefined>(undefined);
+	/**
+	 * «Resta poco con Claude» (#354): la finestra dell'abbonamento che ha passato l'80% (o che la CLI dice vicina al limite) in
+	 * questa chat, detta una volta per finestra e per rinnovo. La chat la mostra dopo l'ultimo turno, come «La chat è quasi piena».
+	 */
+	avvisoQuota = $state.raw<
+		{ finestra: FinestraQuota; cli: string; account: string | null } | undefined
+	>(undefined);
 	/** L'annunciatore (#379): le frasi che il lettore di schermo deve sentire, che dopo un po' si tolgono. */
 	annunci = $state<{ id: number; testo: string }[]>([]);
 	copiedId = $state('');
@@ -245,6 +253,8 @@ export class Turno {
 	#avvisatoAlSistema = false;
 	// la scelta del turno in corso e il modello che la CLI ha detto di usare (#350): vanno sulla risposta
 	#sceltaTurno: string | undefined;
+	/** Quanto è costata la risposta in corso, in dollari, se il fornitore lo dice (#354): la somma dei giri. */
+	#costoTurno: number | undefined;
 	#modelloTurno: string | undefined;
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna, non stato dell'interfaccia
 	#streamBlocks = new Map<string, StreamingBlock>();
@@ -1002,9 +1012,28 @@ export class Turno {
 		if (chatKey) activityLog.push(chatKey, { id: this.#nid() + '-act', ...entry });
 	}
 
+	/**
+	 * I limiti dell'abbonamento arrivati con questa risposta (#354): si ricordano per AI e per account (il menu e le Impostazioni li
+	 * leggono da lì) e, se una finestra ha passato l'80%, la chat lo dice, una volta per finestra e per rinnovo.
+	 */
+	#limitiArrivati(e: RateLimitsEvent): void {
+		const cli = cliDellaScelta(this.selezione);
+		if (!cli) return;
+		const account = accountDellaScelta(this.selezione) ?? null;
+		quota.applica(cli, account, e, 'risposta');
+		const finestra = quota.daAvvisare(cli, account);
+		if (finestra) this.avvisoQuota = { finestra, cli, account };
+	}
+
 	#apply(e: AgentEvent): void {
 		// dopo la domanda dell'AI il turno non va avanti (#356): quel che la CLI dice ancora non si mostra
-		if (this.#aspettaLaRisposta && e.type !== 'done' && e.type !== 'usage' && e.type !== 'model')
+		if (
+			this.#aspettaLaRisposta &&
+			e.type !== 'done' &&
+			e.type !== 'usage' &&
+			e.type !== 'model' &&
+			e.type !== 'rate_limits'
+		)
 			return;
 		switch (e.type) {
 			case 'text':
@@ -1127,12 +1156,14 @@ export class Turno {
 			case 'usage':
 				if (e.contextTokens != null) this.contextUsed = e.contextTokens;
 				if (e.contextWindow != null) this.contextWindow = e.contextWindow;
+				if (e.costUsd !== undefined) this.#costoTurno = (this.#costoTurno ?? 0) + e.costUsd;
 				break;
 			case 'token_usage':
 				this.consumo = e;
 				break;
 			case 'rate_limits':
 				this.limiti = e;
+				this.#limitiArrivati(e);
 				break;
 			case 'status':
 				break;
@@ -1235,6 +1266,9 @@ export class Turno {
 				: undefined;
 		if (risposta && this.inizioTurno) risposta.durata = Date.now() - this.inizioTurno;
 		if (risposta && this.#interrupting) risposta.fermata = true;
+		// il costo di una risposta, solo dove il fornitore lo dice (#354): mai un numero per un abbonamento
+		if (risposta && this.#costoTurno !== undefined) risposta.costo = this.#costoTurno;
+		this.#costoTurno = undefined;
 		if (this.streaming) {
 			turnoFinisce();
 			const s = this.inizioTurno ? Math.round((Date.now() - this.inizioTurno) / 1000) : null;
@@ -1572,6 +1606,7 @@ export class Turno {
 			});
 		this.#sceltaTurno = this.selectedModelId || undefined;
 		this.#modelloTurno = undefined;
+		this.#costoTurno = undefined;
 		const nota = this.#notaDiRitorno();
 		messages.push({
 			id: this.#nid(),

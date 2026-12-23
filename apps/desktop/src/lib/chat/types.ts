@@ -147,6 +147,8 @@ export interface UiMessage {
 	/** Solo sulle domande: il livello scelto non c'era nel modello e il turno è partito col livello di serie che la CLI dice per quel modello (`medium`): la riga
 	 *  «Da qui risponde …» lo dice (#417, giudizio M3). Assente se il livello c'era, o se la CLI non dice quello di serie. */
 	livelloDiSerie?: string;
+	/** Solo sulle risposte con la chiave diretta, quando il fornitore dice quanto è costata (OpenRouter): i dollari della risposta (#354). Mai per un abbonamento. */
+	costo?: number;
 	/** Solo sulle risposte: il modello che ha risposto davvero, come lo dice la CLI (`claude-sonnet-5-5`). Con
 	 *  «Automatico» è l'unico modo di saperlo. Assente se la CLI non lo dice. */
 	modello?: string;

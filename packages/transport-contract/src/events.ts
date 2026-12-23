@@ -101,6 +101,11 @@ export interface UsageEvent extends BaseEvent {
 	readonly contextTokens?: number;
 	/** Finestra di contesto del modello (token). Assente se sconosciuta (dipende dal provider). */
 	readonly contextWindow?: number;
+	/**
+	 * Quanto è costata questa richiesta, in dollari, **solo dove il fornitore lo dice** (#354: OpenRouter, `usage.cost`).
+	 * Mai un prezzo calcolato da una tabella nostra, mai per un abbonamento. Assente = non si sa.
+	 */
+	readonly costUsd?: number;
 }
 
 /** I conti dei token di una CLI, come li dà lei (#421: Codex `TokenUsageBreakdown`). */
@@ -125,24 +130,50 @@ export interface TokenUsageEvent extends BaseEvent {
 	readonly contextWindow?: number;
 }
 
-/** Una finestra di un limite dell'abbonamento (Codex `RateLimitWindow`). */
+/**
+ * Una finestra di un limite dell'abbonamento (#354): quella di Claude (`unifiedWindows.<tipo>` del `rate_limit_event`) o di
+ * Codex (`primary` e `secondary` di `account/rateLimits/*`). Dove una CLI non dice una cosa, il campo manca: mai un valore
+ * inventato.
+ */
 export interface RateLimitWindow {
-	/** quanto è già usato, in percento */
-	readonly usedPercent: number;
+	/**
+	 * Come la CLI chiama la finestra: Claude `five_hour`, `seven_day`, `seven_day_opus`…; Codex `primary` o `secondary`
+	 * (che cosa sono lo dice `windowMinutes`: con un piano sono 5 ore e una settimana, con un altro solo la settimana).
+	 */
+	readonly kind: string;
+	/** quanto è già usato, in percento (0-100). Manca quando la CLI dice solo che si è vicini al limite (Claude, `allowed_warning` senza `utilization`). */
+	readonly usedPercent?: number;
+	/** quanto dura la finestra, in minuti (Codex); Claude lo dice con il nome. */
 	readonly windowMinutes?: number;
 	/** quando si azzera, in secondi dall'epoca Unix */
 	readonly resetsAt?: number;
+	/** lo stato come lo dice Claude: `allowed`, `allowed_warning` (si è vicini al limite), `rejected` (il limite è raggiunto) */
+	readonly status?: string;
+}
+
+/** I crediti dopo il limite (Codex `CreditsSnapshot`): ci sono, sono senza limite, il saldo come lo scrive la CLI. */
+export interface RateLimitCredits {
+	readonly hasCredits: boolean;
+	readonly unlimited: boolean;
+	/** il saldo, come testo («120»); manca se la CLI non lo dice */
+	readonly balance?: string;
 }
 
 /**
- * I limiti dell'abbonamento (#421, Codex `account/rateLimits/read|updated`): la finestra breve e quella lunga, il piano.
- * Si raccolgono e basta (servirà a #354): nessuna interfaccia li mostra.
+ * I limiti dell'abbonamento (#354, #421): Claude li manda dopo ogni risposta (`rate_limit_event`), Codex a inizio chat
+ * (`account/rateLimits/read`) e a ogni turno (`account/rateLimits/updated`). Una finestra per elemento di `windows`.
+ *
+ * `complete` dice come leggerlo: `true` = la lettura intera (Codex, `account/rateLimits/read`): ciò che non c'è non c'è, e
+ * sostituisce tutto il valore di prima; `false` = una notizia (Claude a ogni risposta, Codex `account/rateLimits/updated`):
+ * porta le finestre che sa, e ciò che manca **non** è sparito (Codex scrive `null` per «non disponibile»): si unisce al
+ * valore di prima, finestra per finestra (`kind`).
  */
 export interface RateLimitsEvent extends BaseEvent {
 	readonly type: 'rate_limits';
 	readonly limitId?: string;
-	readonly primary?: RateLimitWindow;
-	readonly secondary?: RateLimitWindow;
+	readonly windows: readonly RateLimitWindow[];
+	readonly credits?: RateLimitCredits;
+	readonly complete: boolean;
 	readonly planType?: string;
 	/** il limite è raggiunto, e quale (`RateLimitReachedType`), se la CLI lo dice */
 	readonly reached?: string;

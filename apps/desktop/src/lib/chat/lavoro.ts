@@ -7,7 +7,8 @@
 import type { UiBlock, UiMessage } from '../chat/types';
 import { azioneDi, type UsoStrumento } from '../chat/azione';
 import { ritorniDi, ritornoInCorso } from '../file/ripristino.svelte';
-import { chiaveGiorno, giorno, ora, quandoGiorno, type QuandoGiorno } from './ore';
+import { chiaveGiorno, giorno, quandoGiorno, type QuandoGiorno } from './ore';
+import { alle } from './quotaInParole';
 import { risultatoInParole } from './risultatoStrumento';
 import { getLocale } from '../paraglide/runtime.js';
 import { m } from '../paraglide/messages.js';
@@ -530,6 +531,18 @@ export function riepilogoAzioni(azioni: number, file: number, durata?: number): 
 		.join(', ');
 }
 
+/**
+ * Quanto è costata la chat finora con la chiave diretta (#354): la somma delle risposte di cui il fornitore ha detto il costo.
+ * `undefined` se nessuna lo dice (un abbonamento, un fornitore che non lo dice): mai un costo per un abbonamento. Sotto mezzo
+ * centesimo il totale non si dice (la frase dice «circa 0,00 $»: ogni risposta ha già il suo «meno di 0,01 $»).
+ */
+export function costoTotale(messaggi: readonly UiMessage[]): number | undefined {
+	const costi = messaggi.flatMap((x) => (x.costo !== undefined ? [x.costo] : []));
+	if (!costi.length) return undefined;
+	const tot = costi.reduce((a, b) => a + b, 0);
+	return tot >= 0.005 ? tot : undefined;
+}
+
 /** Il momento «2:10» di una durata in millisecondi: la colonna dell'ora delle azioni, dove la riga di chiusura mette il totale. */
 export function minutiESecondi(ms: number): string {
 	const s = Math.max(0, Math.round(ms / 1000));
@@ -556,18 +569,28 @@ export function classificaErrore(grezzo: string): SpecieDiErrore {
 }
 
 /**
- * L'ora in cui il limite torna disponibile, quando la CLI la dà: Claude scrive «Claude AI usage limit reached|1764320400»
- * (i secondi dal 1970). Se non c'è, o non si capisce, niente: la frase non inventa un'ora. Un'ora sola dice il vero solo se è
- * ancora da venire oggi: se è già passata, o il limite finisce un altro giorno (un limite settimanale, uno che scade domani),
- * «alle 19:26» inganna, e la frase non la scrive (revisione estetica, secondo sguardo, b N3).
+ * Quando il limite torna disponibile, nelle parole della misura («alle 9», «alle 5:58», «all’una», «a mezzanotte»: un formato solo
+ * per il menu, l'avviso e questa frase, #354 decisione 2), quando la CLI lo dà: Claude scrive «Claude AI usage limit reached|1764320400»
+ * (i secondi dal 1970). Se non c'è, si prende il rinnovo della finestra finita che la misura conosce (`rinnovoDellaMisura`, in ms).
+ * Se manca anche quello, o non si capisce, niente: la frase non inventa un'ora. Un'ora sola dice il vero solo se è ancora da venire
+ * oggi: se è già passata, o il limite finisce un altro giorno (un limite settimanale, uno che scade domani), «alle 19:26» inganna,
+ * e la frase non la scrive (revisione estetica, secondo sguardo, b N3).
  */
-export function oraDelLimite(grezzo: string, adesso: number = Date.now()): string | null {
+export function oraDelLimite(
+	grezzo: string,
+	adesso: number = Date.now(),
+	rinnovoDellaMisura?: number
+): string | null {
 	const t = /usage limit reached\|(\d{9,13})\b/i.exec(grezzo)?.[1];
-	if (!t) return null;
-	const n = Number(t);
-	const ms = n < 1e11 ? n * 1000 : n;
-	if (!Number.isFinite(ms) || ms <= adesso || quandoGiorno(ms, adesso) !== 'oggi') return null;
-	return ora(ms);
+	const ms = t ? (Number(t) < 1e11 ? Number(t) * 1000 : Number(t)) : rinnovoDellaMisura;
+	if (
+		ms === undefined ||
+		!Number.isFinite(ms) ||
+		ms <= adesso ||
+		quandoGiorno(ms, adesso) !== 'oggi'
+	)
+		return null;
+	return alle(ms);
 }
 
 /**
@@ -578,7 +601,8 @@ export function spiegaErrore(
 	grezzo: string,
 	nome: string,
 	account?: string,
-	adesso: number = Date.now()
+	adesso: number = Date.now(),
+	rinnovoDellaMisura?: number
 ): string {
 	switch (classificaErrore(grezzo)) {
 		case 'sovraccarico':
@@ -586,12 +610,14 @@ export function spiegaErrore(
 		case 'limite': {
 			// con più account l'errore dice quale (C29): il limite è dell'account, e un altro può continuare; l'ora in cui
 			// torna disponibile, solo se la CLI la dà (I2: «Torna disponibile alle 09:00.»)
-			const alle = oraDelLimite(grezzo, adesso);
+			const quando = oraDelLimite(grezzo, adesso, rinnovoDellaMisura);
 			if (account)
-				return alle
-					? m.chat_errore_limite_account_ora({ account, nome, ora: alle })
+				return quando
+					? m.chat_errore_limite_account_ora({ account, nome, alle: quando })
 					: m.chat_errore_limite_account({ account, nome });
-			return alle ? m.chat_errore_limite_ora({ nome, ora: alle }) : m.chat_errore_limite({ nome });
+			return quando
+				? m.chat_errore_limite_ora({ nome, alle: quando })
+				: m.chat_errore_limite({ nome });
 		}
 		case 'accesso':
 			return m.chat_errore_accesso({ nome });

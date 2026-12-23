@@ -43,7 +43,8 @@ describe('il limite d’uso (b3)', () => {
 	const adesso = giorno(2026, 11, 7, 15, 0);
 	const riga = `Claude AI usage limit reached|${finisce / 1000}`;
 	test('l’ora si legge dalla riga della CLI, se c’è', () => {
-		expect(oraDelLimite(riga, adesso)).toBe(ora(finisce));
+		// #354: le parole della misura, «alle 18:30» (con la preposizione e lo spazio che non va a capo)
+		expect(oraDelLimite(riga, adesso)).toBe(`alle\u00a0${ora(finisce)}`);
 		expect(oraDelLimite('Claude AI usage limit reached', adesso)).toBeNull();
 		expect(oraDelLimite('429 Too Many Requests', adesso)).toBeNull();
 	});
@@ -62,7 +63,7 @@ describe('il limite d’uso (b3)', () => {
 		expect(classificaErrore(riga)).toBe('limite');
 		const con = spiegaErrore(riga, 'Claude', undefined, adesso);
 		expect(con).toContain('Hai raggiunto il limite del tuo abbonamento con Claude.');
-		expect(con).toContain(`Torna disponibile alle ${ora(finisce)}.`);
+		expect(con).toContain(`Torna disponibile alle\u00a0${ora(finisce)}.`);
 		expect(con).toContain('in una chat nuova');
 		const senza = spiegaErrore('429 Too Many Requests', 'Claude', undefined, adesso);
 		expect(senza).toContain('Hai raggiunto il limite del tuo abbonamento con Claude.');

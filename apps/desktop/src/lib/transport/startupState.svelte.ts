@@ -10,6 +10,7 @@
  */
 import type { ApiProviderId } from '../preferences.svelte';
 import { RICETTE } from './recipes';
+import { quota } from './quota.svelte';
 import {
 	browserDevProbe,
 	chiaveModelli,
@@ -121,11 +122,12 @@ class StartupState {
 	chiediModelli(clis: readonly CliId[]): void {
 		if (!inTauri()) return;
 		for (const cli of clis.filter((c) => this.cliReady(c)))
-			this.coda = this.coda.then(
-				() =>
-					modelliCli(cli)
-						.then((m) => this.setModelli(cli, m))
-						.catch(() => {}) // senza elenco restano i modelli di sempre
+			this.coda = this.coda.then(() =>
+				modelliCli(cli)
+					.then((m) => this.setModelli(cli, m))
+					.catch(() => {}) // senza elenco restano i modelli di sempre
+					// quanto resta dell'abbonamento (#354), per le AI che lo dicono prima di una risposta (Codex): una cosa alla volta, dopo i modelli
+					.then(() => quota.leggi(cli))
 			);
 	}
 
@@ -139,6 +141,7 @@ class StartupState {
 			modelliCli(cli, account)
 				.then((m) => this.setModelli(chiaveModelli(cli, account), m))
 				.catch(() => {})
+				.then(() => quota.leggi(cli, account))
 		);
 	}
 

@@ -23,7 +23,8 @@ const CARTELLE_DEL_DISEGNO = [
 	'../src/lib/interfaccia/elenco/',
 	'../src/lib/interfaccia/primo/',
 	'../src/lib/interfaccia/avvisi/',
-	'../src/lib/interfaccia/impostazioni/'
+	'../src/lib/interfaccia/impostazioni/',
+	'../src/lib/interfaccia/quota/'
 ];
 /** I pezzi nella radice di `interfaccia/` (non in una sottocartella). Nessuno ha più eccezioni (#392). */
 const NELLA_RADICE = /^\.\.\/src\/lib\/interfaccia\/[^/]+\.svelte$/;

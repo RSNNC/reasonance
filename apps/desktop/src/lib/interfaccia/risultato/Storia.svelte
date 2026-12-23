@@ -16,7 +16,10 @@
 	import ConfermaAnnullo from '../conversazione/ConfermaAnnullo.svelte';
 	import { ui } from '../../lavoro/stato.svelte';
 	import { annuncia } from '../../annunci.svelte';
+	import { importo } from '../../chat/quotaInParole';
+	import { dividi, SEGNO } from '../Frase.svelte';
 	import {
+		costoTotale,
 		durataInParole,
 		fileToccati,
 		minutiESecondi,
@@ -30,6 +33,8 @@
 	import { getLocale } from '../../paraglide/runtime.js';
 
 	const giorni = $derived(storia(ui.messaggi, { lavora: ui.agenteLavora }));
+	/** Quanto è costata la chat con la chiave diretta (#354): «Con la tua chiave questa chat è costata finora circa 0,17 $.» Niente per un abbonamento. */
+	const costo = $derived(costoTotale(ui.messaggi));
 	/** L'azione in corso: l'ultima del turno che l'AI sta facendo. */
 	const ultimoTurno = $derived(giorni.at(-1)?.voci.findLast((v) => v.tipo === 'turno'));
 	const inCorso = $derived(
@@ -171,6 +176,12 @@
 	bind:this={radice}
 >
 	<div class="storia__testo">
+		{#if costo !== undefined}
+			{@const [prima, dopo] = dividi(
+				m.costo_chat_chiave({ importo: SEGNO, fornitore: ui.ai?.nome ?? '' })
+			)}
+			<p class="storia__costo">{prima}<b>{importo(costo)}</b>{dopo}</p>
+		{/if}
 		{#each giorni as g (g.chiave || 'senza-ore')}
 			{#if g.giorno}<h3 class="storia__giorno">{testata(g)}</h3>{/if}
 			{#each g.voci as v (v.id)}

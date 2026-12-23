@@ -109,6 +109,113 @@ test('rate_limit reale rate_limited → un evento status', () => {
 	expect(es[0]).toMatchObject({ type: 'status' });
 });
 
+// ── #354: il `rate_limit_event` com'è davvero (Claude Code 2.1.355, verificato il 23/12/2026 con un abbonamento; i valori qui sono
+//    finti, la forma no): chiavi in camelCase, `unifiedWindows` è una mappa, `utilization` una frazione 0-1, `resetsAt` in secondi. ──
+const limiteVero = (finestre: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+	JSON.stringify({
+		type: 'rate_limit_event',
+		rate_limit_info: {
+			status: 'allowed',
+			resetsAt: 1798081200,
+			rateLimitType: 'seven_day',
+			overageStatus: 'rejected',
+			overageDisabledReason: 'out_of_credits',
+			isUsingOverage: false,
+			unifiedWindows: finestre,
+			usageScopes: {
+				others: { 'scope-0': { utilization: 0, resets_at: 1798081200, at_limit: false } }
+			},
+			...extra
+		},
+		uuid: 'u-1',
+		session_id: 's-1',
+		written_at: '2026-12-23T00:18:20.171Z'
+	});
+const limiti = (es: AgentEvent[]) =>
+	es.filter((e): e is Extract<AgentEvent, { type: 'rate_limits' }> => e.type === 'rate_limits');
+
+test('#354 rate_limit_event vero: la finestra settimanale arriva con quanto è usato, l’ora del rinnovo in secondi e lo stato', () => {
+	const es = run([
+		limiteVero({ seven_day: { utilization: 0.03, resetsAt: 1798081200, status: 'allowed' } })
+	]);
+	expect(limiti(es)).toEqual([
+		expect.objectContaining({
+			type: 'rate_limits',
+			complete: false,
+			windows: [{ kind: 'seven_day', usedPercent: 3, resetsAt: 1798081200, status: 'allowed' }]
+		})
+	]);
+	// «allowed» non è una notizia da dire: nessuno stato
+	expect(es.some((e) => e.type === 'status')).toBe(false);
+});
+
+test('#354 le finestre sono una mappa: due finestre arrivano tutte e due, ciascuna col suo stato', () => {
+	const es = run([
+		limiteVero(
+			{
+				seven_day: { utilization: 0.52, resetsAt: 1798081200, status: 'allowed' },
+				five_hour: { utilization: 0.82, resetsAt: 1797990000, status: 'allowed_warning' }
+			},
+			{ status: 'allowed_warning', rateLimitType: 'five_hour' }
+		)
+	]);
+	const [e] = limiti(es);
+	expect(e!.windows.map((w) => [w.kind, w.usedPercent, w.status])).toEqual([
+		['seven_day', 52, 'allowed'],
+		['five_hour', 82, 'allowed_warning']
+	]);
+	// uno stato che non è «allowed» si dice anche come stato di sempre (il registro)
+	expect(es.filter((x) => x.type === 'status')).toHaveLength(1);
+});
+
+test('#354 il limite raggiunto: rejected, e la finestra dice quando torna', () => {
+	const es = run([
+		limiteVero(
+			{ five_hour: { utilization: 1, resetsAt: 1797990000, status: 'rejected' } },
+			{ status: 'rejected', rateLimitType: 'five_hour' }
+		)
+	]);
+	expect(limiti(es)[0]!.windows).toEqual([
+		{ kind: 'five_hour', usedPercent: 100, resetsAt: 1797990000, status: 'rejected' }
+	]);
+});
+
+test('#354 vicino al limite senza un numero (allowed_warning senza utilization): la finestra c’è, senza percentuale', () => {
+	const es = run([
+		limiteVero(
+			{ seven_day: { resetsAt: 1798081200, status: 'allowed_warning' } },
+			{ status: 'allowed_warning' }
+		)
+	]);
+	const w = limiti(es)[0]!.windows[0]!;
+	expect(w).toEqual({ kind: 'seven_day', resetsAt: 1798081200, status: 'allowed_warning' });
+	expect('usedPercent' in w).toBe(false);
+});
+
+test('#354 un’utilizzazione fuori scala non esce dalla scala (0-100) e una finestra vuota non dice niente', () => {
+	const es = run([
+		limiteVero({ seven_day: { utilization: 1.4, resetsAt: 1798081200 }, vuota: {}, nulla: null })
+	]);
+	expect(limiti(es)[0]!.windows).toEqual([
+		{ kind: 'seven_day', usedPercent: 100, resetsAt: 1798081200 }
+	]);
+});
+
+test('#354 senza la mappa (una CLI più vecchia) la finestra del livello alto, solo se dice vicino o raggiunto', () => {
+	const vecchia = (info: Record<string, unknown>) =>
+		JSON.stringify({ type: 'rate_limit_event', rate_limit_info: info });
+	expect(
+		limiti(run([vecchia({ status: 'allowed', resetsAt: 1798081200, rateLimitType: 'five_hour' })]))
+	).toEqual([]);
+	expect(
+		limiti(
+			run([vecchia({ status: 'rejected', resetsAt: 1798081200, rateLimitType: 'five_hour' })])
+		)[0]!.windows
+	).toEqual([{ kind: 'five_hour', status: 'rejected', resetsAt: 1798081200 }]);
+	// senza nemmeno il tipo non si sa di quale finestra si parla: niente
+	expect(limiti(run([vecchia({ status: 'rejected', resetsAt: 1798081200 })]))).toEqual([]);
+});
+
 test('tool_use via delta: input_json_delta accumulato e parsato a content_block_stop', () => {
 	const es = run([
 		'{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","content":[]}}}',

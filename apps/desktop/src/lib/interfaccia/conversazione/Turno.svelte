@@ -18,6 +18,7 @@
 	import type { CliId } from '../../transport/cli';
 	import { startupState } from '../../transport/startupState.svelte';
 	import { profili } from '../../transport/profili.svelte';
+	import { quota } from '../../transport/quota.svelte';
 	import { ACCESSO_PERSO } from '../../transport/accesso-perso';
 	import { CARTELLA_SPARITA } from '../../file/cartella';
 	import {
@@ -29,6 +30,7 @@
 		classificaErrore
 	} from '../../chat/lavoro';
 	import { ora as oraDi, quandoPreciso } from '../../chat/ore';
+	import { costoDellaRisposta } from '../../chat/quotaInParole';
 	import { chiede, pezziDellaDomanda, sceltaInParole } from '../../chat/domanda';
 	import { rimastoDopoIlFermo } from '../../chat/fermato';
 	import { progetto } from '../../file/contesto';
@@ -177,6 +179,10 @@
 	// l'account della chat (#373) che Reasonance non usa (l'indirizzo è di un altro account, o non è quello di prima): con lui non si lavora,
 	// e «Riprova la stessa domanda» non può riuscire. Negli altri casi di accesso perso c'è, come nel percorso (giudizio b16).
 	const nonInUso = $derived(!!cliAccesso && profili.bloccato(cliAccesso, accountAccesso));
+	/** Quando torna disponibile l'AI di questa chat, se la misura lo sa (#354): l'errore del limite dice la stessa ora del menu. */
+	const rinnovoDelLimite = $derived(
+		cliAccesso ? quota.rinnovoDelLimite(cliAccesso, accountAccesso) : undefined
+	);
 	// l'account della chat (#373): se ha ritrovato l'accesso lo dice lui, non quello di sempre
 	const ricollegata = $derived(
 		cliAccesso
@@ -638,8 +644,12 @@
 						: undefined}
 			<SchedaErrore
 				arrivo={vistoLavorare}
-				titolo={primaFrase(spiegaErrore(e.message, nomeAi, nomeAccount)).titolo}
-				frase={primaFrase(spiegaErrore(e.message, nomeAi, nomeAccount)).resto}
+				titolo={primaFrase(
+					spiegaErrore(e.message, nomeAi, nomeAccount, Date.now(), rinnovoDelLimite)
+				).titolo}
+				frase={primaFrase(
+					spiegaErrore(e.message, nomeAi, nomeAccount, Date.now(), rinnovoDelLimite)
+				).resto}
 				vero={e.message}
 				registro={e.registro}
 				primo={recupero}
@@ -777,7 +787,15 @@
 							>
 						</li>
 					{/each}
-					<li><span class="numeri"></span><span>{riepilogo}</span></li>
+					<li>
+						<span class="numeri"></span><span
+							>{risposta.costo !== undefined
+								? `${riepilogo} `
+								: riepilogo}{#if risposta.costo !== undefined}<span class="costo"
+									>{costoDellaRisposta(risposta.costo)}</span
+								>{/if}</span
+						>
+					</li>
 					{#if onAttivita && lista.length}
 						<li class="dettaglio__storia">
 							<span></span><button type="button" class="dettaglio__vai" onclick={onAttivita}

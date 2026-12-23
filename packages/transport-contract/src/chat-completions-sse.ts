@@ -35,6 +35,8 @@ interface RawChoice {
 interface RawUsage {
 	prompt_tokens?: number;
 	completion_tokens?: number;
+	/** Solo OpenRouter (#354): quanto è costata la richiesta, in dollari. Gli altri fornitori compatibili non lo dicono. */
+	cost?: number;
 }
 interface RawChunk {
 	type?: string; // presente solo nelle righe sintetiche del backend
@@ -48,6 +50,8 @@ export class ChatCompletionsSseParser {
 	private turn = 0;
 	private inputTokens = 0;
 	private outputTokens = 0;
+	/** il costo in dollari che il fornitore ha detto per la richiesta in corso; `undefined` = non lo dice */
+	private costo: number | undefined;
 	private finishReason: string | null = null;
 	/** true fra il [DONE] di un turno e il primo chunk del successivo. */
 	private finalized = true;
@@ -100,6 +104,8 @@ export class ChatCompletionsSseParser {
 		if (raw.usage) {
 			this.inputTokens = raw.usage.prompt_tokens ?? this.inputTokens;
 			this.outputTokens = raw.usage.completion_tokens ?? this.outputTokens;
+			const c = raw.usage.cost;
+			if (typeof c === 'number' && Number.isFinite(c) && c >= 0) this.costo = c;
 		}
 
 		const choice = raw.choices?.[0];
@@ -171,9 +177,11 @@ export class ChatCompletionsSseParser {
 				inputTokens: this.inputTokens,
 				outputTokens: this.outputTokens,
 				// Per l'API il prompt inviato è già l'intero contesto → usato = input.
-				...(this.inputTokens > 0 ? { contextTokens: this.inputTokens } : {})
+				...(this.inputTokens > 0 ? { contextTokens: this.inputTokens } : {}),
+				...(this.costo !== undefined ? { costUsd: this.costo } : {})
 			}
 		];
+		this.costo = undefined;
 		// `tool_calls`: il turno chiama dei tool → NON è la fine. L'orchestratore (Rust)
 		// li esegue e continua; il `done` arriva alla fine naturale (o come control-line).
 		if (this.finishReason === 'tool_calls') {

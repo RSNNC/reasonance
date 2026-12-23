@@ -14,7 +14,7 @@
  * Regole d'oro: una riga non-JSON o un evento sconosciuto NON devono mai far crashare —
  * vengono ignorati. `push()` non lancia mai.
  */
-import type { AgentEvent } from './events';
+import type { AgentEvent, RateLimitWindow } from './events';
 
 // — Forme minime dello stream-json a cui ci leghiamo (i campi extra sono ignorati). —
 interface RawDelta {
@@ -55,6 +55,20 @@ interface RawUsage {
 	cache_read_input_tokens?: number;
 	cache_creation_input_tokens?: number;
 }
+/**
+ * Il `rate_limit_event` di Claude Code (#354, verificato il 23/12/2026 sulla 2.1.355): arriva dopo la risposta e prima del
+ * `result`, una volta per esecuzione, con le chiavi in camelCase. Le finestre sono una MAPPA (`unifiedWindows`): oggi con un
+ * abbonamento c'è solo `seven_day`, `five_hour` può esserci o no. `utilization` è una frazione 0-1, `resetsAt` in secondi.
+ */
+interface RawRateLimitInfo {
+	status?: string;
+	resetsAt?: number;
+	rateLimitType?: string;
+	unifiedWindows?: Record<
+		string,
+		{ utilization?: number; resetsAt?: number; status?: string } | null
+	>;
+}
 interface RawLine {
 	type?: string;
 	subtype?: string;
@@ -68,7 +82,7 @@ interface RawLine {
 	/** Dettaglio errore nel `result` di Qwen Code (claude usa `subtype`/`result`). #209 */
 	error?: { message?: string };
 	api_error_status?: number | null;
-	rate_limit_info?: { status?: string };
+	rate_limit_info?: RawRateLimitInfo;
 	attempt?: number;
 	max_retries?: number;
 	/** Il modello del turno, in `system/init` (#350). */
@@ -97,6 +111,42 @@ interface BlockState {
 	toolUseId?: string | undefined;
 	toolName?: string | undefined;
 	jsonBuf: string;
+}
+
+const finito = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+
+/** Le finestre del `rate_limit_event` di Claude, come `RateLimitWindow`: l'uso in percento, il rinnovo in secondi, lo stato. */
+function finestreDiClaude(info: RawRateLimitInfo): RateLimitWindow[] {
+	const out: RateLimitWindow[] = [];
+	const mappa = info.unifiedWindows;
+	if (mappa && typeof mappa === 'object') {
+		for (const [kind, w] of Object.entries(mappa)) {
+			if (!w || typeof w !== 'object') continue;
+			const usata = finito(w.utilization)
+				? Math.min(100, Math.max(0, w.utilization * 100))
+				: undefined;
+			const status = typeof w.status === 'string' ? w.status : undefined;
+			// una finestra senza un'ora, un'uso e uno stato non dice niente
+			if (usata === undefined && !finito(w.resetsAt) && !status) continue;
+			out.push({
+				kind,
+				...(usata !== undefined ? { usedPercent: Math.round(usata * 1000) / 1000 } : {}),
+				...(finito(w.resetsAt) ? { resetsAt: w.resetsAt } : {}),
+				...(status ? { status } : {})
+			});
+		}
+		return out;
+	}
+	if (
+		typeof info.rateLimitType === 'string' &&
+		(info.status === 'allowed_warning' || info.status === 'rejected')
+	)
+		out.push({
+			kind: info.rateLimitType,
+			status: info.status,
+			...(finito(info.resetsAt) ? { resetsAt: info.resetsAt } : {})
+		});
+	return out;
 }
 
 export class StreamJsonParser {
@@ -302,16 +352,28 @@ export class StreamJsonParser {
 		return out;
 	}
 
-	private onRateLimit(info?: { status?: string }): AgentEvent[] {
-		if (!info || !info.status || info.status === 'allowed') return [];
-		return [
-			{
+	private onRateLimit(info?: RawRateLimitInfo): AgentEvent[] {
+		if (!info) return [];
+		const out: AgentEvent[] = [];
+		// le finestre (#354): una per voce della mappa, ciascuna col suo stato; senza la mappa (una CLI più vecchia) la sola finestra
+		// che il livello alto dice, quando almeno dice che il limite è vicino o raggiunto
+		const windows = finestreDiClaude(info);
+		if (windows.length)
+			out.push({
+				type: 'rate_limits',
+				id: this.id(),
+				sessionId: this.sessionId,
+				windows,
+				complete: false
+			});
+		if (info.status && info.status !== 'allowed')
+			out.push({
 				type: 'status',
 				id: this.id(),
 				sessionId: this.sessionId,
 				message: `Limite di utilizzo: ${info.status}`
-			}
-		];
+			});
+		return out;
 	}
 
 	private onSystem(raw: RawLine): AgentEvent[] {

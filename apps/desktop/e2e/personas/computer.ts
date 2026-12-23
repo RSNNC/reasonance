@@ -195,6 +195,39 @@ export interface Computer {
 	>;
 	/** Claude ha finito il suo limite d'uso: ogni turno si chiude con l'errore che dà la CLI vera (`429`). */
 	limiteDUso?: boolean;
+	/**
+	 * #354: Claude dice i limiti dell'abbonamento dopo ogni risposta, come la CLI 2.1.355 (`rate_limit_event` prima del `result`, camelCase,
+	 * `unifiedWindows` mappa, `utilization` 0-1, `resetsAt` in secondi). Per account (`base` è quello di sempre): una voce per risposta, la
+	 * prima alla prima risposta, e l'ultima vale per le seguenti. `tornaTraMin` è fra quanti minuti si rinnova la finestra. Senza,
+	 * nessun `rate_limit_event`, com'è prima della prima risposta.
+	 */
+	limitiClaude?: Readonly<
+		Record<
+			string,
+			readonly {
+				finestre: Readonly<Record<string, { usata?: number; tornaTraMin: number; stato?: string }>>;
+				/** lo stato del livello alto del `rate_limit_event` (`allowed`, `allowed_warning`, `rejected`) */
+				stato?: string;
+				/** la risposta finisce con l'errore del limite (`429`), com'è quando lo stato è `rejected` */
+				finisceConErrore?: boolean;
+			}[]
+		>
+	>;
+	/**
+	 * #354: Codex dice i limiti prima di scrivere (`cli_limiti`: `account/rateLimits/read`, come la CLI 0.179.0), per account (`base` o
+	 * l'id). `primary` e `secondary` come li manda Codex (`usedPercent` intero, `windowDurationMins`, `resetsAt` in secondi);
+	 * `crediti` il saldo. Senza voce per un account, la CLI non dice niente (`null`: nessun accesso con ChatGPT).
+	 */
+	limitiCodex?: Readonly<
+		Record<
+			string,
+			{
+				primary?: { usata: number; minuti: number; tornaTraMin: number };
+				secondary?: { usata: number; minuti: number; tornaTraMin: number };
+				crediti?: { saldo: string };
+			}
+		>
+	>;
 	/** Claude ha perso l'accesso (il login è scaduto): ogni turno si chiude con ciò che dice la CLI vera («Not logged in»). */
 	accessoPerso?: boolean;
 	/**
@@ -585,6 +618,64 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							: 'testo';
 
 			/** Un turno di Claude (e dei suoi fork) in stream-json, a livello di blocchi. */
+			// #354: i limiti dell'abbonamento che Claude dice dopo ogni risposta, prima del `result` (la CLI vera 2.1.355)
+			const giriLimiti: Record<string, number> = {};
+			const conLimiti = (profilo: string, righe: string[]): string[] => {
+				const voci = c.limitiClaude?.[profilo];
+				const ultima = righe.at(-1) ?? '';
+				if (!voci?.length || !/"type":"result"/.test(ultima)) return righe;
+				const giro = giriLimiti[profilo] ?? 0;
+				giriLimiti[profilo] = giro + 1;
+				const voce = voci[Math.min(giro, voci.length - 1)]!;
+				const adesso = Date.now();
+				const finestre = Object.fromEntries(
+					Object.entries(voce.finestre).map(([nome, f]) => [
+						nome,
+						{
+							...(f.usata !== undefined ? { utilization: f.usata } : {}),
+							resetsAt: Math.floor((adesso + f.tornaTraMin * 60_000) / 1000),
+							status: f.stato ?? 'allowed'
+						}
+					])
+				);
+				const primo = Object.entries(voce.finestre).sort(
+					(a, b) => a[1].tornaTraMin - b[1].tornaTraMin
+				)[0]!;
+				const evento = JSON.stringify({
+					type: 'rate_limit_event',
+					rate_limit_info: {
+						status: voce.stato ?? 'allowed',
+						resetsAt: Math.floor((adesso + primo[1].tornaTraMin * 60_000) / 1000),
+						rateLimitType: primo[0],
+						overageStatus: 'rejected',
+						overageDisabledReason: 'out_of_credits',
+						isUsingOverage: false,
+						unifiedWindows: finestre,
+						usageScopes: {
+							others: { 'scope-0': { utilization: 0, resets_at: 0, at_limit: false } }
+						}
+					},
+					uuid: `limite-${giro}`,
+					session_id: 'finto',
+					written_at: new Date(adesso).toISOString()
+				});
+				if (voce.finisceConErrore) {
+					const t = Math.floor((adesso + primo[1].tornaTraMin * 60_000) / 1000);
+					return [
+						evento,
+						JSON.stringify({
+							type: 'result',
+							subtype: 'success',
+							is_error: true,
+							api_error_status: 429,
+							num_turns: 1,
+							result: `Claude AI usage limit reached|${t}`,
+							usage: { input_tokens: 0, output_tokens: 0 }
+						})
+					];
+				}
+				return [...righe.slice(0, -1), evento, ultima];
+			};
 			const turnoClaude = (
 				sid: string,
 				cwd: string,
@@ -1088,7 +1179,10 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 			};
 
 			// i processi vivi di Claude (una sessione = un processo, i turni dopo arrivano con agent_send)
-			const vivi: Record<string, { canale: Canale; cwd: string; modello: string }> = {};
+			const vivi: Record<
+				string,
+				{ canale: Canale; cwd: string; modello: string; profilo: string }
+			> = {};
 			let richiamo = 0;
 			let login: Canale | undefined;
 			let loginCli = '';
@@ -1197,6 +1291,33 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							return Promise.resolve({
 								ready: collegata(cli),
 								detail: collegata(cli) ? null : 'not logged in'
+							});
+						}
+						case 'cli_limiti': {
+							// #354: Codex dice i limiti senza scrivere (`account/rateLimits/read`); senza voce, nessun accesso con ChatGPT: niente
+							const l = c.limitiCodex?.[String(args.profile ?? 'base')];
+							if (cli !== 'codex' || !l) return Promise.resolve(null);
+							const finestra = (f?: { usata: number; minuti: number; tornaTraMin: number }) =>
+								f
+									? {
+											usedPercent: f.usata,
+											windowDurationMins: f.minuti,
+											resetsAt: Math.floor((Date.now() + f.tornaTraMin * 60_000) / 1000)
+										}
+									: null;
+							return Promise.resolve({
+								ordinaryUsageAllowed: true,
+								rateLimits: {
+									limitId: 'codex',
+									limitName: null,
+									primary: finestra(l.primary),
+									secondary: finestra(l.secondary),
+									credits: l.crediti
+										? { hasCredits: true, unlimited: false, balance: l.crediti.saldo }
+										: { hasCredits: false, unlimited: false, balance: null },
+									planType: 'self_serve_business_prolite',
+									rateLimitReachedType: null
+								}
 							});
 						}
 						case 'cli_models':
@@ -1349,8 +1470,14 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 										args.model && args.model !== 'default'
 											? `claude-${String(args.model)}-5-5`
 											: 'claude-sonnet-5-5';
-									vivi[sid] = { canale, cwd, modello };
-									recita(sid, canale, turnoClaude(sid, cwd, modello, args.prompt), false);
+									const profilo = String(args.profile ?? 'base');
+									vivi[sid] = { canale, cwd, modello, profilo };
+									recita(
+										sid,
+										canale,
+										conLimiti(profilo, turnoClaude(sid, cwd, modello, args.prompt)),
+										false
+									);
 								}
 							};
 							if (!c.avvioMs) {
@@ -1371,7 +1498,10 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 									String(args.sessionId),
 									v.canale,
 									// i turni dopo il primo arrivano col testo (`text`), come nel lato Rust
-									turnoClaude(String(args.sessionId), v.cwd, v.modello, args.text),
+									conLimiti(
+										v.profilo,
+										turnoClaude(String(args.sessionId), v.cwd, v.modello, args.text)
+									),
 									false
 								);
 							return Promise.resolve(null);

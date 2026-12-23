@@ -19,6 +19,7 @@ mod graphics;
 mod local_server;
 mod login;
 mod istruzioni;
+mod limiti_codex;
 mod mcp_inject;
 mod mcp_server;
 mod media;
@@ -216,6 +217,7 @@ pub fn run() {
 			claude::cli_detect,
 			claude::cli_access,
 			claude::cli_models,
+			limiti_codex::cli_limiti,
 			profili::cli_profili,
 			profili::cli_profilo_nuovo,
 			profili::cli_profilo_nome,
