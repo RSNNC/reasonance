@@ -1,5 +1,5 @@
 import { $, browser, expect } from '@wdio/globals';
-import { azzeraChat, campo, invocaApp, perTesto } from '../aiuti.js';
+import { apriChat, azzeraChat, campo, invocaApp, perTesto } from '../aiuti.js';
 import { createServer } from 'node:http';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -12,6 +12,7 @@ import { resolve } from 'node:path';
 
 const PORT_V6 = 4571;
 const PORT_V4 = 4572;
+const TITOLO = 'Prova dell’anteprima';
 const SCREENSHOT_DIR = resolve(import.meta.dirname, '../../../../screenshot-app-test');
 
 /** Upstream di prova legato a un solo indirizzo (quindi a una sola famiglia). */
@@ -71,7 +72,12 @@ describe('Anteprima — proxy e famiglie loopback (#244)', () => {
 
 	/**
 	 * Il palco esiste solo in una chat cominciata (la home è il cartello): si prepara una chat con un messaggio,
-	 * si apre il palco dal tasto della barra del titolo e si sceglie l'Anteprima (vuota: indirizzo, cartella…).
+	 * la si apre dall'elenco e si sceglie l'Anteprima (vuota: indirizzo, cartella…).
+	 *
+	 * La chat si apre dall'elenco, come farebbe una persona, e non ci si affida a quella che l'app sceglie all'avvio. Dopo
+	 * `azzeraChat` l'app ricaricata crea la sua «Nuova chat» e la ricorda (`reasonance-ultima-chat`, #287); se lo fa prima
+	 * che la prova salvi la sua, al ricaricamento si riapre la «Nuova chat», cioè la casa, senza «La pagina». Chi arriva
+	 * prima dipende dal carico della macchina: misurato il 23/12/2026, la casa in 2 giri su 6.
 	 */
 	async function vaiAllAnteprima({ prepara = true } = {}) {
 		if (prepara) {
@@ -80,7 +86,7 @@ describe('Anteprima — proxy e famiglie loopback (#244)', () => {
 			await invocaApp('archivio_salva_chat', {
 				chat: {
 					id: 'e2e-anteprima',
-					title: 'Prova dell’anteprima',
+					title: TITOLO,
 					createdAt: ora,
 					updatedAt: ora,
 					messages: [
@@ -98,6 +104,7 @@ describe('Anteprima — proxy e famiglie loopback (#244)', () => {
 			await browser.refresh();
 		}
 		await campo();
+		await apriChat(TITOLO);
 		// il risultato sta accanto alla conversazione (design system, porting passo 2): la sua vista «La pagina»
 		await (await perTesto('#palco [role="tab"]', 'La pagina', { timeout: 15_000 })).click();
 	}
@@ -109,7 +116,7 @@ describe('Anteprima — proxy e famiglie loopback (#244)', () => {
 
 	it('raggiunge via «localhost» un upstream SOLO-IPv4', async () => {
 		// Una volta agganciato un indirizzo non c'è UI per cambiarlo: app fresca per la seconda famiglia (la chat
-		// preparata resta nell'archivio di prova).
+		// preparata resta nell'archivio di prova, e si riapre dall'elenco).
 		await browser.reloadSession();
 		await vaiAllAnteprima({ prepara: false });
 		await apriEVerifica(PORT_V4, 'famiglia-ipv4', 'preview-ipv4.png');

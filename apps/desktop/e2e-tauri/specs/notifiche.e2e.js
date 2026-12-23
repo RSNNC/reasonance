@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+	apriChat,
 	azzeraChat,
 	campo,
 	chiudiImpostazioni,
@@ -125,6 +126,10 @@ const chat = (id, titolo, domanda, cartella) => ({
 		});
 		await browser.refresh();
 		await campo();
+		// la persona è in «Orari»: la si apre dall'elenco. All'avvio l'app riapre la chat che ricorda o la più nuova, cioè la
+		// «Nuova chat» che si è creata dopo `azzeraChat` (se è arrivata prima del salvataggio) oppure «Prezzi»: con «Prezzi»
+		// già aperta il clic sulla notifica di «Prezzi» non proverebbe niente (23/12/2026, come `preview-proxy.e2e.js`)
+		await apriChat('Orari');
 		dunst('close-all');
 	});
 
@@ -212,6 +217,9 @@ const chat = (id, titolo, domanda, cartella) => ({
 		dunst('close-all');
 		const prima = registrate().length;
 		// la persona è nella chat «Orari»; Reasonance resta dietro e arriva la notifica di «Prezzi»
+		expect(
+			await browser.execute(() => document.querySelector('#turni')?.textContent ?? '')
+		).toContain('Metti gli orari');
 		await davanti();
 		await pausa(8_500);
 		await dietro();
