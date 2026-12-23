@@ -44,6 +44,8 @@ interface TurnState {
 	settled: boolean;
 	/** La CLI ha detto di aver perso l'accesso (#200). */
 	accessoPerso: boolean;
+	/** Il turno riprende una conversazione che la CLI conosceva già (#442). */
+	ripreso: boolean;
 }
 
 /**
@@ -97,7 +99,8 @@ export class CapturedIdCliAdapter implements Adapter {
 			interrupted: false,
 			settle,
 			settled: false,
-			accessoPerso: false
+			accessoPerso: false,
+			ripreso: resume
 		};
 		this.turns.set(key, state);
 
@@ -196,7 +199,11 @@ export class CapturedIdCliAdapter implements Adapter {
 			const sessionId = thread ?? key;
 			// la CLI non ha mai assegnato un id: la conversazione per lei non esiste. Se l'uscita della chat lo dice (#421), non
 			// esiste nemmeno l'id che il flusso ha nominato prima, e con cui la pagina tornerebbe
-			if (!thread) {
+			// una conversazione ripresa che la persona ha fermato prima che la CLI ridicesse il suo id esiste ancora: il
+			// messaggio dopo la riprende, con la sua storia (#442). Senza «Ferma», uscire senza id vuol dire che per la CLI non
+			// c'è più (sessione cancellata, altro account): il messaggio dopo ne apre una nuova, come sempre
+			const fermataDallaPersona = state.ripreso && state.interrupted && !line.chat;
+			if (!thread && !fermataDallaPersona) {
 				this.nonAvviate.add(key);
 				const nominato = state.parser.threadId();
 				if (nominato) this.nonAvviate.add(nominato);

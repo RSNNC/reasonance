@@ -99,3 +99,33 @@ test('exit NON-zero senza done → errore con hint di configurazione', async () 
 	expect(err?.type === 'error' && err.message).toContain('opencode');
 	expect(events.at(-1)?.type === 'done' && events.at(-1)).toMatchObject({ status: 'error' });
 });
+
+test('«Ferma» subito in una conversazione ripresa: il messaggio dopo la riprende ancora, con la sua storia (#442)', async () => {
+	const { bridge, starts, line } = fakeBridge();
+	const adapter = new OpencodeCliAdapter({ bridge, newSessionId: () => 'prov-1' });
+	const primo = adapter.send({ prompt: 'ciao' });
+	line({ kind: 'stdout', line: STEP_START });
+	const sid = await primo;
+	line({ kind: 'stdout', line: STEP_STOP });
+	line({ kind: 'exit', code: 0 });
+
+	// secondo messaggio, fermato prima che opencode scriva il suo primo evento: esce senza ridire l'id
+	void adapter.send({ prompt: 'ancora', sessionId: sid });
+	await adapter.interrupt(sid);
+	line({ kind: 'exit', code: null });
+
+	// il terzo riprende la stessa conversazione, non ne apre una nuova
+	void adapter.send({ prompt: 'e poi', sessionId: sid });
+	expect(starts[2]).toMatchObject({ sessionId: 'ses_ABC', resume: true });
+});
+
+test('una conversazione ripresa che opencode non conosce più (esce senza id, senza «Ferma»): il messaggio dopo ne apre una nuova', async () => {
+	const { bridge, starts, line } = fakeBridge();
+	let n = 0;
+	const adapter = new OpencodeCliAdapter({ bridge, newSessionId: () => `prov-${++n}` });
+	void adapter.send({ prompt: 'riprendi', sessionId: 'ses_SPARITA' });
+	line({ kind: 'stderr', line: 'Session not found' });
+	line({ kind: 'exit', code: 1 });
+	void adapter.send({ prompt: 'di nuovo', sessionId: 'ses_SPARITA' });
+	expect(starts[1]).toMatchObject({ resume: false });
+});
