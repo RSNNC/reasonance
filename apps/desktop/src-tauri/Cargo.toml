@@ -5,7 +5,7 @@ members = ["crates/static-server"]
 
 [package]
 name = "reasonance"
-version = "2.3.0"
+version = "2.3.1"
 description = "Reasonance — GUI desktop accessibile attorno alla Claude CLI"
 authors = ["Davide Briani"]
 license-file = "../../../LICENSE"
