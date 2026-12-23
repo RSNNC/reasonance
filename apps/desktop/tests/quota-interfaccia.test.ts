@@ -123,7 +123,7 @@ test('il menu: la misura sta sotto la riga dell’AI in uso; l’altra AI non di
 	// sotto «pronta · …» della riga di Claude, nella stessa cella della riga
 	expect(pezzo.previousElementSibling?.classList.contains('menu__stato')).toBe(true);
 	expect(testo(pezzo.querySelector('.quota__quando'))).toMatch(
-		/^Settimana, fino a .+ alle.+$|^Settimana, fino al /
+		/^Settimana, fino a .+ (alle|all’).+$|^Settimana, fino al /
 	);
 	expect(testo(pezzo.querySelector('.quota__resta'))).toBe('resta il 52%');
 	// Codex non è l'AI in uso: la sua riga non dice la misura (la dice quando ci lavori)
@@ -151,7 +151,7 @@ test('il menu: al limite la riga non dice «pronta», dice quando torna; passata
 	);
 	await expect
 		.poll(() => testo(document.querySelector('#menu-ai .menu__stato')))
-		.toMatch(/^ferma fino alle\s.+ · il tuo abbonamento$/);
+		.toMatch(/^ferma fino (alle\s|all’).+ · il tuo abbonamento$/);
 	const prima = document.querySelectorAll('#menu-ai .quota__finestra');
 	expect(prima).toHaveLength(2);
 	expect(prima[0]!.hasAttribute('data-finita')).toBe(true);
@@ -217,7 +217,7 @@ test('il menu con più account: ogni riga d’account mostra la sua misura quand
 	expect(testo(righe[0]!.querySelector('.menu__stato'))).toMatch(/^pronta · lavoro@studio\.it/);
 	expect(righe[0]!.querySelectorAll('.quota__finestra')).toHaveLength(2);
 	expect(testo(righe[1]!.querySelector('.menu__stato'))).toMatch(
-		/^ferma fino alle\s.+ · marta@casa\.it$/
+		/^ferma fino (alle\s|all’).+ · marta@casa\.it$/
 	);
 	expect(righe[1]!.tagName).toBe('BUTTON');
 	// sotto tutta la riga, larga quanto lei: è un figlio diretto del pulsante, dopo «apre una chat nuova»
@@ -519,7 +519,7 @@ test('la chat: un limite già al 100% non ha l’avviso: ha l’errore del limit
 	// la stessa ora di «ferma fino alle …» nel menu: un formato solo (se il rinnovo cade oggi; se no la frase non dice un'ora che inganna)
 	const frase = testo(document.querySelector('#turni')!);
 	const oggi = new Date(rinnovo).toDateString() === new Date().toDateString();
-	if (oggi) expect(frase).toMatch(/Torna disponibile alle\s\d{1,2}(:\d{2})?\./);
+	if (oggi) expect(frase).toMatch(/Torna disponibile (alle\s|all’)\d{1,2}(:\d{2})?\./);
 	else expect(frase).not.toMatch(/Torna disponibile/);
 });
 

@@ -312,6 +312,8 @@ const gira = (nome) => !solo || solo.has(nome);
 let rossi = 0;
 /** Le prove saltate perché manca una CLI, di tutti i gruppi. */
 const saltatePerCli = [];
+/** Le prove saltate perché la CLI c'è ma rifiuta il login finto della casa di prova (Claude Code 2.1.357, archivio#438). */
+const saltatePerLoginFinto = [];
 for (const g of GRUPPI) {
 	const quali = g.specs.filter(gira);
 	if (quali.length === 0) continue;
@@ -338,12 +340,17 @@ for (const g of GRUPPI) {
 	// lo spec reporter scrive «- titolo» per ogni prova saltata: qui una prova saltata non è verde, a meno che
 	// - la prova dica che manca una CLI (`SALTATA (CLI non installata: …)`, aiuti.js: un pezzo dell'ambiente, non un rosso: lo si
 	//   elenca in chiaro in fondo e lo rimette `tools/cli-per-le-prove.sh`), oppure
+	// - la prova dica che la CLI rifiuta il login finto (`SALTATA (la CLI rifiuta il login finto: …)`: Claude Code 2.1.357 non si lascia più
+	//   recitare con le credenziali claude.ai finte; archivio#438): saltata in chiaro, né verde né rossa, oppure
 	// - il titolo nomini la issue della funzione che manca (allora è un «da fare» scritto, e lo si stampa)
-	const { perCli, daFare, senzaMotivo } = classificaSaltate(out);
+	const { perCli, perLoginFinto, daFare, senzaMotivo } = classificaSaltate(out);
 	for (const t of daFare) console.log(`  ⏸️  da fare, con la sua issue: ${t}`);
 	for (const p of perCli)
 		console.log(`  ↷ saltata: CLI non installata (${p.programma}): ${p.titolo}`);
+	for (const p of perLoginFinto)
+		console.log(`  ↷ saltata: la CLI rifiuta il login finto (${p.programma}): ${p.titolo}`);
 	saltatePerCli.push(...perCli);
+	saltatePerLoginFinto.push(...perLoginFinto);
 	if (r.status !== 0 || senzaMotivo.length > 0) {
 		rossi++;
 		console.log(`  ❌ ${r.status !== 0 ? `rosso (uscita ${r.status})` : ''}`);
@@ -473,13 +480,19 @@ if (saltatePerCli.length)
 	console.log(
 		`\nNon girano qui, perché manca una CLI (${cliMancanti(saltatePerCli).join(', ')}): ${saltatePerCli.length} prove saltate in chiaro, né verdi né rosse. \`tools/cli-per-le-prove.sh\` le rimette nella casa, senza sudo e senza account.`
 	);
+if (saltatePerLoginFinto.length)
+	console.log(
+		`\nNon girano qui, perché la CLI rifiuta il login finto (${[...new Set(saltatePerLoginFinto.map((p) => p.programma))].join(', ')}): ${saltatePerLoginFinto.length} prove saltate in chiaro, né verdi né rosse. Le prove con Claude vero (quanto-resta-vere) le sostituiscono per ciò che leggono (archivio#438).`
+	);
 console.log(
 	rossi
 		? `\n❌ ${rossi} gruppi rossi o con prove saltate`
-		: saltatePerCli.length
-			? `\n✅ nessun rosso, ma ${saltatePerCli.length} prove non hanno girato perché manca una CLI (vedi sopra)`
-			: microfonoNonGira
-				? '\n✅ nessun rosso, ma la voce dal microfono virtuale non ha girato: manca un pezzo (vedi sopra)'
-				: '\n✅ tutte le prove senza account verdi'
+		: saltatePerLoginFinto.length
+			? `\n✅ nessun rosso, ma ${saltatePerLoginFinto.length} prove non hanno girato perché la CLI rifiuta il login finto (vedi sopra)`
+			: saltatePerCli.length
+				? `\n✅ nessun rosso, ma ${saltatePerCli.length} prove non hanno girato perché manca una CLI (vedi sopra)`
+				: microfonoNonGira
+					? '\n✅ nessun rosso, ma la voce dal microfono virtuale non ha girato: manca un pezzo (vedi sopra)'
+					: '\n✅ tutte le prove senza account verdi'
 );
 process.exit(rossi ? 1 : 0);

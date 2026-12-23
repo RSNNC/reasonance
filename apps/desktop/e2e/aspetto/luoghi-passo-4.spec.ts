@@ -361,7 +361,8 @@ for (const tema of TEMI)
 /** Le foto dello stesso stato nella pagina viva del percorso, e le due insieme, fianco a fianco. */
 test('fianco a fianco con il percorso (passo 4)', async ({ browser }) => {
 	test.skip(!conPercorso, 'la pagina viva del percorso (http://127.0.0.1:4310) non risponde');
-	test.setTimeout(900_000);
+	// 31 stati × 8 combinazioni (4 misure × 2 temi) × 4 s di attesa per stato = 992 s, prima di ogni foto: 900 s non bastavano mai (#354)
+	test.setTimeout(1_800_000);
 	for (const tema of TEMI)
 		for (const m of MISURE) {
 			const ctx = await browser.newContext({

@@ -1,10 +1,10 @@
 {
 	"$commento": "Scritto da tools/porta-design.mjs: non si tocca a mano. La copia di sola lettura del design system (RSNNC/reasonance-design-system, cartella percorso/); aspetto-origine.test.ts controlla le impronte.",
-	"versione": "percorso-v1.8.41",
-	"etichetta": "percorso-v1.8.41",
-	"commit": "9d7ffa7901bb773c95f8fa6621a6ed5d8ca8385c",
+	"versione": "percorso-v1.8.42",
+	"etichetta": "percorso-v1.8.42",
+	"commit": "ed71082bc9467d7a98e288a0e97dd7e882582937",
 	"da": "git",
-	"portato": "2026-12-23T11:16:16.778Z",
+	"portato": "2026-12-23T15:24:52.681Z",
 	"nonSalvatiNellaRepo": [],
 	"file": {
 		"token.css": "b8843a9e5607ef2ea85646a1c484deede382f1e132a14320b2a43452c8616fec",
@@ -25,7 +25,7 @@
 		"componenti/quota.css": "1e8752b7b801b6087a22a44e6aefef231197055f81bcb47eb1719c21d4471dce",
 		"componenti/scheda.css": "c5c0d062966c38331bc5c33cf55818d58e7c38a6ac569dd6755d8918c59d3682",
 		"componenti/segnale.css": "80dc8bae80422fd0bdf0f40abda841eb4e18f29131a88adcf1c4df4b42887e80",
-		"componenti/turno.css": "2e8ea20843f98e4fd6d0dbac091e864a1182c1b6a094e1862482358489ea9177",
+		"componenti/turno.css": "50693602b4cc511a9931650c8279cfd80678be3ab491fd1557b68c85961d2b85",
 		"caratteri/AzeretMono-VF.ttf": "f13962c26c1baa864aff7768364001f9bca6e506f41b9a3037c0d6a31e2ca736",
 		"caratteri/DMSans-Italic-VF.ttf": "22259c0cc8237221b80f44c76ba8d36e6bce3cda72779f5b2773643d499720ae",
 		"caratteri/DMSans-VF.ttf": "8cd08d97e89c24d0aa92edd2f0f4c8ee6195eee9b7c9f154865a58b02f0c1c0d",

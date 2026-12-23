@@ -35,7 +35,11 @@
 }
 .turno[data-vivo] .ora { color: var(--c-accento); }
 /* v1.8.41 (giudizio, 5): la riga dell'ora non è più larga della chat di serie, anche quando la colonna lo è */
-.turno > :is(.turno__esito, .passo, .errore-scheda, .turno__chiede), .avviso-chat__carta, .evento-riga { max-inline-size: var(--riga-fine-larghezza); }
+/* v1.8.42 (costruzione, difetti 2 e 3): la scheda e la domanda dell'agente hanno il loro limite (sotto, con la sporgenza): qui le prendeva prima, larghe
+   32 rem senza la sporgenza, e fra 596 e 768 px la loro ora stava 16 px dentro. L'esito è largo almeno --riga-fine-larghezza (o la colonna) e, se le sue
+   parole sono più lunghe, quanto loro: l'ora non va più a capo da sola (a 1366×768 al 200% «in meno di un secondo» e «Guarda la pagina» la mandavano sotto). */
+.turno > .passo, .avviso-chat__carta, .evento-riga { max-inline-size: var(--riga-fine-larghezza); }
+.turno > .turno__esito { inline-size: fit-content; min-inline-size: min(100%, var(--riga-fine-larghezza)); max-inline-size: 100%; }
 /* v1.8.41 (giudizio, 4): le schede (errore, limite, avviso, domanda dell'agente, la riga del ritorno) sporgono di --s-2 ai lati e l'ora dentro di loro
    arriva al bordo dove stanno le altre ore (il riempimento della scheda meno la sporgenza): il bordo destro delle ore resta una linea sola */
 :is(.errore-scheda, .avviso-chat__carta, .turno__chiede) { margin-inline: calc(-1 * var(--s-2)); max-inline-size: calc(var(--riga-fine-larghezza) + 2 * var(--s-2)); }
@@ -133,7 +137,11 @@
 }
 /* il ponte invisibile (P14b): chi scende in diagonale dal testo alla carta non esce dal turno */
 .turno__azioni::before { content: ""; position: absolute; inset-block: 0; inset-inline-end: 100%; inline-size: 100cqi; }
-@media not (hover: none) { :root .conversazione__turni { padding-block-end: calc(var(--comando-altezza) + var(--s-3)); } } /* in fondo alla conversazione lo spazio per la carta, con la sua ombra (v1.8.41, giudizio 6: era alto quanto la carta e l'ombra si tagliava) */
+/* Lo spazio della carta (v1.8.41, giudizio 6; v1.8.42, costruzione, difetto 1): col puntatore la carta sta sotto il turno, nello spazio fra un turno e il
+   seguente e, dopo l'ultimo, in fondo alla lista. Quello spazio è alto almeno quanto la carta più --s-2 d'aria, a ogni misura e col testo grande (in rem, come
+   la carta): prima era --s-6 o --s-8 e col testo grande (carta di 64 px, spazio di 48) la carta copriva l'inizio della domanda dopo. Costo: 8 px fra un
+   turno e l'altro a 1440 (32 → 40), 16 dove lo spazio era --s-6. Al tocco i comandi stanno nella riga: lo spazio resta quello di sempre. */
+@media not (hover: none) { :root .conversazione__turni { row-gap: calc(var(--comando-altezza) + var(--s-2)); padding-block-end: calc(var(--comando-altezza) + var(--s-2)); } }
 .turno:hover .turno__azioni, .turno:focus-within .turno__azioni { opacity: 1; pointer-events: auto; transition-delay: 0s; }
 @media (hover: none) { .turno__azioni { position: static; z-index: auto; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; background: transparent; box-shadow: none; opacity: 1; pointer-events: auto; } .turno__azioni::before { content: none; } }
 /* P13: al tocco col testo grande quattro comandi da --comando-tocco (88 px al 200%) non stanno in 390 px e l'ultimo andava a capo

@@ -276,19 +276,15 @@ test('col testo al 200%: la linea resta punti e ore, «Guarda com’era» c’è
 	await expect(punti(page).nth(1).locator('.segno__pagina')).toBeHidden();
 	await expect(punti(page).nth(1).locator('.sito.figura')).toHaveCount(0);
 	// le ore della linea restano sopra il campo della domanda (con la finestra che scorre il campo è attaccato in fondo e
-	// ne tagliava a metà le ore: giudizio di «Guarda com'era», importante 4)
-	// Dalla v1.8.41 (l'ora in basso, #354) la finestra di 768 px al 200% (24 rem) ha 68 px di più sotto la richiesta: l'ora del turno
-	// a capo da sola sotto la riga dell'esito (la riga è piena) e lo spazio per la carta dei comandi in fondo alla lista. La richiesta
-	// vince sulla linea (`sopraIlCampo`, Conversazione.svelte) e il riquadro delle ore sfiora il campo (6 px su 31): si legge ancora
-	// per intero. Il difetto di «Guarda com'era» (importante 4) era la riga tagliata a metà: si chiede che se ne veda almeno
-	// tre quarti. Il margine stretto va al disegno (nota nel diario di #354, foto sonda-200).
+	// ne tagliava a metà le ore: giudizio di «Guarda com'era», importante 4). Dalla v1.8.42 (#354) il turno ha l'esito largo quanto le sue
+	// parole e l'ora non va più a capo da sola: le ore della linea stanno per intero sopra il campo, com'era prima dell'ora in basso
 	await expect
 		.poll(async () => {
 			const ora = await linea(page).locator('.segno__etichetta').first().boundingBox();
 			const campoDomanda = await page.locator('.conversazione__campo').boundingBox();
-			return ora && campoDomanda ? (campoDomanda.y - ora.y) / ora.height : -1;
+			return ora && campoDomanda ? campoDomanda.y - (ora.y + ora.height) : -1;
 		})
-		.toBeGreaterThanOrEqual(0.75);
+		.toBeGreaterThanOrEqual(0);
 	expect((await punti(page).nth(1).boundingBox())!.width).toBeLessThan(40);
 	await punti(page).nth(1).click();
 	// nella forma stretta (il testo grande) il punto apre il foglio, come al telefono: «Guarda com'era» lo dice il foglio

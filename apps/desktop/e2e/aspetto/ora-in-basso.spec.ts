@@ -297,15 +297,54 @@ test.describe('ora in basso, col testo al 200%', () => {
 			return {
 				rem,
 				larghezzaInRem: Math.round((e.width / rem) * 10) / 10,
+				colonnaInRem:
+					Math.round(
+						(t.querySelector('.turno__domanda')!.getBoundingClientRect().width / rem) * 10
+					) / 10,
 				ora: Math.round((e.right - o.right) * 10) / 10,
 				barra: getComputedStyle(document.querySelector('#turni')!).scrollbarGutter
 			};
 		});
 		expect(g.rem).toBeGreaterThanOrEqual(30);
-		expect(g.larghezzaInRem, 'la riga dell’esito è larga al più 32 rem').toBeLessThanOrEqual(32.1);
+		// dalla v1.8.42 la riga è larga almeno 32 rem (o la colonna) e, se le sue parole sono più lunghe, quanto loro
+		expect(
+			g.larghezzaInRem,
+			'la riga dell’esito è larga almeno 32 rem o la colonna'
+		).toBeGreaterThanOrEqual(Math.min(32, g.colonnaInRem) - 0.1);
 		expect(Math.abs(g.ora), 'l’ora sta al bordo della riga').toBeLessThanOrEqual(1.5);
 		expect(g.barra, 'il posto della barra è sempre tenuto').toContain('stable');
 		await foto(page, 'fatto-1440x900-testo-200');
+	});
+
+	test('a 1366×768 l’ora dell’esito non va a capo da sola: sta sulla riga di «Che cosa ha fatto» e «Guarda la pagina» (v1.8.42)', async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: 1366, height: 768 });
+		await page.addInitScript(() => localStorage.setItem('reasonance-font-size', 'double'));
+		await apri(page, COMPUTER_SEMPLICE);
+		await chiedi(page, 'Fammi una pagina per il mio ristorante');
+		const turno = log(page).locator('li.turno').last();
+		const g = await turno.evaluate((t) => {
+			const esito = t.querySelector('.turno__esito')!;
+			const ora = esito.querySelector('time')!.getBoundingClientRect();
+			const ultimoComando = [...esito.querySelectorAll('button.comando')]
+				.filter((b) => !b.closest('.turno__azioni'))
+				.at(-1)!
+				.getBoundingClientRect();
+			return {
+				// il centro dell'ora e quello dell'ultimo comando stanno sulla stessa riga
+				scarto: Math.round(
+					Math.abs(ora.top + ora.height / 2 - (ultimoComando.top + ultimoComando.height / 2))
+				),
+				righe: new Set(
+					[...esito.children]
+						.filter((c) => c.getBoundingClientRect().width > 0)
+						.map((c) => Math.round(c.getBoundingClientRect().top / 8))
+				).size
+			};
+		});
+		expect(g.scarto, 'l’ora è sulla riga dei comandi').toBeLessThanOrEqual(12);
+		await foto(page, 'fatto-1366x768-testo-200');
 	});
 });
 
@@ -518,13 +557,9 @@ for (const w of SOGLIE) {
 			] as const) {
 				expect(o.visibili, `${nome}: un’ora sola si vede`).toBe(1);
 				expect(o.ultima, `${nome}: l’ora chiude il blocco`).toBe(true);
-				// nel disegno v1.8.41 (provato sulla sua pagina, #errore: 596, 700 e 768 px) l'ora in fondo alla frase della scheda sta 16 px dentro il
-				// bordo delle altre quando la riga è alla sua larghezza massima (32 rem) e la lista è più larga, sotto i 769 px: la scheda ha lo stesso
-				// scarto qui. È del disegno, non dell'app (nota di #354): se il disegno lo sistema, la prova cade e lo scarto si toglie
-				const scarto = nome === 'scheda' && w > 501 && w <= 768 ? 16 : 0;
 				expect(
-					Math.abs(esito.destra - o.destra - scarto),
-					`${nome}: l'ora sul bordo destro dell'esito, scarto ${scarto} (${o.destra} contro ${esito.destra})`
+					Math.abs(o.destra - esito.destra),
+					`${nome}: l'ora sul bordo destro dell'esito (${o.destra} contro ${esito.destra})`
 				).toBeLessThanOrEqual(1.5);
 			}
 			const diLato = await page.evaluate(

@@ -85,7 +85,7 @@ test.describe('Claude', () => {
 		await expect(finestra).toHaveCount(1);
 		// «Settimana, fino a venerdì alle 4» + «resta il 77%»: quanto resta, mai quanto è usato
 		await expect(finestra.locator('.quota__quando')).toHaveText(
-			/^Settimana, fino a (lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica) alle\s\d{1,2}(:\d{2})?$/u
+			/^Settimana, fino a (lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica) (alle\s|all’)\d{1,2}(:\d{2})?$/u
 		);
 		await expect(finestra.locator('.quota__resta')).toHaveText('resta il 77%');
 		await expect(quota(menu)).not.toContainText(/usat/i);
@@ -127,7 +127,7 @@ test.describe('Claude', () => {
 		await expect(avviso.locator('.avviso-chat__titolo')).toHaveText('Resta poco con Claude');
 		const frase = await testo(avviso.locator('.avviso-chat__testo'));
 		expect(frase).toMatch(
-			/^Per queste 5 ore resta il 18%\. Il prossimo periodo inizia (alle \d{1,2}(:\d{2})?|domani alle \d{1,2}(:\d{2})?)\. Se raggiungi il limite, puoi aprire una chat nuova con un’altra AI\.$/u
+			/^Per queste 5 ore resta il 18%\. Il prossimo periodo inizia ((alle |all’)\d{1,2}(:\d{2})?|domani (alle |all’)\d{1,2}(:\d{2})?)\. Se raggiungi il limite, puoi aprire una chat nuova con un’altra AI\.$/u
 		);
 		// parla della finestra, non dell'abbonamento: il 18% è delle 5 ore
 		expect(frase).not.toContain('abbonamento');
@@ -188,18 +188,20 @@ test.describe('Claude', () => {
 		).toBeVisible();
 		const frase = await testo(page.locator('.turno').last());
 		// «Torna disponibile alle 10:43» (l'ora vera, con i minuti): lo stesso orario del menu
-		const ora = /Torna disponibile alle (\d{1,2}(?::\d{2})?)\./u.exec(frase)?.[1];
+		const ora = /Torna disponibile (?:alle |all’)(\d{1,2}(?::\d{2})?)\./u.exec(frase)?.[1];
 		expect(ora, frase).toBeTruthy();
 		void scheda;
 		await foto(page, 'limite-nella-chat');
 		const menu = await menuChiLavora(page, 'clic');
 		const stato = await testo(menu.locator('.menu__voce--ai .menu__stato'));
-		expect(stato).toBe(`ferma fino alle ${ora} · il tuo abbonamento`);
+		expect(stato).toMatch(
+			new RegExp(`^ferma fino (alle\\s|all’)${ora} · il tuo abbonamento$`, 'u')
+		);
 		const finestre = quota(menu).locator('.quota__finestra');
 		await expect(finestre.nth(0)).toHaveAttribute('data-finita', '');
 		await expect(finestre.nth(0).locator('.quota__resta')).toHaveText('non resta nulla');
 		await expect(finestre.nth(0).locator('.quota__quando')).toHaveText(
-			new RegExp(`^5 ore, puoi riprovare alle\\s${ora!}$`, 'u')
+			new RegExp(`^5 ore, puoi riprovare (alle\\s|all’)${ora!}$`, 'u')
 		);
 		await expect(finestre.nth(0)).toHaveAttribute('data-resta', '0');
 		await foto(page, 'menu-al-limite');

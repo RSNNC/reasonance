@@ -1,8 +1,17 @@
 import { $, $$, browser } from '@wdio/globals';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
-import { rigaSaltataPerCli } from './saltate.mjs';
+import { rigaSaltataPerCli, rigaSaltataPerLoginFinto } from './saltate.mjs';
 
 /** Invoca un comando Tauri dalla pagina dell'app, sullo stesso canale del frontend. (WebdriverIO 10
  *  non ha più `executeAsync`: `execute` aspetta da sé la promise, come vuole lo standard WebDriver.) */
@@ -53,6 +62,46 @@ export function itConCli(bin, titolo, corpo) {
 export function saltaPerCli(prova, bin, titolo, perche) {
 	console.log(rigaSaltataPerCli(bin, titolo));
 	if (perche) console.log(`  perché serve ${bin}: ${perche}`);
+	prova.skip();
+}
+
+/**
+ * La Claude Code rifiuta il login FINTO della casa di prova? Dalla 2.1.357, con le credenziali claude.ai finte (`REASONANCE_E2E_ABBONAMENTO`,
+ * `wdio.conf.js`) e un indirizzo suo (`ANTHROPIC_BASE_URL`, il finto modello) la CLI dice «OAuth session expired and could not be refreshed»
+ * prima di mandare una richiesta, anche da terminale (archivio#438). Lo si guarda una volta, con una richiesta cortissima al finto modello
+ * (nessun account vero, nessun messaggio speso): se la risposta è quella, le prove che dipendono da Claude finto si saltano in chiaro.
+ * @param {string} indirizzo il finto modello, come lo vede la CLI (`http://127.0.0.1:18767`)
+ */
+export function claudeRifiutaIlLoginFinto(indirizzo = 'http://127.0.0.1:18767') {
+	const casaDellaProva = process.env.REASONANCE_E2E_HOME;
+	if (!casaDellaProva || !sulPath('claude')) return false;
+	// in una COPIA delle credenziali, mai nella casa della prova: la CLI che non riesce a rinnovare il login lo toglie, e l'app della prova
+	// si troverebbe senza accesso («Collega Claude Code» sul lavoro)
+	const casa = mkdtempSync(join(tmpdir(), 'reasonance-sonda-login-'));
+	const credenziali = join(casaDellaProva, '.claude', '.credentials.json');
+	if (existsSync(credenziali)) {
+		mkdirSync(join(casa, '.claude'), { recursive: true });
+		copyFileSync(credenziali, join(casa, '.claude', '.credentials.json'));
+	}
+	const env = { ...process.env, HOME: casa, ANTHROPIC_BASE_URL: indirizzo };
+	delete env.ANTHROPIC_API_KEY;
+	for (const k of Object.keys(env))
+		if (/^(NODE_OPTIONS|NODE_PATH|NODE_ENV|INIT_CWD)$/.test(k)) delete env[k];
+	const r = spawnSync('claude', ['-p', 'rispondi solo: ok', '--output-format', 'json'], {
+		cwd: casa,
+		env,
+		encoding: 'utf8',
+		timeout: 90_000
+	});
+	return /OAuth session expired/i.test(`${r.stdout ?? ''}${r.stderr ?? ''}`);
+}
+
+/**
+ * Dice «saltata: la CLI rifiuta il login finto» (riga letta da `senza-account.mjs`) e salta la prova in corso: né verde né rossa.
+ */
+export function saltaPerLoginFinto(prova, bin, titolo, perche) {
+	console.log(rigaSaltataPerLoginFinto(bin, titolo));
+	if (perche) console.log(`  perché: ${perche}`);
 	prova.skip();
 }
 

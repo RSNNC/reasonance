@@ -6,10 +6,12 @@ import {
 	aspettaAi,
 	azzeraChat,
 	campo,
+	claudeRifiutaIlLoginFinto,
 	confermaCartella,
 	conClaude,
 	log,
-	perTesto
+	perTesto,
+	saltaPerLoginFinto
 } from '../aiuti.js';
 import { avviaFinto } from '../finti.mjs';
 
@@ -126,11 +128,24 @@ const nelMenu = (sel) =>
 	'Quanto resta dell’abbonamento — app vera, Claude e Codex veri contro il finto modello (#354)',
 	() => {
 		let finto;
+		// Claude Code 2.1.357 rifiuta il login finto prima di qualsiasi richiesta (archivio#438): le prove che mandano un messaggio a Claude
+		// finto si saltano in chiaro (né verdi né rosse); il menu prima della prima risposta e Codex girano
+		let loginFintoRifiutato = false;
 		before(async () => {
 			scrivi({});
 			finto = await avviaFinto('modello', { corpi: CORPI });
+			loginFintoRifiutato = claudeRifiutaIlLoginFinto();
 			await azzeraChat();
 		});
+		const saltaSeClaudeFintoNonVa = (prova, titolo) => {
+			if (loginFintoRifiutato)
+				saltaPerLoginFinto(
+					prova,
+					'claude',
+					titolo,
+					'la Claude Code rifiuta il login claude.ai finto («OAuth session expired and could not be refreshed») prima di mandare una richiesta; le prove con Claude vero sono in quanto-resta-vere.e2e.js'
+				);
+		};
 		after(async () => {
 			await finto?.ferma();
 		});
@@ -151,6 +166,10 @@ const nelMenu = (sel) =>
 		});
 
 		it('dopo la risposta: le due finestre, prima quella che si rinnova prima; la riga resta «pronta», e la chat dice «resta poco»', async function () {
+			saltaSeClaudeFintoNonVa(
+				this,
+				'dopo la risposta: le due finestre, prima quella che si rinnova prima; la riga resta «pronta», e la chat dice «resta poco»'
+			);
 			this.timeout(240_000);
 			scrivi(
 				limitiClaude({
@@ -185,6 +204,10 @@ const nelMenu = (sel) =>
 		});
 
 		it('la misura resta quando la pagina riparte (si ricorda finché la finestra non si rinnova)', async function () {
+			saltaSeClaudeFintoNonVa(
+				this,
+				'la misura resta quando la pagina riparte (si ricorda finché la finestra non si rinnova)'
+			);
 			this.timeout(120_000);
 			await browser.refresh();
 			await campo();
@@ -195,6 +218,10 @@ const nelMenu = (sel) =>
 		});
 
 		it('al limite la riga non dice «pronta»: dice quando torna; la finestra finita è vuota e dice che non resta nulla', async function () {
+			saltaSeClaudeFintoNonVa(
+				this,
+				'al limite la riga non dice «pronta»: dice quando torna; la finestra finita è vuota e dice che non resta nulla'
+			);
 			this.timeout(240_000);
 			scrivi(
 				limitiClaude({
@@ -206,7 +233,9 @@ const nelMenu = (sel) =>
 			await menu();
 			await browser.waitUntil(
 				async () =>
-					/^ferma fino alle\s/.test((await nelMenu('.menu__voce--ai .menu__stato'))[0] ?? ''),
+					/^ferma fino (alle\s|all’)/.test(
+						(await nelMenu('.menu__voce--ai .menu__stato'))[0] ?? ''
+					),
 				{
 					timeout: 10_000,
 					timeoutMsg: `lo stato dice «${(await nelMenu('.menu__voce--ai .menu__stato'))[0]}»`

@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import {
 	classificaSaltate,
 	cliMancanti,
-	rigaSaltataPerCli
+	rigaSaltataPerCli,
+	rigaSaltataPerLoginFinto
 } from '../apps/desktop/e2e-tauri/saltate.mjs';
 
 /** Un pezzo dell'uscita vera del giro dell'08/12/2026, quando agy, qwen e opencode non c'erano (`collaudo/tauri-senza-account.log`). */
@@ -43,6 +44,24 @@ test('una prova che dice «CLI non installata» non è né senza motivo né da f
 	const r = classificaSaltate(uscita);
 	assert.deepEqual(r.perCli, [{ programma: 'qwen', titolo }]);
 	assert.deepEqual(r.senzaMotivo, ['Una prova saltata e basta'], 'le altre saltate restano rosse');
+});
+
+test('una prova che dice «la CLI rifiuta il login finto» è saltata in chiaro: né senza motivo, né da fare, né una CLI mancante (archivio#438)', () => {
+	const titolo = 'dopo la risposta: le due finestre, prima quella che si rinnova prima (#354)';
+	const r = classificaSaltate(`
+[0-0] ${rigaSaltataPerLoginFinto('claude', titolo)}
+[wry 0.57.1 linux #0-0]    - ${titolo}
+[wry 0.57.1 linux #0-0]    - Una prova saltata e basta
+`);
+	assert.deepEqual(r.perLoginFinto, [{ programma: 'claude', titolo }]);
+	assert.deepEqual(r.perCli, []);
+	assert.deepEqual(r.daFare, [], 'il numero della issue nel titolo non la fa «da fare»');
+	assert.deepEqual(r.senzaMotivo, ['Una prova saltata e basta'], 'le altre saltate restano rosse');
+	// senza il «-» dello spec reporter (il giro è caduto prima) non si perde e non si conta due volte
+	assert.equal(
+		classificaSaltate(`[0-0] ${rigaSaltataPerLoginFinto('claude', titolo)}\n`).perLoginFinto.length,
+		1
+	);
 });
 
 test('la CLI mancante vince sulla issue nel titolo: «Antigravity (#359)» senza agy non è «da fare»', () => {

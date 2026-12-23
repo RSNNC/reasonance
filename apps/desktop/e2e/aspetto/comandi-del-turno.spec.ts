@@ -350,29 +350,11 @@ const SCATOLE = `() => {
 	return { testo, linea: lin ? r(lin.getBoundingClientRect()) : null };
 }`;
 
-/**
- * Le forme dove, dal disegno v1.8.41 (l'ora in basso, #354), la carta dei comandi copre l'inizio della domanda del turno dopo: senza la
- * riga dell'ora in cima a ogni turno la domanda seguente comincia a 4 px (a 100%) e a 14 px (al 200%) sopra il fondo della carta, e dove
- * la riga è larga quanto la finestra il testo ci arriva sotto. Con la colonna delle ore (e91092b) fra la carta e la domanda c'era la riga
- * dell'ora. Non è dell'app: il foglio è del disegno (di sola lettura); la nota con le foto è nel diario di #354. La prova è «attesa
- * rossa»: quando il disegno lo sistema la prova passa e Playwright lo segnala, e questo elenco si svuota.
- */
-const CARTA_SUL_TESTO_NEL_DISEGNO = new Set([
-	'800x600@200',
-	'861x609@200',
-	'480x800@200',
-	'360x640@150'
-]);
-
 test.describe('i comandi della risposta nei turni, ogni forma (P13, P14)', () => {
 	for (const [vp, m] of FORME)
 		test(`${vp} al ${m}%, col mouse: a riposo non tengono posto, in vista non coprono il testo`, async ({
 			browser
 		}) => {
-			test.fail(
-				CARTA_SUL_TESTO_NEL_DISEGNO.has(`${vp}@${m}`),
-				'la carta copre la domanda del turno dopo: difetto del disegno v1.8.41, nota di #354'
-			);
 			const { page, chiudi } = await apri(browser, vp, m);
 			try {
 				const turni = page.locator('.turno');
