@@ -16,7 +16,7 @@
 	import ConfermaAnnullo from '../conversazione/ConfermaAnnullo.svelte';
 	import { ui } from '../../lavoro/stato.svelte';
 	import { annuncia } from '../../annunci.svelte';
-	import { importo } from '../../chat/quotaInParole';
+	import { costoDellaRisposta, importo } from '../../chat/quotaInParole';
 	import { dividi, SEGNO } from '../Frase.svelte';
 	import {
 		costoTotale,
@@ -272,14 +272,18 @@
 									<!-- la riga che chiude le azioni (il disegno: «14 azioni, 6 file, 2 min 10 s»), a turno finito -->
 									{#if v.finita && v.durata && passiDel(v.voci).length}
 										{@const fatti = passiDel(v.voci)}
+										{@const riga = riepilogoAzioni(
+											fatti.length,
+											Math.max(fileToccati(fatti).length, v.cambiati),
+											v.durata
+										)}
 										<li>
 											<span>{minutiESecondi(v.durata)}</span>
+											<!-- con la chiave diretta la riga dice anche quanto è costata la risposta (#354, come sotto «Che cosa ha fatto») -->
 											<span
-												>{riepilogoAzioni(
-													fatti.length,
-													Math.max(fileToccati(fatti).length, v.cambiati),
-													v.durata
-												)}</span
+												>{v.costo !== undefined ? `${riga} ` : riga}{#if v.costo !== undefined}<span
+														class="costo">{costoDellaRisposta(v.costo)}</span
+													>{/if}</span
 											>
 										</li>
 									{/if}

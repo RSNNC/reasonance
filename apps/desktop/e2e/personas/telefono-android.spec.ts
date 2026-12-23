@@ -634,3 +634,73 @@ test.describe('dal telefono piccolo (360×640, #441)', () => {
 		expect(errori, 'errori della pagina').toEqual([]);
 	});
 });
+
+test('quanto resta dell’abbonamento dal telefono: la misura sta nel foglio senza scorrere di lato, l’avviso si legge e «Apri una chat nuova» si tocca (Pixel 7, #354)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		limitiClaude: {
+			base: [
+				{
+					finestre: {
+						five_hour: { usata: 0.82, tornaTraMin: 120, stato: 'allowed_warning' },
+						seven_day: { usata: 0.48, tornaTraMin: 3000 }
+					},
+					stato: 'allowed_warning'
+				}
+			]
+		}
+	});
+	await page.goto('/');
+	await expect(campo(page)).toBeVisible();
+	await campo(page).fill('Fammi una pagina per il mio ristorante');
+	await page.getByRole('button', { name: 'Invia', exact: true }).tap();
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	if (await cartella.isVisible({ timeout: 1500 }).catch(() => false))
+		await cartella.getByRole('button', { name: 'Crea e comincia' }).tap();
+	await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
+
+	// l'avviso nella chat: sta nello schermo, il testo si legge intero e il comando si prende col dito (44 px)
+	const carta = page.locator('[data-avviso-quota]');
+	await carta.scrollIntoViewIfNeeded();
+	await expect(carta).toBeVisible();
+	const misure = await carta.evaluate((el) => {
+		const r = el.getBoundingClientRect();
+		const c = el.querySelector('button')!.getBoundingClientRect();
+		const t = el.querySelector('.avviso-chat__testo') as HTMLElement;
+		return {
+			dentro: r.left >= 0 && r.right <= window.innerWidth,
+			bottone: Math.round(c.height),
+			tagliato: t.scrollWidth > t.clientWidth + 1
+		};
+	});
+	expect(misure.dentro, 'la carta esce dallo schermo').toBe(true);
+	expect(misure.bottone, 'il comando è più basso di 44 px').toBeGreaterThanOrEqual(44);
+	expect(misure.tagliato, 'il testo è tagliato').toBe(false);
+	await foto(page, 'telefono-android', '70-resta-poco-avviso');
+
+	// il foglio di «Chi lavora con te»: le due finestre dentro, e la pagina non scorre di lato
+	const menu = await menuChiLavora(page, 'tocco');
+	await expect(menu.locator('.quota__finestra')).toHaveCount(2);
+	const fuori = await menu.evaluate((m: Element) => {
+		const f = m.getBoundingClientRect();
+		return [...m.querySelectorAll('.quota__finestra, .quota__parole > span')].filter((e) => {
+			const r = e.getBoundingClientRect();
+			return r.left < f.left - 1 || r.right > f.right + 1;
+		}).length;
+	});
+	expect(fuori, 'la misura esce dal foglio').toBe(0);
+	await foto(page, 'telefono-android', '71-resta-poco-foglio');
+	const diLato = await page.evaluate(
+		() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+	);
+	expect(diLato, 'la pagina scorre di lato').toBe(false);
+	await page.keyboard.press('Escape');
+	await expect(menu).toBeHidden();
+	await carta.getByRole('button', { name: 'Apri una chat nuova' }).tap();
+	await expect(page.getByText('Che cosa facciamo?')).toBeVisible();
+	expect(errori, 'errori della pagina').toEqual([]);
+});

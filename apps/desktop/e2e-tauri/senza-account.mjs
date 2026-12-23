@@ -166,6 +166,20 @@ const GRUPPI = [
 		}
 	},
 	{
+		nome: "quanto resta dell'abbonamento (#354): Claude con un abbonamento finto e Codex, che mandano i limiti dal finto modello",
+		specs: ['quanto-resta'],
+		env: () => {
+			const cartella = casa('limiti');
+			return {
+				REASONANCE_E2E_HOME: casa('casa'),
+				REASONANCE_E2E_ISTRUZIONI: '1',
+				REASONANCE_E2E_ABBONAMENTO: '1',
+				// il file dei limiti che il finto modello rilegge a ogni richiesta: la prova lo riscrive fra un messaggio e l'altro
+				FINTO_LIMITI: join(cartella, 'limiti.json')
+			};
+		}
+	},
+	{
 		nome: 'una cartella da fuori: `reasonance <cartella>` e la seconda chiamata (#404, D-Bus privato)',
 		specs: ['da-fuori'],
 		// l'istanza unica passa da D-Bus: un bus di sessione privato, così la prova non parla con un'app aperta da altri

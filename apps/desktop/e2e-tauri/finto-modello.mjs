@@ -18,6 +18,24 @@ const CORPI = process.env.FINTO_CORPI;
 if (CORPI) fs.mkdirSync(CORPI, { recursive: true });
 let n = 0;
 
+// #354: i limiti dell'abbonamento che un fornitore manda nelle intestazioni di ogni risposta, e il costo che OpenRouter scrive nell'uso. Si
+// leggono da `$FINTO_LIMITI` (un JSON) a ogni richiesta, così una prova li cambia fra un messaggio e l'altro:
+//   { "anthropic": { "anthropic-ratelimit-unified-…": "…" }, "responses": { "x-codex-primary-used-percent": "23", … }, "chat": { "cost": 0.12 } }
+// `anthropic` = Claude Code (`/v1/messages`), `responses` = Codex (`/v1/responses`), `chat` = Chat Completions (`cost` nell'ultimo uso).
+let limiti = {};
+let intestazioniDiOra = {};
+function leggiLimiti(chi) {
+	limiti = {};
+	if (process.env.FINTO_LIMITI) {
+		try {
+			limiti = JSON.parse(fs.readFileSync(process.env.FINTO_LIMITI, 'utf8'));
+		} catch {
+			// senza file leggibile, nessun limite
+		}
+	}
+	intestazioniDiOra = limiti[chi]?.intestazioni ?? (chi === 'chat' ? {} : (limiti[chi] ?? {}));
+}
+
 function registra(url, corpo) {
 	if (!CORPI) return;
 	n += 1;
@@ -26,7 +44,11 @@ function registra(url, corpo) {
 }
 
 function sse(res, eventi, conNome) {
-	res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+	res.writeHead(200, {
+		'content-type': 'text/event-stream',
+		'cache-control': 'no-cache',
+		...intestazioniDiOra
+	});
 	for (const e of eventi) {
 		if (conNome) res.write(`event: ${e.type}\n`);
 		res.write(`data: ${JSON.stringify(e)}\n\n`);
@@ -36,7 +58,7 @@ function sse(res, eventi, conNome) {
 }
 
 const json = (res, v) => {
-	res.writeHead(200, { 'content-type': 'application/json' });
+	res.writeHead(200, { 'content-type': 'application/json', ...intestazioniDiOra });
 	res.end(JSON.stringify(v));
 };
 
@@ -518,7 +540,12 @@ function chat(res, j) {
 		created: 0,
 		model: j.model ?? 'finto'
 	};
-	const usage = { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 };
+	const usage = {
+		prompt_tokens: 10,
+		completion_tokens: 1,
+		total_tokens: 11,
+		...(typeof limiti.chat?.cost === 'number' ? { cost: limiti.chat.cost } : {})
+	};
 	if (!j.stream)
 		return json(res, {
 			...base,
@@ -939,29 +966,36 @@ const server = http.createServer((req, res) => {
 	req.on('data', (c) => (b += c));
 	req.on('end', () => {
 		const url = req.url ?? '/';
-		if (req.method === 'GET' && /\/models\b/.test(url))
+		if (req.method === 'GET' && /\/models\b/.test(url)) {
+			intestazioniDiOra = {};
 			return json(res, {
 				object: 'list',
 				data: [{ id: 'finto', object: 'model', owned_by: 'finto' }]
 			});
+		}
 		registra(url, b);
 		let j = {};
 		try {
 			j = JSON.parse(b);
 		} catch {}
 		if (/\/messages\b/.test(url) && !/count_tokens/.test(url)) {
+			leggiLimiti('anthropic');
 			const attesa = secondiDiAttesa(j);
 			if (attesa) return void setTimeout(() => anthropic(res, j), attesa * 1000);
 			return anthropic(res, j);
 		}
 		if (/count_tokens/.test(url)) return json(res, { input_tokens: 10 });
 		if (/\/chat\/completions\b/.test(url)) {
+			leggiLimiti('chat');
 			// PROVA-LENTO anche qui (opencode, Qwen; #442): «Ferma» prima che la CLI scriva il suo primo evento
 			const attesa = secondiDiAttesa(j);
 			if (attesa) return void setTimeout(() => chat(res, j), attesa * 1000);
 			return chat(res, j);
 		}
-		if (/\/responses\b/.test(url)) return responses(res, j);
+		if (/\/responses\b/.test(url)) {
+			leggiLimiti('responses');
+			return responses(res, j);
+		}
 		res.writeHead(404).end();
 	});
 });

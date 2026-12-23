@@ -314,6 +314,8 @@ export type VoceStoria =
 			cambiati: number;
 			/** Il modello che ha risposto davvero, come lo dice la CLI. */
 			modello?: string | undefined;
+			/** Quanto è costata la risposta in dollari, con la chiave diretta, se il fornitore lo dice (#354). */
+			costo?: number | undefined;
 			/** Si può tornare a prima della risposta (ha cambiato dei file, e i file non sono già tornati). */
 			puoTornare: boolean;
 	  }
@@ -409,6 +411,7 @@ export function storia(
 		t.errore = m.blocks.some((b) => b.kind === 'error');
 		t.cambiati = m.ripristino?.cambiati ?? 0;
 		t.modello = m.modello;
+		t.costo = m.costo;
 		t.puoTornare = !inCorso && t.cambiati > 0 && !ritornoInCorso(m.ripristino);
 		ritorniDi(m.ripristino).forEach((r, k) => {
 			eventi.push({

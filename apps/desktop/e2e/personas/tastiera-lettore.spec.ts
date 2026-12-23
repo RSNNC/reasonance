@@ -1618,3 +1618,80 @@ test.describe('testo al 200% sul telefono piccolo (#441)', () => {
 		expect(errori, 'errori della pagina').toEqual([]);
 	});
 });
+
+test('quanto resta dell’abbonamento solo con la tastiera: la misura si legge come testo, l’avviso si sente e si raggiunge con Tab, e il filo non si dice (#354)', async ({
+	page
+}) => {
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		limitiClaude: {
+			base: [
+				{
+					finestre: {
+						five_hour: { usata: 0.82, tornaTraMin: 120, stato: 'allowed_warning' },
+						seven_day: { usata: 0.48, tornaTraMin: 3000 }
+					},
+					stato: 'allowed_warning'
+				}
+			]
+		}
+	});
+	await page.goto('/');
+	await expect(campo(page)).toBeVisible();
+	// prima della prima risposta il menu non dice niente di nuovo: niente misura, niente segnaposto
+	await tabFino(page, /^Claude/);
+	await page.keyboard.press('Enter');
+	const menu = page.getByRole('dialog', { name: 'Chi lavora con te' });
+	await expect(menu).toBeVisible();
+	await expect(menu.locator('[data-quota]')).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await expect(menu).toBeHidden();
+
+	await campo(page).fill('Fammi una pagina per il mio ristorante');
+	await campo(page).press('Enter');
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	if (await cartella.isVisible({ timeout: 1500 }).catch(() => false))
+		await page.keyboard.press('Enter');
+	await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
+
+	// chi non vede la carta la sente, a risposta finita: il titolo e il testo, come li legge chi la vede
+	const dettoDaiLettori = page.locator('[data-annunciatore], .annunci');
+	await expect
+		.poll(async () => (await dettoDaiLettori.allTextContents()).join(' '))
+		.toMatch(/Resta poco con Claude\. Per queste 5 ore resta il 18%\. Il prossimo periodo inizia /);
+	// la carta è un'area di stato, e il suo comando si raggiunge con Tab (è nella conversazione, prima del campo)
+	const carta = page.locator('[data-avviso-quota]');
+	await expect(carta.getByRole('status')).toBeVisible();
+	await tabFino(page, 'Apri una chat nuova');
+	expect((await fuoco(page)).ruolo).toBe('button');
+	await foto(page, PERSONA, '70-resta-poco-avviso');
+
+	// il menu da tastiera: la misura è testo, riga per riga, nell'ordine in cui si legge; il filo è solo disegno
+	await tabFino(page, /^Claude/);
+	await page.keyboard.press('Enter');
+	await expect(menu).toBeVisible();
+	const righe = await menu.locator('.quota__finestra').evaluateAll((els) =>
+		els.map((e) => ({
+			parole: (e.querySelector('.quota__parole')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+			filoNascosto: e.querySelector('.quota__filo')?.getAttribute('aria-hidden')
+		}))
+	);
+	expect(righe.map((r) => r.parole)).toEqual([
+		expect.stringMatching(/^5 ore, fino .+resta il 18%$/),
+		expect.stringMatching(/^Settimana, fino .+resta il 52%$/)
+	]);
+	expect(righe.every((r) => r.filoNascosto === 'true')).toBe(true);
+	await expectNoPageA11yViolations(page);
+	await page.keyboard.press('Escape');
+	await expect(menu).toBeHidden();
+	// Esc rimette il fuoco sul nome dell'AI, dov'era
+	expect((await fuoco(page)).nome).toMatch(/^Claude/);
+
+	// «Apri una chat nuova» da tastiera: la chat nuova, il fuoco nel campo
+	await tabFino(page, 'Apri una chat nuova');
+	await page.keyboard.press('Enter');
+	await expect(page.getByText('Che cosa facciamo?')).toBeVisible();
+	expect(errori, 'errori della pagina').toEqual([]);
+});

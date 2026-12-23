@@ -145,6 +145,14 @@ finte, e gli abbonamenti veri di chi lancia non si toccano.
   veri non si toccano. Con **account veri** (spende un messaggio cortissimo per account) c'è `account-veri.e2e.js`, a richiesta
   (`REASONANCE_E2E_ACCOUNT_VERI=1`, comando in HANDOFF).
 
+- `REASONANCE_E2E_ISTRUZIONI=1 REASONANCE_E2E_ABBONAMENTO=1 FINTO_LIMITI=<file> … --spec e2e-tauri/specs/quanto-resta.e2e.js` (#354): quanto resta
+  dell'abbonamento. Claude vera con un **abbonamento finto** (un `.credentials.json` di claude.ai con un token inventato nella casa di prova, e nessuna
+  chiave: solo chi ha il login di claude.ai riceve il `rate_limit_event`) e Codex vero, col finto modello che manda i limiti nelle intestazioni di ogni
+  risposta (`anthropic-ratelimit-unified-*`, `x-codex-*`), letti da `FINTO_LIMITI` a ogni richiesta: la prova riscrive il file fra un messaggio e l'altro.
+  Si guarda il menu prima e dopo la prima risposta, le due finestre, l'avviso nella chat, la riga «ferma fino alle …», la memoria dopo il riavvio della
+  pagina, e Codex con i crediti. La lettura di Codex prima di scrivere (`cli_limiti`) vuole il login ChatGPT che il finto non ha (con la chiave la CLI
+  risponde «authentication required»): qui si controlla che non dica niente e non rompa niente, il lato Rust lo prova `cargo test limiti_codex`. Il costo con
+  la chiave (`usage.cost` di OpenRouter, `{"chat": {"cost": 0.12}}` nello stesso file) sta in `chiave-api.e2e.js`.
 - `REASONANCE_E2E_ISTRUZIONI=1 … --spec e2e-tauri/specs/domande.e2e.js`: la domanda dell'agente (#356) con le CLI vere sul
   finto modello (`finto-modello.mjs`: `PROVA-DOMANDA`, `PROVA-DOMANDA-STRUMENTO`, `PROVA-DOMANDA-FORZATA`): la chat dice
   «<AI> ti chiede: …», senza una risposta non parte nessuna richiesta nuova, la risposta arriva com'è; Claude non ha lo

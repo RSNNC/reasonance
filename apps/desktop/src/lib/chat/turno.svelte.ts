@@ -47,6 +47,7 @@ import {
 import { flattenHistory } from './resumeHistory';
 import { detectLocalUrl } from '../preview/detectServer';
 import { contestoInParole } from './contestoInParole';
+import { testoDellAvviso } from './quotaInParole';
 import {
 	buildModelOptions,
 	instradamento,
@@ -255,6 +256,8 @@ export class Turno {
 	#sceltaTurno: string | undefined;
 	/** Quanto è costata la risposta in corso, in dollari, se il fornitore lo dice (#354): la somma dei giri. */
 	#costoTurno: number | undefined;
+	/** L'avviso «resta poco» è nato in questo turno: lo sente anche il lettore di schermo, a turno finito, con le parole della carta (#354). */
+	#quotaDaDire = false;
 	#modelloTurno: string | undefined;
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna, non stato dell'interfaccia
 	#streamBlocks = new Map<string, StreamingBlock>();
@@ -1022,7 +1025,10 @@ export class Turno {
 		const account = accountDellaScelta(this.selezione) ?? null;
 		quota.applica(cli, account, e, 'risposta');
 		const finestra = quota.daAvvisare(cli, account);
-		if (finestra) this.avvisoQuota = { finestra, cli, account };
+		if (finestra) {
+			this.avvisoQuota = { finestra, cli, account };
+			this.#quotaDaDire = true;
+		}
 	}
 
 	#apply(e: AgentEvent): void {
@@ -1191,6 +1197,13 @@ export class Turno {
 					}
 				}
 				this.#finishTurn();
+				// «Resta poco con Claude. Per queste 5 ore resta il 18%…»: la carta compare dopo la risposta, e chi non la vede la sente (come `avvisoChat` del disegno)
+				if (this.#quotaDaDire && this.avvisoQuota) {
+					this.#quotaDaDire = false;
+					this.annuncia(
+						`${m.quota_avviso_titolo({ nome: this.ai.nome })}. ${testoDellAvviso(this.avvisoQuota.finestra, this.ai.account)}`
+					);
+				}
 				if (!this.#interrupting && !this.#turnHadError) this.#autoReadLast();
 				break;
 			}

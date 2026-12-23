@@ -140,6 +140,27 @@ function ambientePulito(env) {
 				})
 			);
 		}
+		// Claude con un abbonamento finto (#354, `quanto-resta.e2e.js`): la Claude vera manda i limiti dell'abbonamento (`rate_limit_event`) solo a
+		// chi ha il login di claude.ai, non a chi ha una chiave. Un login finto nella casa di prova (le credenziali che scrive `claude login`, con
+		// un token inventato e un'ora lontana) e nessuna chiave: la CLI parla col finto modello (`ANTHROPIC_BASE_URL`), che le manda le
+		// intestazioni dei limiti (`FINTO_LIMITI`). L'abbonamento vero, nella casa di chi lancia, non si tocca.
+		if (env.REASONANCE_E2E_ABBONAMENTO === '1') {
+			delete pulito.ANTHROPIC_API_KEY;
+			mkdirSync(join(pulito.HOME, '.claude'), { recursive: true });
+			writeFileSync(
+				join(pulito.HOME, '.claude', '.credentials.json'),
+				JSON.stringify({
+					claudeAiOauth: {
+						accessToken: 'sk-ant-oat01-finto',
+						refreshToken: 'sk-ant-ort01-finto',
+						expiresAt: Date.now() + 30 * 24 * 3600 * 1000,
+						scopes: ['user:inference', 'user:profile'],
+						subscriptionType: 'pro',
+						rateLimitTier: 'default_claude_ai'
+					}
+				})
+			);
+		}
 		if (env.REASONANCE_E2E_ANTIGRAVITY === '1' || env.REASONANCE_E2E_ISTRUZIONI === '1') {
 			const dir = join(pulito.HOME, '.gemini', 'antigravity-cli');
 			mkdirSync(dir, { recursive: true });

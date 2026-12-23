@@ -448,6 +448,10 @@ test('la chat: «Resta poco con Claude» una volta per finestra e per rinnovo, c
 	// il comando è discreto, e porta a una chat nuova
 	const comando = screen.getByRole('button', { name: 'Apri una chat nuova' });
 	expect(comando.element().classList.contains('comando--discreto')).toBe(true);
+	// chi non vede la carta la sente: il titolo e il testo, a risposta finita (come `avvisoChat` del disegno)
+	await expect
+		.poll(() => testo(document.querySelector('.annunci')))
+		.toMatch(/Resta poco con Claude\. Per queste 5 ore resta il 18%\./);
 	// una seconda risposta con la stessa finestra e lo stesso rinnovo non la ripete
 	await campo(screen).fill('ancora');
 	await screen.getByRole('button', { name: 'Invia' }).click();

@@ -15,6 +15,7 @@ import {
 	perTesto
 } from '../aiuti.js';
 import { avviaFinto } from '../finti.mjs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 // Con una chiave e senza CLI (FR1.1, #102), sull'app vera: la persona aggiunge una chiave nelle Impostazioni, la chiave
 // finisce nel portachiavi del sistema, la chat parla direttamente col fornitore e Reasonance stessa fa il lavoro sui file
@@ -82,6 +83,8 @@ async function aspettaFine(n, atteso) {
 		let finto;
 		let portachiavi;
 		before(async () => {
+			// i costi che un fornitore dice (#354): il finto li legge da questo file a ogni richiesta (`FINTO_LIMITI`)
+			process.env.FINTO_LIMITI = join(CORPI, 'limiti.json');
 			finto = await avviaFinto('modello', { corpi: CORPI });
 			// un portachiavi nuovo, sbloccato con una parola qualunque, in una cartella sua
 			portachiavi = spawn(DEMONE, ['--foreground', '--unlock', '--components=secrets'], {
@@ -183,6 +186,32 @@ async function aspettaFine(n, atteso) {
 			const testoRichiesta = JSON.stringify(corpi.at(-1).messages);
 			expect(testoRichiesta).toContain('PROVA-AZIONI');
 			expect(testoRichiesta).toContain('Grazie, basta così');
+		});
+
+		it('il costo (#354): solo dove il fornitore lo dice, nella riga che chiude la risposta e in cima alla storia', async function () {
+			this.timeout(180_000);
+			// i due messaggi di prima: il finto non diceva nessun costo, e la riga non ne ha uno inventato
+			expect((await $$('#turni .costo')).length).toBe(0);
+			// da adesso il fornitore dice quanto costa ogni richiesta (OpenRouter scrive `usage.cost`)
+			mkdirSync(CORPI, { recursive: true });
+			writeFileSync(join(CORPI, 'limiti.json'), JSON.stringify({ chat: { cost: 0.12 } }));
+			const c = await campo();
+			await c.setValue('Rispondi solo: ok');
+			await (await $('button[aria-label="Invia"]')).click();
+			await aspettaFine(3, 'ok');
+			const turno = (await $$('#turni > li.turno[data-risposta]'))[2];
+			await (await turno.$('button=Che cosa ha fatto')).click();
+			const costo = await turno.$('.costo');
+			await costo.waitForDisplayed({ timeout: 10_000 });
+			expect(await testo(costo)).toBe('· circa 0,12 $');
+			expect((await $$('#turni .costo')).length).toBe(1);
+			// la storia: il totale della chat, e da dove viene la stima
+			await (await perTesto('#palco [role="tab"]', 'La storia')).click();
+			await conTesto(
+				'.storia__costo',
+				'Con la tua chiave questa chat è costata finora circa 0,12 $.'
+			);
+			expect(await testo(await $('.storia__costo'))).toContain(`prezzi di ${NOME}`);
 		});
 
 		it('la chiave si rimuove: esce dal portachiavi e il fornitore esce dal menu', async function () {
