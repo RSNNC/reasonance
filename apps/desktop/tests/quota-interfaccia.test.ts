@@ -570,6 +570,8 @@ test('con la chiave diretta ogni risposta dice quanto è costata e la storia il 
 	expect(
 		document.querySelector('.storia__testo')!.firstElementChild!.classList.contains('storia__costo')
 	).toBe(true);
+	// il grassetto è sul totale intero, come nel disegno: «circa 0,17 $», non solo il numero
+	expect(testo(document.querySelector('.storia__costo b'))).toBe('circa 0,17 $');
 	storia.unmount();
 	overwriteGetLocale(() => 'en');
 	await render(Storia, {});
@@ -578,6 +580,47 @@ test('con la chiave diretta ogni risposta dice quanto è costata e la storia il 
 		.toBe(
 			'With your key, this chat has cost about $0.17 so far. The estimate is based on OpenRouter’s prices.'
 		);
+	expect(testo(document.querySelector('.storia__costo b'))).toBe('about $0.17');
+	ui.messaggi = [];
+});
+
+test('se le risposte costano meno di mezzo centesimo il totale lo dice con la sua frase: «meno di 0,01 $», mai «circa 0,00 $»', async () => {
+	const costi = [0.002, 0.001];
+	const adapter = cheDice((giro, s) => [
+		testoDellAI(s, giro),
+		{
+			type: 'usage',
+			id: `u${giro}`,
+			sessionId: s,
+			inputTokens: 100,
+			outputTokens: 20,
+			costUsd: costi[giro - 1] ?? 0.001
+		}
+	]);
+	const screen = await render(Conversazione, {
+		adapter,
+		modelSel: { channel: 'api', provider: 'openrouter', modelId: 'anthropic/claude-sonnet-5' }
+	});
+	await invia(screen, 'ciao');
+	await expect
+		.poll(() => document.querySelectorAll('#turni > li.turno[data-risposta] .costo').length)
+		.toBe(1);
+	const storia = await render(Storia, {});
+	await expect
+		.poll(() => testo(document.querySelector('.storia__costo')))
+		.toBe(
+			'Con la tua chiave questa chat è costata finora meno di 0,01 $. La stima si basa sui prezzi di OpenRouter.'
+		);
+	expect(testo(document.querySelector('.storia__costo b'))).toBe('meno di 0,01 $');
+	storia.unmount();
+	overwriteGetLocale(() => 'en');
+	await render(Storia, {});
+	await expect
+		.poll(() => testo(document.querySelector('.storia__costo')))
+		.toBe(
+			'With your key, this chat has cost less than $0.01 so far. The estimate is based on OpenRouter’s prices.'
+		);
+	expect(testo(document.querySelector('.storia__costo b'))).toBe('less than $0.01');
 	ui.messaggi = [];
 });
 

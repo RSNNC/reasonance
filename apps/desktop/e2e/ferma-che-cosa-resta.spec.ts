@@ -70,7 +70,10 @@ test('fermato dopo aver scritto un file: la nota nomina il file, sotto «Fermato
 	);
 	expect(ordine).toEqual(['risposta', 'esito', 'rimasto']);
 	await expect(turno.locator('.turno__risposta')).toHaveText('Preparo la pagina del ristorante.');
-	// la riga sta sotto l'esito, nella colonna del testo
+	// la riga sta sotto l'esito, nella colonna del testo. Dalla v1.8.41 (l'ora in basso, #354) il turno è una colonna sola e senza
+	// la colonna delle ore il pezzo che nasce a passo ancora in uscita (fuori dal flusso, largo zero: `aspetto.css`, b15) sta sul
+	// bordo del turno e non più in una colonna sua: si misura a passo uscito, com'è quando la persona lo guarda.
+	await expect(turno).not.toHaveAttribute('data-passo-in-uscita');
 	const g = await turno.evaluate((t) => {
 		const e = t.querySelector('.turno__esito')!.getBoundingClientRect();
 		const r = t.querySelector('.turno__nota--rimasto')!.getBoundingClientRect();

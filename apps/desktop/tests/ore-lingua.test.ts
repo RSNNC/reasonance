@@ -5,7 +5,8 @@ import { quando } from '../src/lib/shell/progetti';
 
 /**
  * L'ora in due lingue (#383). In inglese «12:27 PM» non va mai a capo fra l'ora e «PM» (lo spazio è quello che non si
- * spezza) e la colonna delle ore è larga abbastanza (`aspetto.css`); in italiano il testo resta identico a quello che dà
+ * spezza) e l'ora in fondo alla riga che chiude il blocco ha il suo posto (dal disegno v1.8.41 non c'è più la colonna delle ore nella
+ * conversazione: `aspetto.css` la allarga ancora per la storia); in italiano il testo resta identico a quello che dà
  * `toLocaleTimeString('it')`, carattere per carattere: il disegno è fatto per «10:42».
  */
 afterEach(() => overwriteGetLocale(() => baseLocale));

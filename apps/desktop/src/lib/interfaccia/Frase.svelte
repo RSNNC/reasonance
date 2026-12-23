@@ -15,6 +15,19 @@
 		return i < 0 ? [frase, ''] : [frase.slice(0, i), frase.slice(i + SEGNO.length)];
 	}
 
+	/**
+	 * Una frase con un tratto in evidenza fra due segni (`{evidenza}circa {importo} ${fine_evidenza}`, i segni sono il primo e il
+	 * secondo di `SEGNI`): quello che sta prima, il tratto, quello che sta dopo. Le parole che stanno dentro il tratto le
+	 * sceglie chi traduce, non il codice.
+	 */
+	export function evidenzia(frase: string): [string, string, string] {
+		const [prima, resto] = dividi(frase);
+		const i = resto.indexOf(SEGNI[1]);
+		return i < 0
+			? [prima, resto, '']
+			: [prima, resto.slice(0, i), resto.slice(i + SEGNI[1].length)];
+	}
+
 	export type Pezzo = { testo: string; segno?: undefined } | { segno: number; testo?: undefined };
 
 	export function pezzi(frase: string): Pezzo[] {

@@ -1,8 +1,11 @@
 <!--
-	Un turno (design system, componenti/turno.css): la domanda della persona e ciò che l'AI ne ha fatto. L'ora in una
-	colonna sua, a sinistra; la domanda in alto, più grande; la risposta sotto, in frasi che capisce chiunque; l'esito in
-	una riga sola, «Fatto» e il tempo, con «Che cosa ha fatto» a un clic (le azioni con il nome vero dello strumento). I
-	comandi della risposta stanno nel margine sotto l'ora, in vista al passaggio o col fuoco, sempre al tocco (nella riga).
+	Un turno (design system, componenti/turno.css): la domanda della persona e ciò che l'AI ne ha fatto. La domanda in alto,
+	più grande; la risposta sotto, in frasi che capisce chiunque; l'esito in una riga sola, «Fatto» e il tempo, con «Che
+	cosa ha fatto» a un clic (le azioni con il nome vero dello strumento). L'ora (#354, `percorso-v1.8.40`) non ha più una
+	colonna a sinistra: è l'ultima cosa della riga in fondo al blocco, a destra (l'esito, i comandi del passo in corso, la
+	scheda d'errore, la domanda dell'AI); il lettore di schermo la sente alla fine del blocco. I comandi della risposta
+	stanno su una piccola carta sotto il turno, a destra, in vista al passaggio o col fuoco; al tocco stanno nella riga,
+	insieme all'ora (`.turno__fine`).
 	Mentre l'AI lavora, al posto dell'esito c'è il passo in corso: che cosa fa, in parole, da quanto, Ferma e Pausa. Un
 	turno che finisce con un errore ha la sua scheda al posto dell'esito. Un turno che finisce su una domanda dell'AI (#356)
 	ha, al posto dell'esito, la sua carta («Claude ti chiede: …», «Rispondi qui sotto: Claude aspetta.»): si risponde dal
@@ -439,13 +442,6 @@
 	data-risposta={risposta?.id}
 	use:arriva={{ quando: nuovo, dopo: arrivaDopo }}
 >
-	{#if at}
-		<time class="ora" datetime={new Date(at).toISOString()} title={quandoPreciso(at)}
-			>{#if inCorso}<span>{oraDi(at)}</span><span data-adesso-testo
-					>{m.conversazione_turno_adesso()}</span
-				>{:else}{oraDi(at)}{/if}</time
-		>
-	{/if}
 	{#if domanda}
 		<span class="solo-lettore">{m.conversazione_turno_tu()}</span>
 		<p class="turno__domanda">
@@ -479,7 +475,9 @@
 		>
 			<p class="passo__frase">
 				<span data-testo>{frasePasso}</span>
-				{#if tempoPasso}<span class="passo__tempo">{tempoPasso}</span>{/if}
+				{#if tempoPasso}<span class="passo__tempo">{tempoPasso}</span>{/if}{@render oraDelTurno(
+					true
+				)}
 			</p>
 			<div class="passo__comandi">
 				<button type="button" class="comando" onclick={onFerma}
@@ -493,7 +491,7 @@
 					><Icona nome={inPausa ? 'riprendi' : 'pausa'} /><span
 						>{inPausa ? m.conversazione_turno_riprendi() : m.conversazione_turno_pausa()}</span
 					></button
-				>
+				>{@render oraDelTurno()}
 			</div>
 		</div>
 	{/if}
@@ -617,13 +615,17 @@
 			{#if chiesta.opzioni.length}
 				<small>{chiesta.opzioni.map(sceltaInParole).join(' · ')}</small>
 			{/if}
-			{#if sospesa}<small>{m.conversazione_turno_rispondi_sotto({ nome: nomeAi })}</small>{/if}
+			{#if sospesa}<small
+					>{m.conversazione_turno_rispondi_sotto({ nome: nomeAi })}{@render oraDelTurno()}</small
+				>{/if}
 		</div>
 	{/if}
 
-	{#each errori as e (e.id)}
+	{#each errori as e, k (e.id)}
+		<!-- l'ora del turno sta una volta sola: in fondo alla scheda (il messaggio al telefono, i comandi al computer) dell'ultimo errore -->
+		{@const oraScheda = k === errori.length - 1 ? at : undefined}
 		{#if e.code === ACCESSO_PERSO}
-			{@render schedaAccesso(e)}
+			{@render schedaAccesso(e, oraScheda)}
 		{:else if e.code === CARTELLA_SPARITA}
 			<!-- la cartella della chat spostata o rinominata con l'app aperta (#426): lo dice, e «Riprova» quando è tornata -->
 			<SchedaErrore
@@ -633,6 +635,7 @@
 				vero={e.message}
 				registro={e.registro}
 				riprova={ultimo ? onRifai : undefined}
+				at={oraScheda}
 			/>
 		{:else}
 			{@const specie = classificaErrore(e.message)}
@@ -655,6 +658,7 @@
 				primo={recupero}
 				riprovaDiscreto={specie === 'limite' && !!recupero}
 				riprova={ultimo ? onRifai : undefined}
+				at={oraScheda}
 			/>
 		{/if}
 	{/each}
@@ -670,8 +674,11 @@
 			<span>{m.conversazione_turno_fermato_chiusa()}</span>
 			{#if interrottaUltima && onRifai}<button type="button" class="comando" onclick={onRifai}
 					>{m.conversazione_turno_riprova()}</button
-				>{/if}
+				>{/if}{@render oraDelTurno()}
 		</div>
+	{:else if !inCorso && !risposta && !errori.length}
+		<!-- una domanda senza risposta né esito (una chat riaperta a metà): l'ora ha comunque il suo posto in fondo, a destra -->
+		<div class="turno__esito" data-senza-esito>{@render oraDelTurno()}</div>
 	{/if}
 
 	{#if !inCorso && risposta && !errori.length}
@@ -727,48 +734,55 @@
 						: m.conversazione_turno_guarda_la_pagina()}</button
 				>
 			{/if}
-			<span class="turno__azioni" hidden={!!sospesa}>
-				{#if onTornaPrima}
-					<button
-						type="button"
-						class="comando comando--discreto comando--icona"
-						aria-label={m.conversazione_turno_torna_prima()}
-						title={m.conversazione_turno_torna_prima()}
-						onclick={onTornaPrima}><Icona nome="indietro" /></button
-					>
-				{/if}
-				{#if haTesto}
-					<button
-						type="button"
-						class="comando comando--discreto comando--icona"
-						aria-label={copiato
-							? m.conversazione_turno_copiata_etichetta()
-							: m.conversazione_turno_copia()}
-						title={copiato
-							? m.conversazione_turno_copiata_etichetta()
-							: m.conversazione_turno_copia()}
-						onclick={onCopia}><Icona nome={copiato ? 'spunta' : 'copia'} /></button
-					>
-					<button
-						type="button"
-						class="comando comando--discreto comando--icona"
-						aria-label={leggendo
-							? m.conversazione_turno_ferma_lettura()
-							: m.conversazione_turno_leggi()}
-						title={leggendo ? m.conversazione_turno_ferma_lettura() : m.conversazione_turno_leggi()}
-						aria-pressed={leggendo}
-						onclick={onLeggi}><Icona nome="leggi" /></button
-					>
-				{/if}
-				{#if ultimo && onRifai}
-					<button
-						type="button"
-						class="comando comando--discreto comando--icona"
-						aria-label={m.conversazione_turno_rifai()}
-						title={m.conversazione_turno_rifai()}
-						onclick={onRifai}><Icona nome="rifai" /></button
-					>
-				{/if}
+			<!-- i comandi della risposta e l'ora, insieme in fondo alla riga, a destra: al tocco vanno a capo insieme, e se non ci stanno
+			     l'uno accanto all'altra l'ora va sotto, ancora a destra; col puntatore i comandi sono la carta sotto il turno (turno.css) -->
+			<span class="turno__fine">
+				<span class="turno__azioni" hidden={!!sospesa}>
+					{#if onTornaPrima}
+						<button
+							type="button"
+							class="comando comando--discreto comando--icona"
+							aria-label={m.conversazione_turno_torna_prima()}
+							title={m.conversazione_turno_torna_prima()}
+							onclick={onTornaPrima}><Icona nome="indietro" /></button
+						>
+					{/if}
+					{#if haTesto}
+						<button
+							type="button"
+							class="comando comando--discreto comando--icona"
+							aria-label={copiato
+								? m.conversazione_turno_copiata_etichetta()
+								: m.conversazione_turno_copia()}
+							title={copiato
+								? m.conversazione_turno_copiata_etichetta()
+								: m.conversazione_turno_copia()}
+							onclick={onCopia}><Icona nome={copiato ? 'spunta' : 'copia'} /></button
+						>
+						<button
+							type="button"
+							class="comando comando--discreto comando--icona"
+							aria-label={leggendo
+								? m.conversazione_turno_ferma_lettura()
+								: m.conversazione_turno_leggi()}
+							title={leggendo
+								? m.conversazione_turno_ferma_lettura()
+								: m.conversazione_turno_leggi()}
+							aria-pressed={leggendo}
+							onclick={onLeggi}><Icona nome="leggi" /></button
+						>
+					{/if}
+					{#if ultimo && onRifai}
+						<button
+							type="button"
+							class="comando comando--discreto comando--icona"
+							aria-label={m.conversazione_turno_rifai()}
+							title={m.conversazione_turno_rifai()}
+							onclick={onRifai}><Icona nome="rifai" /></button
+						>
+					{/if}
+				</span>
+				{#if !sospesa}{@render oraDelTurno()}{/if}
 			</span>
 		</div>
 		{#if rimasto !== null}
@@ -809,7 +823,22 @@
 	{/if}
 </li>
 
-{#snippet schedaAccesso(e: Extract<UiBlock, { kind: 'error' }>)}
+<!-- L'ora del turno, in fondo al blocco (turno.css, `.ora`). Nel turno in corso porta «adesso» (nell'accento); `nelTesto` è la copia che
+     sta in fondo alla frase del passo al telefono (due `<time>` nel markup, uno solo si vede e uno solo si sente: `.ora--testo`). -->
+{#snippet oraDelTurno(nelTesto = false)}
+	{#if at}
+		<time
+			class={['ora', nelTesto && 'ora--testo']}
+			datetime={new Date(at).toISOString()}
+			title={quandoPreciso(at)}
+			>{#if inCorso}<span>{oraDi(at)}</span><span data-adesso-testo
+					>{m.conversazione_turno_adesso()}</span
+				>{:else}{oraDi(at)}{/if}</time
+		>
+	{/if}
+{/snippet}
+
+{#snippet schedaAccesso(e: Extract<UiBlock, { kind: 'error' }>, oraScheda: number | undefined)}
 	<SchedaErrore
 		arrivo={vistoLavorare}
 		titolo={ricollegata
@@ -835,5 +864,6 @@
 				}
 			: undefined}
 		riprova={ultimo && !nonInUso ? onRifai : undefined}
+		at={oraScheda}
 	/>
 {/snippet}

@@ -478,12 +478,18 @@ function tagliato(): Tagliato[] {
 				if (righe.size > 1) aggiungi('ora-spezzata', `«${o[0]}» su ${righe.size} righe`);
 			}
 		}
-		// 4) un pulsante, un'etichetta, una voce di menu: il testo più largo del riquadro anche se non taglia
+		// 4) un pulsante, un'etichetta, una voce di menu: il testo più largo del riquadro anche se non taglia.
+		// L'ora in fondo alla frase di una scheda (v1.8.41, #354) sporge di proposito di `--s-2` (margine negativo): è il disegno, perché
+		// le ore di tutte le schede stiano sullo stesso bordo; ciò che sporge è dentro il riempimento della scheda, non è tagliato.
+		const sporgenza = (() => {
+			const ora = e.querySelector(':scope > time.ora');
+			return ora ? -Math.min(0, parseFloat(getComputedStyle(ora).marginInlineEnd) || 0) : 0;
+		})();
 		if (
 			s.display !== 'inline' &&
 			s.overflowX === 'visible' &&
 			e.clientWidth > 0 &&
-			e.scrollWidth > e.clientWidth + 1 &&
+			e.scrollWidth - sporgenza > e.clientWidth + 1 &&
 			s.whiteSpace !== 'pre' &&
 			!e.closest('pre, code')
 		)

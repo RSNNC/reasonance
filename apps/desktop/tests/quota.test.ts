@@ -600,7 +600,7 @@ describe('il costo, solo dove il fornitore lo dice', () => {
 		expect(costoTotale([r(0.12), r()])).toBeCloseTo(0.12, 10);
 		expect(costoTotale([r(), r()])).toBeUndefined();
 		expect(costoTotale([])).toBeUndefined();
-		// sotto mezzo centesimo la frase direbbe «circa 0,00 $»: non si dice
-		expect(costoTotale([r(0.001), r(0.002)])).toBeUndefined();
+		// sotto mezzo centesimo il totale c'è: la storia lo dice con la sua frase («meno di 0,01 $»), non con «circa 0,00 $»
+		expect(costoTotale([r(0.001), r(0.002)])).toBeCloseTo(0.003, 10);
 	});
 });

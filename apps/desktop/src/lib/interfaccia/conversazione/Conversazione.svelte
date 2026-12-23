@@ -893,11 +893,13 @@
 			{@const cambio = t.domanda ? turno.cambioDiModello(t.i) : null}
 			{#if cambio}
 				<li class="evento-riga evento-riga--modello">
-					<span class="ora" aria-hidden="true"></span>{#if cambio.livello}<span
+					{#if cambio.livello}<span
 							>{#each pezzi(m.chat_turno_da_qui_risponde_livello( { chi: SEGNI[0], livello: SEGNI[1] } )) as p, k (k)}{#if p.segno === 0}<b
 										>{cambio.chi}</b
 									>{:else if p.segno === 1}{cambio.livello}{:else}{p.testo}{/if}{/each}</span
-						>{:else}<span>{cambio.frase} <b>{cambio.chi}</b></span>{/if}
+						>{:else}<span>{cambio.frase} <b>{cambio.chi}</b></span>{/if}{@render oraNellaRiga(
+						t.domanda?.at
+					)}
 				</li>
 			{/if}
 			<Turno
@@ -965,7 +967,6 @@
 	     Il ruolo «status» sta sulla carta, non sul li come nel percorso: un li con un altro ruolo esce dalla lista (axe, «list») -->
 	{#if turno.ritirataQui && turno.successore}
 		<li class="avviso-chat">
-			{@render oraAvviso()}
 			<div class="avviso-chat__carta" role="status">
 				<p class="avviso-chat__titolo">{turno.ritirataQui.perche}</p>
 				<p class="avviso-chat__testo">
@@ -980,7 +981,7 @@
 							: turno.successore.presenza
 								? m.conversazione_ritirata_continua({ nome: turno.successore.nome })
 								: m.conversazione_apri_chat_nuova()}</button
-					>
+					>{@render oraAvviso()}
 				</div>
 			</div>
 		</li>
@@ -990,7 +991,6 @@
 		     rinnovo. Dice quanto resta e quando inizia il prossimo periodo, e che si può continuare con un'altra AI. Mai un blocco, mai
 		     un conto alla rovescia: la chat continua com'era. Al 100% c'è l'errore del limite. -->
 		<li class="avviso-chat" data-avviso-quota in:sale>
-			{@render oraAvviso()}
 			<div class="avviso-chat__carta" role="status">
 				<p class="avviso-chat__titolo">{m.quota_avviso_titolo({ nome: turno.ai.nome })}</p>
 				<p class="avviso-chat__testo">
@@ -999,14 +999,13 @@
 				<div class="avviso-chat__comandi">
 					<button type="button" class="comando comando--discreto" onclick={onNuovaChat}
 						>{m.conversazione_apri_chat_nuova()}</button
-					>
+					>{@render oraAvviso()}
 				</div>
 			</div>
 		</li>
 	{/if}
 	{#if turno.contesto?.livello === 'vicino' && !turno.streaming}
 		<li class="avviso-chat">
-			{@render oraAvviso()}
 			<div class="avviso-chat__carta" role="status">
 				<p class="avviso-chat__titolo">{m.conversazione_quasi_piena()}</p>
 				<p class="avviso-chat__testo">
@@ -1028,7 +1027,7 @@
 								? m.conversazione_nascondi_numeri()
 								: m.conversazione_mostra_numeri()}</button
 						>
-					{/if}
+					{/if}{@render oraAvviso()}
 				</div>
 				{#if turno.contesto.numeri}
 					<p class="avviso-chat__numeri" id="numeri-spazio" hidden={!numeriAperti}>
@@ -1040,32 +1039,33 @@
 	{/if}
 </ol>
 
-<!-- il ritorno a prima di una risposta, in fondo alla conversazione (percorso, `.evento-riga`): l'ora in cui è successo, che
-     cosa è successo e «Annulla il ritorno», che agisce subito se il ritorno è tutto ciò che cambierebbe e se no lo chiede qui
-     dentro, nella riga (#392); annullato, la stessa riga lo dice -->
+<!-- il ritorno a prima di una risposta, in fondo alla conversazione (percorso, `.evento-riga`): che cosa è successo, «Annulla il
+     ritorno», che agisce subito se il ritorno è tutto ciò che cambierebbe e se no lo chiede qui dentro, nella riga (#392), e l'ora in
+     cui è successo in fondo a destra; annullato, la stessa riga lo dice -->
 {#snippet rigaRitorno(r: RigaRitorno)}
 	<li class="evento-riga" data-ritorno-di={r.id} data-k={r.k} in:sale>
-		<time class="ora" datetime={new Date(r.at).toISOString()}>{oraDi(r.at)}</time>
 		{#if r.annullato}
 			<span data-ritorno-testo
 				>{m.conversazione_ritorno_annullato({ ora: oraDi(r.annullato) })}</span
-			>
+			>{@render oraNellaRiga(r.at)}
 		{:else}
 			<span data-ritorno-testo>{m.conversazione_ritorno_riga({ ora: oraDi(r.punto ?? r.at) })}</span
 			>
+			{@const chiede = r.annullabile && ui.annulloAperto?.id === r.id && ui.annulloAperto.k === r.k}
+			{#if r.annullabile && !chiede}
+				<button
+					type="button"
+					class="comando"
+					onclick={() => {
+						// chi guarda una riga più su non segue la coda: la riga che si allarga non deve spingersi fuori vista
+						agganciatoAlFondo = false;
+						void turno.annullaDallaRiga(r.idx, r.k);
+					}}>{m.conversazione_turno_annulla_ritorno()}</button
+				>
+			{/if}
+			<!-- l'ora in fondo a destra, dopo «Annulla il ritorno» e prima della domanda che si apre sotto (percorso-v1.8.40) -->
+			{@render oraNellaRiga(r.at)}
 			{#if r.annullabile}
-				{@const chiede = ui.annulloAperto?.id === r.id && ui.annulloAperto.k === r.k}
-				{#if !chiede}
-					<button
-						type="button"
-						class="comando"
-						onclick={() => {
-							// chi guarda una riga più su non segue la coda: la riga che si allarga non deve spingersi fuori vista
-							agganciatoAlFondo = false;
-							void turno.annullaDallaRiga(r.idx, r.k);
-						}}>{m.conversazione_turno_annulla_ritorno()}</button
-					>
-				{/if}
 				<!-- se annullare butta via altro lavoro, la domanda sta qui, nella riga del ritorno (#392) -->
 				<ConfermaAnnullo
 					id={r.id}
@@ -1085,7 +1085,6 @@
      «Riprova»; i file sono come prima -->
 {#snippet rigaFallita(f: RitornoFallito)}
 	<li class="evento-riga evento-riga--errore" data-ritorno-fallito={f.id} in:sale>
-		<time class="ora" datetime={new Date(f.at).toISOString()}>{oraDi(f.at)}</time>
 		<span
 			>{f.k === undefined
 				? m.conversazione_ritorno_non_riuscito({ motivo: f.motivo })
@@ -1093,14 +1092,19 @@
 		>
 		<button type="button" class="comando" onclick={() => void turno.riprovaIlRitorno(f.id)}
 			>{m.conversazione_turno_riprova()}</button
-		>
+		>{@render oraNellaRiga(f.at)}
 	</li>
 {/snippet}
 
+<!-- L'ora di una riga o di una carta della conversazione (#354, `percorso-v1.8.40`): l'ultima cosa della riga in fondo al blocco, a
+     destra (turno.css, `.evento-riga > .ora`, `.avviso-chat__comandi > .ora`); il lettore di schermo la sente alla fine. -->
+{#snippet oraNellaRiga(at: number | undefined)}
+	{#if at}<time class="ora" datetime={new Date(at).toISOString()}>{oraDi(at)}</time>{/if}
+{/snippet}
+
+<!-- l'ora di un avviso: quella dell'ultimo messaggio della chat, nella riga dei comandi della carta -->
 {#snippet oraAvviso()}
-	{@const at = turno.messages.at(-1)?.at}
-	{#if at}<time class="ora" datetime={new Date(at).toISOString()}>{oraDi(at)}</time>
-	{:else}<span class="ora"></span>{/if}
+	{@render oraNellaRiga(turno.messages.at(-1)?.at)}
 {/snippet}
 
 {#if turno.senzaAccountQui}

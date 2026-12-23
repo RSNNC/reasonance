@@ -390,7 +390,8 @@
 /* M2-correzioni (la matrice, famiglie E e F): con il testo grande una colonna di 360 px vale meno di 12 caratteri.
    - La testata: il nome del progetto sta in una riga sua e la freccia lo segue nel testo, invece di rubargli una colonna;
      «La pagina» va sotto se non ci sta accanto (prima il nome si spezzava in due righe già al 125%).
-   - I turni: l'ora sta sopra la domanda e non in una colonna a sinistra (88 px a 200%), e il testo prende tutta la larghezza.
+   - I turni: l'ora stava sopra la domanda invece che in una colonna a sinistra (88 px a 200%); dalla v1.8.40 la colonna non c'è a
+     nessuna misura e l'ora sta in fondo a destra (turno.css): qui non serve più niente.
    Nessun colore, carattere o curva cambia; a 100% e 125% non si vede altro che «La pagina» sotto il nome quando non ci sta. */
 @media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
   .conversazione__progetto { flex-wrap: wrap; }
@@ -398,26 +399,12 @@
   :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto { display: block; }
   :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto > span { display: inline; }
   :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto > .icona { display: inline-block; vertical-align: middle; margin-inline-start: var(--s-1); }
-  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno { grid-template-columns: minmax(0, 1fr); }
-  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno > * { grid-column: 1; }
-  @media not (hover: none) {
-    :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno__azioni { position: absolute; top: 100%; inset-inline: auto 0; z-index: 3; flex-direction: row; background: var(--c-superficie-alta); border-radius: var(--r-comando); box-shadow: var(--ombra-carta); }
-    :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno__azioni::before { content: ""; position: absolute; inset-block: 0; inset-inline-end: 100%; inline-size: 100cqi; }
-    :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__turni { padding-block-end: max(var(--s-4), var(--comando-altezza)); }
-  } /* P13, P14, P14b: senza il margine delle ore i comandi stanno sotto il turno, a destra, su una piccola carta (turno.css) */
 }
 :where(:root[data-stretta]) .conversazione__progetto { flex-wrap: wrap; }
 :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__testa { padding-inline: var(--s-4); }
 :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto { display: block; }
 :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto > span { display: inline; }
 :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .testata__progetto > .icona { display: inline-block; vertical-align: middle; margin-inline-start: var(--s-1); }
-:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno { grid-template-columns: minmax(0, 1fr); }
-:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno > * { grid-column: 1; }
-@media not (hover: none) {
-  :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno__azioni { position: absolute; top: 100%; inset-inline: auto 0; z-index: 3; flex-direction: row; background: var(--c-superficie-alta); border-radius: var(--r-comando); box-shadow: var(--ombra-carta); }
-  :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno__azioni::before { content: ""; position: absolute; inset-block: 0; inset-inline-end: 100%; inline-size: 100cqi; }
-  :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .conversazione__turni { padding-block-end: max(var(--s-4), var(--comando-altezza)); }
-} /* P12: lo stesso con la misura vera ([data-stretta]); P14, P14b */
 
 /* M2-correzioni (la matrice, famiglia G): testo grande al telefono, il benvenuto, le AI, il foglio «Collega» e Impostazioni — le righe
    non tengono i margini larghi del testo piccolo: il margine si stringe di un passo, le intestazioni di gruppo vanno a capo invece di
@@ -448,20 +435,13 @@
 :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .casa__progetti-testa { flex-wrap: wrap; } /* P12: lo stesso con la misura vera ([data-stretta]) */
 
 /* M2-correzioni (la matrice, famiglia A): lo zoom della pagina al 200% porta una finestra di 360 px a 180 px (150%: 240; 125%: 288), sotto il
-   più stretto degli apparecchi (326). Ciò che costa poco: sotto i 19,9 rem l'ora sta sopra il turno e il nome del progetto tiene la sua riga
+   più stretto degli apparecchi (326). Ciò che costa poco: sotto i 19,9 rem il nome del progetto tiene la sua riga (l'ora sopra il turno non serve più: v1.8.40)
    (come con il testo grande). Il resto (12 caratteri del titolo in 180 px) è un limite scritto in metodo.config.mjs. */
 @media (max-width: 19.9rem) {
   .conversazione__testa { padding-inline: var(--s-3); }
   .testata__progetto { display: block; }
   .testata__progetto > span { display: inline; }
   .testata__progetto > .icona { display: inline-block; vertical-align: middle; margin-inline-start: var(--s-1); }
-  .turno { grid-template-columns: minmax(0, 1fr); }
-  .turno > * { grid-column: 1; }
-  @media not (hover: none) {
-    .turno__azioni { position: absolute; top: 100%; inset-inline: auto 0; z-index: 3; flex-direction: row; background: var(--c-superficie-alta); border-radius: var(--r-comando); box-shadow: var(--ombra-carta); }
-    .turno__azioni::before { content: ""; position: absolute; inset-block: 0; inset-inline-end: 100%; inline-size: 100cqi; }
-    .conversazione__turni { padding-block-end: max(var(--s-4), var(--comando-altezza)); }
-  } /* P14, P14b */
 }
 /* M2-correzioni (I): il campo attaccato in fondo non copre ciò che lo scorrimento porta in vista (app.js misura il suo ingombro) */
 @media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
@@ -478,10 +458,10 @@
 }
 :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .app__corpo:has(.conversazione__campo:focus-within) { scroll-padding-block-end: 0rem; } /* P12: lo stesso con la misura vera ([data-stretta]) */
 
-/* M2-correzioni (matrice, famiglie F e G, seguito): le altre righe che tengono l'ora in una colonna a sinistra (la storia, la riga «Da qui risponde …»)
+/* M2-correzioni (matrice, famiglie F e G, seguito): le altre righe che tengono l'ora in una colonna a sinistra (la storia; la riga «Da qui risponde …» fino alla v1.8.40)
    la mettono sopra con il testo grande al telefono; le voci dei menu mandano la nota sotto il nome; i margini del lettore e della storia si stringono. */
 @media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
-  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) :is(.storia__turno, .storia__evento, .evento-riga--modello) { grid-template-columns: minmax(0, 1fr); }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) :is(.storia__turno, .storia__evento) { grid-template-columns: minmax(0, 1fr); }
   :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .storia__testo { padding-inline: var(--s-4); }
   :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .lettore__corpo.lettore__corpo--carta { padding: var(--s-2); }
   :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .lettore__corpo { padding: var(--s-3); }
@@ -492,7 +472,7 @@
   :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .menu__voce { flex-wrap: wrap; }
   :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .menu__nota { white-space: normal; }
 }
-:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) :is(.storia__turno, .storia__evento, .evento-riga--modello) { grid-template-columns: minmax(0, 1fr); }
+:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) :is(.storia__turno, .storia__evento) { grid-template-columns: minmax(0, 1fr); }
 :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .storia__testo { padding-inline: var(--s-4); }
 :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .lettore__corpo.lettore__corpo--carta { padding: var(--s-2); }
 :root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .lettore__corpo { padding: var(--s-3); }
@@ -518,7 +498,7 @@
   .collega__testa > [data-chiudi-collega] { order: -1; margin-inline-start: auto; }
   .collega__titolo { flex: 1 1 100%; }
   .casa__progetti-testa { flex-wrap: wrap; }
-  :is(.storia__turno, .storia__evento, .evento-riga--modello) { grid-template-columns: minmax(0, 1fr); }
+  :is(.storia__turno, .storia__evento) { grid-template-columns: minmax(0, 1fr); }
   .storia__testo { padding-inline: var(--s-4); }
   .lettore__corpo.lettore__corpo--carta { padding: var(--s-2); }
   .lettore__corpo { padding: var(--s-3); }
@@ -548,15 +528,11 @@
 :root[data-bassa] .conversazione__campo { padding-block: var(--s-1) var(--s-2); }
 :root[data-bassa] .campo { padding-block: var(--s-2) var(--s-1); }
 :root[data-bassa] :is(.errore-scheda, .turno__chiede) { padding: var(--s-2) var(--s-3); }
+:root[data-bassa] :is(.errore-scheda__comandi > .ora, .errore-scheda > p > .ora, .turno__chiede small > .ora) { margin-inline-end: calc(var(--s-2) - var(--s-3)); } /* v1.8.41: l'ora al bordo delle altre anche col riempimento stretto */
 /* P7: la scheda entra salendo di --spostamento-entrata mentre viene portata in vista: la misura la prendeva ancora spostata e, finito
    l'ingresso, ne restavano fuori in alto 8 px. Il margine di scorrimento è lo stesso spostamento: in cima resta quell'aria. */
 :is(.errore-scheda, .turno__chiede) { scroll-margin-block-start: var(--spostamento-entrata); }
-/* P8: l'avviso dentro la conversazione segue i turni: con il testo grande, nella forma bassa e sotto i 19,9 rem l'ora sta sopra */
-@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
-  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .avviso-chat { grid-template-columns: minmax(0, 1fr); }
-}
-:root:where([data-stretta]):is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .avviso-chat { grid-template-columns: minmax(0, 1fr); } /* P12: lo stesso con la misura vera ([data-stretta]) */
-@media (max-width: 19.9rem) { .avviso-chat { grid-template-columns: minmax(0, 1fr); } }
+/* P8: l'avviso dentro la conversazione seguiva i turni con l'ora sopra; dalla v1.8.40 l'ora sta nella riga dei suoi comandi a ogni misura (turno.css) */
 /* P8: le miniature sotto la risposta seguono i turni a una colonna (testo grande, forma bassa, sotto i 19,9 rem): due per riga */
 @media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
   :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande], [data-bassa]) .turno__immagini { display: grid; grid-template-columns: repeat(2, minmax(0, calc(var(--miniatura-risposta) * 2))); } /* al massimo il doppio dell'altezza di sempre: al telefono girato due colonne piene facevano foto di 390 px */

@@ -223,7 +223,7 @@ test('cambiando modello il livello che non c’è più torna a quello di serie, 
 	await menu(page).getByRole('radio', { name: 'Haiku 4.5' }).click();
 	await manda(page, 'tre');
 	await expect(page.locator('.evento-riga--modello').last()).toHaveText(
-		/Da qui risponde Haiku 4\.5$/
+		/Da qui risponde Haiku 4\.5\s*\d\d:\d\d$/
 	);
 });
 

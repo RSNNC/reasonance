@@ -537,13 +537,12 @@ export function riepilogoAzioni(azioni: number, file: number, durata?: number): 
 /**
  * Quanto è costata la chat finora con la chiave diretta (#354): la somma delle risposte di cui il fornitore ha detto il costo.
  * `undefined` se nessuna lo dice (un abbonamento, un fornitore che non lo dice): mai un costo per un abbonamento. Sotto mezzo
- * centesimo il totale non si dice (la frase dice «circa 0,00 $»: ogni risposta ha già il suo «meno di 0,01 $»).
+ * centesimo il totale c'è lo stesso: la frase è un'altra (`costo_chat_chiave_sotto_centesimo`, «meno di 0,01 $»), e non dice «circa
+ * 0,00 $».
  */
 export function costoTotale(messaggi: readonly UiMessage[]): number | undefined {
 	const costi = messaggi.flatMap((x) => (x.costo !== undefined ? [x.costo] : []));
-	if (!costi.length) return undefined;
-	const tot = costi.reduce((a, b) => a + b, 0);
-	return tot >= 0.005 ? tot : undefined;
+	return costi.length ? costi.reduce((a, b) => a + b, 0) : undefined;
 }
 
 /** Il momento «2:10» di una durata in millisecondi: la colonna dell'ora delle azioni, dove la riga di chiusura mette il totale. */

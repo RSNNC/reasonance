@@ -64,14 +64,10 @@
 .errore-scheda { display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-carta); box-shadow: inset 0 0 0 var(--filetto) var(--c-errore); }
 .errore-scheda b { color: var(--c-errore); font-weight: var(--peso-medio); }
 .errore-scheda__comandi { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-/* P7 (difetto 2): nella colonna più stretta della conversazione (800×600: 17 rem) la scheda nella colonna del testo aveva 130 px
-   di riga e cresceva oltre la lista (320 px su 300): il messaggio usciva in alto mentre «Riprova» restava in vista. Lì la scheda
-   prende anche la colonna dell'ora e un margine più stretto: la riga raddoppia quasi, la scheda sta con il suo messaggio e i
-   suoi comandi nella lista. La misura guarda la lista, non la finestra (la colonna cambia con il testo grande e con lo zoom). */
+/* P7 (difetto 2) e v1.8.40: nella colonna più stretta della conversazione (800×600: 17 rem) la scheda aveva 130 px di riga accanto alla
+   colonna dell'ora e cresceva oltre la lista; un rattoppo le dava anche la colonna dell'ora. Senza la colonna la scheda ha sempre tutta la
+   larghezza: il rattoppo non serve più. La lista resta un contenitore (le miniature, turno.css). */
 .conversazione__turni { container: turni / inline-size; }
-@container turni (max-width: 20rem) {
-  .turno > .errore-scheda { grid-column: 1 / -1; padding: var(--s-3); }
-}
 .errore-scheda__vero { margin: 0; padding: var(--s-2) var(--s-3); border-radius: var(--r-chip); background: var(--c-fondo); font-family: var(--font-file); font-size: var(--testo-minimo); white-space: pre-wrap; color: var(--c-testo-2); }
 .evento-riga--errore { background: transparent; box-shadow: inset 0 0 0 var(--filetto) var(--c-errore); color: var(--c-testo); }
 .evento-riga--errore .ora { color: var(--c-testo-3); }
@@ -109,7 +105,7 @@
 }
 :where(:root[data-stretta]) .linea__salto { top: calc(var(--asse-y) - var(--s-4)); height: var(--s-8); width: var(--s-3); margin-left: calc(var(--s-3) / -2); }
 :where(:root[data-stretta]) .linea__salto span { display: none; } /* P12: lo stesso con la misura vera ([data-stretta]) */
-.giorno-riga { padding-inline-start: calc(var(--s-4) + var(--colonna-ora) + var(--s-3)); font-size: var(--testo-piccolo); font-weight: var(--peso-medio); color: var(--c-testo-3); }
+.giorno-riga { padding-inline-start: var(--s-4); /* v1.8.40: allineata alla domanda, che ora parte dopo il filetto del turno */ font-size: var(--testo-piccolo); font-weight: var(--peso-medio); color: var(--c-testo-3); }
 
 @media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
   .elenco { inset: 0; width: auto; border-radius: 0; }

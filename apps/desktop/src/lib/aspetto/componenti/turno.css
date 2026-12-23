@@ -6,15 +6,19 @@
    Niente bolle: la conversazione è un testo che si legge, non una chat a fumetti (scelta: purezza, visione).
    Mentre l'AI lavora, al posto dell'esito c'è il passo in corso (.passo): che cosa fa, in parole, e da quanto; e Ferma.
    Il dettaglio per chi vuole saperne di più (strumento vero, dati) è a un clic, chiuso all'inizio (P11; S3 non confermata).
-   Il turno guardato nel passato prende un filetto nel colore del ritorno a sinistra. L'ora sta in una colonna sua,
-   a sinistra, allineata alla prima riga della domanda: la conversazione si legge come la linea, in verticale (I1). */
+   Il turno guardato nel passato prende un filetto nel colore del ritorno a sinistra.
+   v1.8.40 (il proprietario, 23/12: «messo così occupa troppo spazio»): l'ora non ha più una colonna sua a sinistra (44 px più
+   12 di spazio, 88 col testo al 200%, che contenevano solo l'ora). Domanda, risposta, avvisi e schede prendono tutta la larghezza
+   della conversazione; l'ora è l'ultima cosa della riga in fondo al blocco, spinta a destra, sulla riga che c'è già: l'esito
+   («Fatto · in 2 minuti · Che cosa ha fatto»), i comandi del passo in corso («Ferma», «Pausa»), quelli della scheda d'errore e
+   dell'avviso. Se la riga è piena va a capo, a destra. In basso e non in alto: in alto ruberebbe la riga alla domanda. Il lettore
+   di schermo la sente alla fine del blocco, dopo ciò che è successo. */
 
 .turno {
   position: relative; display: grid; align-content: start; gap: var(--s-2) var(--s-3);
-  grid-template-columns: var(--colonna-ora) minmax(0, 1fr); padding-inline-start: var(--s-4);
+  grid-template-columns: minmax(0, 1fr); padding-inline-start: var(--s-4);
 }
-.turno > * { grid-column: 2; min-width: 0; }
-.turno > .ora { grid-column: 1; grid-row: 1; padding-top: var(--s-1); }
+.turno > * { min-width: 0; }
 .turno::before {
   content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: var(--filetto-forte);
   background: transparent; border-radius: var(--r-chip);
@@ -30,7 +34,36 @@
   letter-spacing: var(--spaziatura-piccola);
 }
 .turno[data-vivo] .ora { color: var(--c-accento); }
-.ora [data-adesso-testo] { display: block; }
+/* v1.8.41 (giudizio, 5): la riga dell'ora non è più larga della chat di serie, anche quando la colonna lo è */
+.turno > :is(.turno__esito, .passo, .errore-scheda, .turno__chiede), .avviso-chat__carta, .evento-riga { max-inline-size: var(--riga-fine-larghezza); }
+/* v1.8.41 (giudizio, 4): le schede (errore, limite, avviso, domanda dell'agente, la riga del ritorno) sporgono di --s-2 ai lati e l'ora dentro di loro
+   arriva al bordo dove stanno le altre ore (il riempimento della scheda meno la sporgenza): il bordo destro delle ore resta una linea sola */
+:is(.errore-scheda, .avviso-chat__carta, .turno__chiede) { margin-inline: calc(-1 * var(--s-2)); max-inline-size: calc(var(--riga-fine-larghezza) + 2 * var(--s-2)); }
+:is(.errore-scheda__comandi, .avviso-chat__comandi) > .ora, :is(.errore-scheda > p, .turno__chiede small) > .ora { margin-inline-end: calc(var(--s-2) - var(--s-4)); }
+.evento-riga:not(.evento-riga--modello) { margin-inline-end: calc(-1 * var(--s-2)); max-inline-size: calc(var(--riga-fine-larghezza) + var(--s-2)); }
+.evento-riga:not(.evento-riga--modello) > .ora { margin-inline-end: calc(var(--s-2) - var(--s-3)); }
+/* v1.8.40: in fondo alla riga, a destra; a capo da sola, a destra, quando la riga è piena (flex-wrap delle righe) */
+:is(.turno__esito, .passo__comandi, .errore-scheda__comandi, .avviso-chat__comandi, .evento-riga) > .ora { margin-inline-start: auto; align-self: center; white-space: nowrap; } /* al centro della riga come le parole dei comandi accanto (nelle righe che si stirano stava in alto) */
+/* i comandi della risposta e l'ora, insieme in fondo alla riga dell'esito (app.js, azioniRisposta): al tocco vanno a capo insieme, a destra, e se
+   non ci stanno l'uno accanto all'altro l'ora va sotto, ancora a destra */
+.turno__fine { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s-1) var(--s-3); margin-inline-start: auto; max-inline-size: 100%; }
+.turno__fine > .ora { white-space: nowrap; }
+/* nel turno in corso «adesso» segue l'ora sulla stessa riga (era sotto, nella colonna) */
+.ora [data-adesso-testo] { margin-inline-start: var(--s-1); }
+/* dove il blocco finisce con un testo (la domanda in coda, «Parte appena Claude finisce…»): l'ora galleggia a destra dell'ultima riga, o sotto a destra se non c'è posto */
+:is(.turno__risposta, .turno__chiede small) > .ora { float: inline-end; margin-inline-start: var(--s-3); line-height: inherit; }
+/* v1.8.41: chi porta l'ora in fondo alla sua ultima riga dà l'interlinea in px, così l'ora (più piccola) galleggia sulla stessa riga e non mezza riga più su */
+:is(.turno__risposta, .turno__chiede small, .passo__frase, .errore-scheda > p):has(> .ora) { line-height: calc(var(--interlinea) * 1em); }
+/* v1.8.41 (giudizio, 3 e 4): al telefono il turno in corso e la scheda d'errore non danno all'ora una riga sua. L'ora sta in fondo alla frase
+   (la frase del passo, il messaggio della scheda), a destra della sua ultima riga, dove a destra c'è quasi sempre posto; i comandi sotto vanno
+   a capo come prima. Al computer resta nella riga dei comandi. Due <time> uguali nel markup: uno solo si vede e uno solo si sente (display: none). */
+.ora--testo { display: none; float: inline-end; margin-inline-start: var(--s-3); line-height: inherit; }
+@media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {
+  .ora--testo { display: inline; }
+  :is(.passo__comandi, .errore-scheda__comandi) > .ora { display: none; }
+}
+:where(:root[data-stretta]) .ora--testo { display: inline; }
+:where(:root[data-stretta]) :is(.passo__comandi, .errore-scheda__comandi) > .ora { display: none; } /* P12: lo stesso con la misura vera ([data-stretta]) */
 .turno__domanda {
   font-size: var(--testo-medio);
   font-weight: var(--peso-medio);
@@ -86,17 +119,23 @@
    P14b (giudizio di P14, H1-H3): su una piccola carta (fondo alto, raggio e ombra della carta) attaccata al bordo del turno, così si
    legge come sua e non come del turno dopo; un ponte invisibile largo quanto la conversazione (::before, 100cqi) unisce il bordo del
    turno alla carta, e chi scende in diagonale dal testo non esce dal turno; sopra il campo attaccato in basso (z-index 3), così
-   non spariscono sotto di lui quando il turno finisce appena sopra. */
+   non spariscono sotto di lui quando il turno finisce appena sopra.
+   v1.8.40: senza la colonna delle ore il margine non c'è più a nessuna misura: la carta sotto il turno, a destra (P14, P14b), vale
+   ovunque col puntatore, non solo dove il turno era già a una colonna; al tocco i comandi stanno nella riga, prima dell'ora. */
 .turno__azioni {
-  position: absolute; inset-inline-start: var(--s-4); top: var(--s-8); display: inline-flex; flex-direction: column; gap: 0;
+  position: absolute; top: 100%; inset-inline: auto 0; z-index: 3; display: inline-flex; flex-direction: row; gap: 0;
+  background: var(--c-superficie-alta); border-radius: var(--r-comando); box-shadow: var(--ombra-carta);
   opacity: 0; pointer-events: none;
   /* P14c (K1): finché svaniscono si possono ancora prendere: chi, andando verso di loro, passa per un attimo su ciò che sta sopra
      la fine del turno (il bordo del campo attaccato in basso) li ritrova invece di perderli. Senza transition-behavior vale il
      comportamento di prima (spariscono subito al tatto). */
   transition: opacity var(--t-rapido) var(--curva-standard), pointer-events 0s linear var(--t-rapido); transition-behavior: allow-discrete;
 }
+/* il ponte invisibile (P14b): chi scende in diagonale dal testo alla carta non esce dal turno */
+.turno__azioni::before { content: ""; position: absolute; inset-block: 0; inset-inline-end: 100%; inline-size: 100cqi; }
+@media not (hover: none) { :root .conversazione__turni { padding-block-end: calc(var(--comando-altezza) + var(--s-3)); } } /* in fondo alla conversazione lo spazio per la carta, con la sua ombra (v1.8.41, giudizio 6: era alto quanto la carta e l'ombra si tagliava) */
 .turno:hover .turno__azioni, .turno:focus-within .turno__azioni { opacity: 1; pointer-events: auto; transition-delay: 0s; }
-@media (hover: none) { .turno__azioni { position: static; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; opacity: 1; pointer-events: auto; } }
+@media (hover: none) { .turno__azioni { position: static; z-index: auto; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; background: transparent; box-shadow: none; opacity: 1; pointer-events: auto; } .turno__azioni::before { content: none; } }
 /* P13: al tocco col testo grande quattro comandi da --comando-tocco (88 px al 200%) non stanno in 390 px e l'ultimo andava a capo
    da solo: nella riga si stringono fino a --bersaglio-tocco (44 px) prima di andare a capo; l'altezza resta. */
 @media (hover: none) { .turno__azioni .comando--icona { flex: 1 1 var(--bersaglio-tocco); max-inline-size: var(--comando-tocco); } }
@@ -161,6 +200,12 @@
    Le immagini sotto la risposta (progetto.md §1.3): una fila di miniature, al massimo quattro e poi «e altre N», sotto la riga dei
    file; ognuna si apre come il suo nome. Si toccano come le figurine della linea: salgono di un passo e l'ombra si allarga. */
 .turno__immagini { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+/* v1.8.41 (giudizio, 7): con la colonna dell'ora tolta, a 1440 quattro miniature stavano 3 + 1. Dove la fila di quattro non ci sta (--turni-due-miniature)
+   vanno due per riga, come prima; dove ci sta, in fila */
+@container turni (max-width: 28.5rem) {
+  .turno__immagini { display: grid; grid-template-columns: repeat(2, max-content); }
+  .turno__immagini-altre { grid-column: 1 / -1; }
+}
 .miniatura {
   display: block; height: var(--miniatura-risposta); aspect-ratio: var(--miniatura-proporzione); padding: 0; border: 0;
   border-radius: var(--r-comando); overflow: hidden; background: var(--c-superficie-alta); box-shadow: var(--ombra-fotogramma);
@@ -183,23 +228,20 @@
 .storia__turno:focus { outline: 0; }
 .storia__turno:focus-visible { outline: var(--anello) solid var(--c-accento); outline-offset: var(--anello-scarto); border-radius: var(--r-carta); }
 
-/* Un avviso dentro la conversazione (la chat quasi piena, l'AI ritirata): sta dopo l'ultimo turno, allineato ai turni con l'ora a
-   sinistra; una carta neutra con il filetto, la stessa forma della scheda d'errore ma senza il rosso, perché non è un errore. */
-.avviso-chat { display: grid; grid-template-columns: var(--colonna-ora) minmax(0, 1fr); gap: var(--s-2) var(--s-3); padding-inline-start: var(--s-4); }
-.avviso-chat > .ora { padding-top: var(--s-3); }
+/* Un avviso dentro la conversazione (la chat quasi piena, l'AI ritirata): sta dopo l'ultimo turno, allineato ai turni; una carta neutra
+   con il filetto, la stessa forma della scheda d'errore ma senza il rosso, perché non è un errore. v1.8.40: l'ora sta nella riga dei
+   comandi della carta, a destra (accanto ad «Apri una chat nuova»), non più in una colonna a sinistra. */
+.avviso-chat { display: grid; padding-inline-start: var(--s-4); }
 .avviso-chat__carta { display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-carta); box-shadow: inset 0 0 0 var(--filetto) var(--c-linea-forte); }
 .avviso-chat__titolo { font-weight: var(--peso-medio); color: var(--c-testo); text-wrap: pretty; }
 .avviso-chat__testo { color: var(--c-testo-2); text-wrap: pretty; }
-.avviso-chat__comandi { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.avviso-chat__comandi { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .avviso-chat__numeri { font-size: var(--testo-piccolo); color: var(--c-testo-3); font-variant-numeric: tabular-nums; }
 @container turni (max-width: 20rem) {
-  /* nella lista stretta (800×600) le miniature prendono anche la colonna dell'ora, due per riga alla stessa larghezza, invece di una
-     per riga in una colonna di 170 px */
-  .turno > .turno__immagini { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, calc(var(--miniatura-risposta) * 2))); }
+  /* nella lista stretta (800×600) le miniature stanno due per riga alla stessa larghezza, invece di una per riga */
+  .turno > .turno__immagini { display: grid; grid-template-columns: repeat(2, minmax(0, calc(var(--miniatura-risposta) * 2))); }
   .turno > .turno__immagini .miniatura { width: 100%; height: auto; }
   .turno__immagini-altre { grid-column: 1 / -1; }
-  .avviso-chat { grid-template-columns: minmax(0, 1fr); }
-  .avviso-chat > .ora { padding-top: 0; }
 }
 
 /* ── P9 (aggiunte per il porting) ───────────────────────────────────────────────

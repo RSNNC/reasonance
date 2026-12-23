@@ -126,8 +126,9 @@
   --fotogramma-scala: 0.08;       /* la pagina in piccolo dentro il fotogramma: 80 px per 1000 */
   --asse-y: 3.75rem;              /* dove corre l'asse, sotto i fotogrammi */
   --pista-altezza: 6.75rem;
-  --colonna-ora: 2.75rem;
-  --pagina-piccola-altezza: 11rem; /* al telefono, la pagina in piccolo dentro il passo in corso */         /* la colonna delle ore nella conversazione, come sulla linea */
+  --riga-fine-larghezza: 32rem;   /* scelta (v1.8.41, giudizio 6): la riga in fondo al turno (l'esito, il passo, le schede, gli avvisi), dove sta l'ora, non è più larga di quanto serve alla riga più lunga con l'ora (Fatto, la durata, «Che cosa ha fatto», «Guarda la pagina»: circa 30 rem): quando la colonna è molto larga (testo al 200% a 1440, «Mostra solo la chat») l'ora resta vicina a ciò che dice il turno; alla misura di serie (fino a 27 rem) non cambia niente */
+  --colonna-ora: 2.75rem;         /* la colonna delle ore nella storia (dalla v1.8.40 non più nella conversazione: l'ora sta in fondo a destra del turno) */
+  --pagina-piccola-altezza: 11rem; /* al telefono, la pagina in piccolo dentro il passo in corso */
   --comando-altezza: 2rem;
   --comando-tocco: 2.75rem;      /* 44 px al tocco */
   --bersaglio-minimo: 24px;      /* scelta (P13, D15, D20): la misura sotto cui nessun comando scende col puntatore (WCAG 2.2, 2.5.8), in px perché è il dito o il mouse a misurarla, non il testo; era dell'app (src/lib/base, poi aspetto.css al passo 6), ora del disegno (base.css) */
@@ -432,7 +433,8 @@
 :root[data-bassa] { --menu-telefono-altezza: var(--menu-telefono-altezza-bassa); }
 @custom-media --bassa-tocco (max-height: 28rem) and (pointer: coarse); /* scelta (P7): lo schermo basso al tocco (il telefono girato, 844×390; 412×915 girato: 412) prende la forma del telefono, come fa già il prodotto (progetto.md, «La finestra stretta»: «sotto i 700 px o con lo schermo basso e il tocco»). 28 rem = 448 px: sotto c'è ogni telefono girato, sopra ogni tablet girato (820×1180 → 820) */
 @custom-media --bassa-telefono (max-width: 48rem) and (max-height: 30rem); /* scelta (P7): nella forma del telefono sotto i 480 px d'altezza (326×326, lo zoom al 200% di 360×760 = 180×380) la finestra scorre tutta insieme come con il testo grande: app.js mette data-bassa */
-@custom-media --turni-stretti (max-width: 20rem); /* scelta (P7, usata come @container turni): la lista della conversazione sotto i 320 px (800×600: 272 px) dà alla scheda d'errore anche la colonna dell'ora */
+@custom-media --turni-due-miniature (max-width: 28.5rem); /* scelta (v1.8.41, giudizio 7; usata come @container turni): fin qui le miniature vanno due per riga (2 + 2 e non 3 + 1); oltre, quattro in fila (4 × 6,75 rem più 3 × --s-2) */
+@custom-media --turni-stretti (max-width: 20rem); /* scelta (P7, usata come @container turni): la lista della conversazione sotto i 320 px (800×600: 272 px): le miniature due per riga (turno.css). Fino alla v1.8.40 dava anche alla scheda d'errore la colonna dell'ora, che non c'è più */
 @custom-media --testata-staccata-stretta (max-width: 44rem); /* scelta (giudizio #428/#430 M4, usata come @container staccata-testa): la testata della finestra staccata su una riga vuole circa 42 rem (Indica, la nota, «Riportala nel risultato», gli spazi); sotto i 44 rem i due comandi stanno in prima riga e la nota sotto: a 800×600 col testo al 200% la testata passa da tre righe (231 px) a due (151 px) */
 
 /* P12: la forma della finestra con la misura vera del testo (forma.js mette data-stretta e gli altri attributi della radice) */

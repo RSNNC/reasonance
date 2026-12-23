@@ -94,7 +94,10 @@ test('menu: i modelli di Claude sono scelte dentro la sua riga, e «Che cosa ha 
 	await expect(aperto).toBeHidden();
 
 	await invia(page, 'E adesso?');
-	await expect(page.locator('.evento-riga--modello')).toHaveText('Da qui risponde Sonnet');
+	// l'ora chiude la riga, a destra (#354, v1.8.41): «Da qui risponde Sonnet» e poi «14:42»
+	await expect(page.locator('.evento-riga--modello')).toHaveText(
+		/^Da qui risponde Sonnet\s*\d\d:\d\d$/
+	);
 	await expect(turno(page, 'first').locator('.dettaglio')).toContainText('Claude · Opus');
 	await expect(turno(page).locator('.dettaglio')).toContainText('Claude · Sonnet');
 	await expect(page.getByText('Questa chat resta con il modello')).toHaveCount(0);

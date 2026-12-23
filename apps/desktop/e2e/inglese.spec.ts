@@ -983,20 +983,27 @@ for (const m of MISURE)
 			return imp.getByRole('radiogroup', { name: kIn(l, 'impostazioni_aspetto_lingua') });
 		};
 
-		// la colonna delle ore del turno e l'ora che c'è dentro: in italiano quella del disegno, 2,75 rem («10:42»), in inglese
-		// 3,75 rem («10:42 PM», con lo spazio che non va a capo): l'italiano non cambia di un pixel (`aspetto.css`)
-		const colonnaOre = () =>
-			page
+		// l'ora del turno (#354, `percorso-v1.8.40`): la colonna a sinistra non c'è più (un turno è una colonna sola); l'ora è l'ultima cosa
+		// della riga dell'esito, a destra, su una riga sola: in italiano «10:42», in inglese «10:42 PM», con lo spazio che non va a capo
+		// (`chat/ore.ts`). Prima la colonna era larga 44 px in italiano e 60 in inglese (`aspetto.css`, `--colonna-ora`): ora l'ora non la allarga nessuno.
+		const colonnaOre = async () => {
+			// il passo che finisce sfuma e ha la sua ora (nei comandi): si guarda l'ora dell'esito, a passo uscito
+			await expect(page.locator('#turni .turno[data-passo-in-uscita]')).toHaveCount(0);
+			return page
 				.locator('#turni .turno')
 				.first()
-				.evaluate((t) => ({
-					colonna: getComputedStyle(t).gridTemplateColumns.split(' ')[0],
-					ora: t.querySelector('time.ora')?.textContent ?? '',
-					larga: (() => {
-						const o = t.querySelector('time.ora')!;
-						return o.scrollWidth <= o.clientWidth;
-					})()
-				}));
+				.evaluate((t) => {
+					const o = t.querySelector('.turno__esito time.ora')!;
+					const r = o.getBoundingClientRect();
+					const e = o.closest('.turno__esito')!.getBoundingClientRect();
+					return {
+						colonne: getComputedStyle(t).gridTemplateColumns.split(' ').length,
+						ora: o.textContent ?? '',
+						unaRiga: o.getClientRects().length === 1,
+						aDestra: Math.abs(e.right - r.right) <= 2
+					};
+				});
+		};
 
 		// all'inizio: italiano (la lingua di base, nessuna scelta dell'inglese)
 		await expect(campoIn('it')).toBeVisible();
@@ -1010,9 +1017,10 @@ for (const m of MISURE)
 			.click();
 		await expect(turniIn('it')).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
 		const inItaliano = await colonnaOre();
-		expect(inItaliano.colonna, 'la colonna delle ore in italiano').toBe('44px');
+		expect(inItaliano.colonne, 'il turno ha una colonna sola, in italiano').toBe(1);
 		expect(inItaliano.ora, 'l’ora in italiano').toMatch(/^\d\d:\d\d$/);
-		expect(inItaliano.larga).toBe(true);
+		expect(inItaliano.unaRiga, 'l’ora in italiano sta su una riga').toBe(true);
+		expect(inItaliano.aDestra, 'l’ora è in fondo a destra della riga dell’esito').toBe(true);
 
 		// Italiano → English: la scelta vale subito, l'app si riapre in inglese (la strategia ricarica la pagina)
 		let lingue = await lingueNelleImpostazioni('it');
@@ -1043,11 +1051,12 @@ for (const m of MISURE)
 			'true'
 		);
 		const inInglese = await colonnaOre();
-		expect(inInglese.colonna, 'la colonna delle ore in inglese').toBe('60px');
+		expect(inInglese.colonne, 'il turno ha una colonna sola, in inglese').toBe(1);
 		expect(inInglese.ora, 'l’ora in inglese: lo spazio non va a capo').toMatch(
 			/^\d\d:\d\d\u00a0[AP]M$/
 		);
-		expect(inInglese.larga, 'l’ora sta nella sua colonna').toBe(true);
+		expect(inInglese.unaRiga, 'l’ora in inglese sta su una riga').toBe(true);
+		expect(inInglese.aDestra, 'l’ora è in fondo a destra della riga dell’esito').toBe(true);
 		await controllaLaLingua(page, `il passaggio a English (${m.nome})`);
 
 		// riaprendo l'app resta in inglese
@@ -1067,9 +1076,9 @@ for (const m of MISURE)
 		await page.reload();
 		await expect(campoIn('it')).toBeVisible();
 		expect(await lang()).toBe('it');
-		expect((await colonnaOre()).colonna, 'di nuovo italiano: la colonna è quella del disegno').toBe(
-			'44px'
-		);
+		const dinuovo = await colonnaOre();
+		expect(dinuovo.colonne, 'di nuovo italiano: il turno ha una colonna sola').toBe(1);
+		expect(dinuovo.ora, 'di nuovo italiano: l’ora è quella di sempre').toMatch(/^\d\d:\d\d$/);
 		await expect(
 			page
 				.locator('#turni .turno__esito .fatto')

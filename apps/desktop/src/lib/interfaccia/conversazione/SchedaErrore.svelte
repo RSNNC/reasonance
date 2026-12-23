@@ -2,10 +2,13 @@
 	La scheda d'errore del turno (design system, componenti/elenco.css, .errore-scheda): al posto dell'esito, la frase in
 	parole («Claude si è fermato: …», «Claude ha perso l'accesso.»), il recupero («Collega», «Riprova la stessa domanda»)
 	e «Vedi i dettagli» (D23, `percorso-v1.5.1`, #errore-dettagli): l'errore vero non sta più qui, ma nel registro, e il
-	comando apre la sua riga.
+	comando apre la sua riga. L'ora del turno (#354, `percorso-v1.8.40`): in fondo alla scheda, a destra, dove le altre ore e senza
+	una riga sua: al computer nella riga dei comandi, al telefono in fondo al messaggio (due `<time>` nel markup, uno solo si vede e
+	uno solo si sente: `.ora--testo`, turno.css).
 -->
 <script lang="ts">
 	import { arriva } from '../../aspetto/arrivo';
+	import { ora as oraDi, quandoPreciso } from '../../chat/ore';
 	import { ui } from '../../lavoro/stato.svelte';
 	import { registraErrore, voce } from '../../registro.svelte';
 	import { m } from '../../paraglide/messages.js';
@@ -18,7 +21,8 @@
 		primo,
 		riprova,
 		riprovaDiscreto = false,
-		arrivo = false
+		arrivo = false,
+		at
 	}: {
 		titolo: string;
 		frase: string;
@@ -34,6 +38,8 @@
 		riprovaDiscreto?: boolean;
 		/** La scheda nasce adesso, mentre si guardava: sale e sfuma (giudizio b1), e il fuoco va al recupero (b7). */
 		arrivo?: boolean;
+		/** L'ora del turno (ms): va in fondo alla scheda, a destra. Senza, la scheda non ha ora (una scheda fuori da un turno). */
+		at?: number | undefined;
 	} = $props();
 
 	/**
@@ -64,8 +70,16 @@
 	}
 </script>
 
+{#snippet ora(nelTesto: boolean)}
+	{#if at}<time
+			class={['ora', nelTesto && 'ora--testo']}
+			datetime={new Date(at).toISOString()}
+			title={quandoPreciso(at)}>{oraDi(at)}</time
+		>{/if}
+{/snippet}
+
 <div class="errore-scheda" role="alert" use:scheda>
-	<p><b>{titolo}</b> {frase}</p>
+	<p><b>{titolo}</b> {frase}{@render ora(true)}</p>
 	<div class="errore-scheda__comandi">
 		{#if primo}
 			<button type="button" class="comando comando--primario" onclick={primo.fa}
@@ -81,6 +95,6 @@
 		{/if}
 		<button type="button" class="comando comando--discreto" onclick={dettagli}
 			>{m.conversazione_errore_dettagli()}</button
-		>
+		>{@render ora(false)}
 	</div>
 </div>

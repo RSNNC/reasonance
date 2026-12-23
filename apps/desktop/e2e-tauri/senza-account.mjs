@@ -8,7 +8,7 @@
  * di ogni prova, e **una prova saltata è un rosso**: se una manca, il giro lo dice.
  *
  * Restano fuori, e il giro lo stampa: la prova di Codex in `modelli-cli` (usa l'account ChatGPT di chi la lancia),
- * `pilot-vision`, `cambio-modello`, `cli-lasciate`, `guard` e `account-veri` (mandano richieste a Claude vero, con l'abbonamento di chi
+ * `pilot-vision`, `cambio-modello`, `cli-lasciate`, `guard`, `account-veri` e `quanto-resta-vere` (mandano richieste a Claude vero, con l'abbonamento di chi
  * le lancia: `REASONANCE_E2E_AGENT=1`, solo al passo 6 del porting, D21). Solo Linux: i finti sono script di shell, e il lettore di
  * schermo è AT-SPI.
  *
@@ -463,7 +463,7 @@ for (const [comeVibedrive, titolo] of gira('microfono') ? giriMicrofono : []) {
 }
 
 console.log(
-	'\nNon girano qui, perché usano un account vero: la prova di Codex in modelli-cli (ChatGPT), pilot-vision, cambio-modello, cli-lasciate e guard (Claude vero, REASONANCE_E2E_AGENT=1) e account-veri (due account Claude veri, REASONANCE_E2E_ACCOUNT_VERI=1).'
+	'\nNon girano qui, perché usano un account vero: la prova di Codex in modelli-cli (ChatGPT), pilot-vision, cambio-modello, cli-lasciate e guard (Claude vero, REASONANCE_E2E_AGENT=1) account-veri (due account Claude veri) e quanto-resta-vere (Claude, Codex e Lumo veri, un messaggio per AI), entrambe con REASONANCE_E2E_ACCOUNT_VERI=1.'
 );
 if (nonGirano) console.log(nonGirano);
 if (dialoghiNonGirano) console.log(dialoghiNonGirano);

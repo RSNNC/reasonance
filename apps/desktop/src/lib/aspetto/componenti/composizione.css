@@ -65,6 +65,7 @@
   transition: scrollbar-color var(--t-medio) var(--curva-standard);
 }
 .conversazione__turni:hover, .conversazione__turni:focus-within { scrollbar-color: var(--c-linea-forte) transparent; }
+.conversazione__turni { scrollbar-gutter: stable; } /* v1.8.41 (giudizio, 2): il posto della barra è sempre tenuto: quando la lista comincia a scorrere (l'esito più alto del passo, «Ferma») il testo non si ristringe e le ore non saltano di 10 px */
 .conversazione__turni > :first-child { margin-top: auto; }
 .conversazione__campo { padding: var(--s-3) var(--s-6) var(--s-5); } /* il campo si allinea al titolo e alla conversazione */
 .solo-telefono { display: none; }
@@ -93,7 +94,7 @@
    la lista (limite dichiarato in metodo.config.mjs). Il comando sicuro e quello che conferma non finiscono mai sotto il bordo; l'ordine di Tab non cambia (i comandi sono i soli che si raggiungono). */
 :root:is([data-schermo-basso], [data-bassa], [data-testo-grande], [data-misura="150"], [data-misura="175"], [data-misura="200"]) .evento-riga__titolo { order: -2; font-size: inherit; } /* v1.8.18: dove manca lo spazio il titolo torna alla misura della riga (a 150% in WebKit, in 1280×720, il titolo grande tagliava i comandi di 2 px) */
 :root:is([data-schermo-basso], [data-bassa], [data-testo-grande], [data-misura="150"], [data-misura="175"], [data-misura="200"]) .evento-riga__comandi { order: -1; }
-.evento-riga--modello { display: grid; grid-template-columns: var(--colonna-ora) minmax(0, 1fr); gap: var(--s-3); background: transparent; color: var(--c-testo-3); padding: 0 0 0 var(--s-4); }
+.evento-riga--modello { background: transparent; color: var(--c-testo-3); padding: 0 0 0 var(--s-4); } /* v1.8.40: una riga di testo con l'ora in fondo a destra, come i turni (era una colonna dell'ora) */
 .evento-riga--modello .ora { color: var(--c-testo-3); }
 
 /* schermo basso (1366×768 lascia circa 640 px): la linea e la testa si stringono, niente si taglia */

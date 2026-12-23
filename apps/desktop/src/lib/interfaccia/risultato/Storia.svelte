@@ -17,7 +17,7 @@
 	import { ui } from '../../lavoro/stato.svelte';
 	import { annuncia } from '../../annunci.svelte';
 	import { costoDellaRisposta, importo } from '../../chat/quotaInParole';
-	import { dividi, SEGNO } from '../Frase.svelte';
+	import { evidenzia, SEGNI } from '../Frase.svelte';
 	import {
 		costoTotale,
 		durataInParole,
@@ -177,10 +177,17 @@
 >
 	<div class="storia__testo">
 		{#if costo !== undefined}
-			{@const [prima, dopo] = dividi(
-				m.costo_chat_chiave({ importo: SEGNO, fornitore: ui.ai?.nome ?? '' })
+			{@const parametri = {
+				evidenza: SEGNI[0],
+				fine_evidenza: SEGNI[1],
+				fornitore: ui.ai?.nome ?? ''
+			}}
+			{@const [prima, tratto, dopo] = evidenzia(
+				costo < 0.005
+					? m.costo_chat_chiave_sotto_centesimo(parametri)
+					: m.costo_chat_chiave({ ...parametri, importo: importo(costo) })
 			)}
-			<p class="storia__costo">{prima}<b>{importo(costo)}</b>{dopo}</p>
+			<p class="storia__costo">{prima}<b>{tratto}</b>{dopo}</p>
 		{/if}
 		{#each giorni as g (g.chiave || 'senza-ore')}
 			{#if g.giorno}<h3 class="storia__giorno">{testata(g)}</h3>{/if}

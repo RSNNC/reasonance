@@ -24,9 +24,10 @@
 
 /* #383, interfaccia in inglese: l'ora ha «AM»/«PM» («12:27 PM» misura 52 px a 12 px, «10:42» ne misura 31) e non va mai a capo
    (`chat/ore.ts`), ma la colonna delle ore del disegno è larga 2,75 rem, fatta per «10:42». In inglese si allarga a 3,75 rem
-   (le cifre più larghe, «08:08 AM», lasciano 8 px d'aria): il turno, la storia, l'avviso nella conversazione, la riga del
-   giorno e la riga «Da qui risponde …» la leggono tutti dal token, e restano allineati fra loro. In italiano la regola non
-   vale e il disegno non cambia di un pixel. È un valore che manca al token: va aggiunto in `token.css` del design system. */
+   (le cifre più larghe, «08:08 AM», lasciano 8 px d'aria). Dal disegno v1.8.41 (#354, l'ora in basso a destra) nella
+   conversazione la colonna non c'è più: l'ora sta in fondo alla riga che chiude il blocco, e l'inglese non ha bisogno di
+   niente. La leggono ancora la storia (il turno e l'evento) e le sue righe, e restano allineate fra loro. In italiano la
+   regola non vale e il disegno non cambia di un pixel. È un valore che manca al token: va aggiunto in `token.css` del design system. */
 :root:lang(en) {
 	--colonna-ora: 3.75rem;
 }

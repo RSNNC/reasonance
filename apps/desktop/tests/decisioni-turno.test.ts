@@ -43,6 +43,12 @@ const risposta = (blocks: UiMessage['blocks'], resto: Partial<UiMessage> = {}): 
 
 const esito = (c: Element) => c.querySelector('.turno__esito') as HTMLElement;
 const parole = (e: Element) => (e.textContent ?? '').replace(/\s+/g, ' ').trim();
+/** Le parole di un pezzo senza la sua ora: dal disegno v1.8.41 (#354) l'ora chiude il blocco, a destra, e non è una parola della frase. */
+const paroleSenzaOra = (e: Element) => {
+	const copia = e.cloneNode(true) as Element;
+	for (const t of copia.querySelectorAll('time')) t.remove();
+	return parole(copia);
+};
 
 // ---------- 1. La domanda risposta ----------
 
@@ -76,7 +82,11 @@ test('la domanda che aspetta ancora tiene «Rispondi qui sotto» e nessun esito 
 		inAttesa: true
 	});
 	const carta = screen.container.querySelector('.turno__chiede') as HTMLElement;
-	expect(parole(carta)).toBe(`Claude ti chiede: ${DOMANDA} Rispondi qui sotto: Claude aspetta.`);
+	expect(paroleSenzaOra(carta)).toBe(
+		`Claude ti chiede: ${DOMANDA} Rispondi qui sotto: Claude aspetta.`
+	);
+	// l'ora chiude la nota della carta, a destra: il lettore di schermo la sente dopo le parole
+	expect(carta.querySelector('small')!.lastElementChild?.tagName).toBe('TIME');
 	expect(screen.container.textContent).not.toContain('Ti ha chiesto');
 	expect(screen.container.textContent).not.toContain('Fatto');
 });
@@ -145,10 +155,18 @@ test('il lettore di schermo sente «Ti ha chiesto», non «Fatto»: il testo del
 	// le parole dell'esito («Ti ha chiesto», «in 5 secondi») non sono nascoste al lettore di schermo: ciò che si vede è ciò che
 	// si sente (le icone dei comandi sì, sono decorazione)
 	const dette = [...riga.children].filter(
-		(c) => c.tagName === 'SPAN' && !c.classList.contains('turno__azioni')
+		(c) =>
+			c.tagName === 'SPAN' &&
+			!c.classList.contains('turno__azioni') &&
+			!c.classList.contains('turno__fine')
 	);
 	expect(dette.map((c) => c.textContent)).toEqual(['Ti ha chiesto', 'in 5 secondi']);
 	for (const c of dette) expect(c.closest('[aria-hidden="true"]')).toBeNull();
+	// e l'ora è l'ultima cosa dell'esito (v1.8.41): dopo le parole e dopo i comandi, e si sente
+	const fine = riga.lastElementChild as HTMLElement;
+	expect(fine.classList.contains('turno__fine')).toBe(true);
+	expect(fine.lastElementChild?.tagName).toBe('TIME');
+	expect(fine.closest('[aria-hidden="true"]')).toBeNull();
 	await expect.element(screen.getByText('Ti ha chiesto')).toBeInTheDocument();
 	expect(screen.getByText('Fatto', { exact: true }).all()).toHaveLength(0);
 });
