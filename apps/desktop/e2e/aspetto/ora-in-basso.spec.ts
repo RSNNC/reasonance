@@ -186,7 +186,7 @@ for (const m of MISURE_COMPUTER) {
 			await apri(page, { ...COMPUTER_SEMPLICE, ritmo: 700 });
 			await chiedi(page, 'Fammi una pagina per il mio ristorante', { aspetta: false });
 			const passo = log(page).locator('li.turno').last().locator('.passo');
-			await expect(passo.getByRole('button', { name: 'Ferma', exact: true })).toBeVisible();
+			await expect(page.getByRole('button', { name: 'Ferma', exact: true })).toBeVisible();
 			const ora = await oraDelBlocco(passo.locator('.passo__comandi'));
 			expect(ora.visibili).toBe(1);
 			expect(ora.ultima).toBe(true);
@@ -249,7 +249,7 @@ test.describe('ora in basso, al telefono 390x844', () => {
 		await apri(page, { ...COMPUTER_SEMPLICE, ritmo: 700 });
 		await chiedi(page, 'Fammi una pagina per il mio ristorante', { aspetta: false });
 		const passo = log(page).locator('li.turno').last().locator('.passo');
-		await expect(passo.getByRole('button', { name: 'Ferma', exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Ferma', exact: true })).toBeVisible();
 		const g = await passo.evaluate((p) => {
 			const visibile = (e: Element) =>
 				e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0;
@@ -513,7 +513,7 @@ for (const w of SOGLIE) {
 			await apri(page, { ...LIMITE_E_AVVISO, ritmo: 350 });
 			await chiedi(page, 'Fammi una pagina per la trattoria', { aspetta: false });
 			const passo = log(page).locator('li.turno').last().locator('.passo');
-			await expect(passo.getByRole('button', { name: 'Ferma', exact: true })).toBeVisible({
+			await expect(page.getByRole('button', { name: 'Ferma', exact: true })).toBeVisible({
 				timeout: 20_000
 			});
 			const inCorso = await passo.evaluate((p) => {

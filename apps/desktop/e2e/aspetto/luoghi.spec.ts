@@ -266,8 +266,9 @@ for (const tema of TEMI)
 			await expect(conversazione(page)).toHaveAttribute('aria-busy', 'true');
 			// fermato dopo la prima frase, come nel disegno («Fermato», «dopo N s»)
 			await expect(page.locator('.turno[data-vivo="true"]')).toContainText('Preparo la pagina');
+			// «Ferma» sta nel campo, accanto a «Invia» (#396, percorso-v1.8.46)
 			await page
-				.locator('.turno[data-vivo]')
+				.locator('.campo__riga')
 				.getByRole('button', { name: 'Ferma', exact: true })
 				.click();
 			await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });

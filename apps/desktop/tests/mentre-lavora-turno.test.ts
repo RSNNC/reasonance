@@ -415,6 +415,21 @@ test('le CLI di un messaggio per volta: il messaggio aspetta nella chat e parte 
 	expect(trasporto.inviati.at(-1)?.prompt).toBe('E questo.');
 });
 
+test('le CLI di un messaggio per volta, «Ferma e manda ora»: il messaggio scelto parte subito a turno fermato, gli altri aspettano il turno nuovo', async () => {
+	const { turno, trasporto } = await allavoro('after-turn');
+	await turno.invia('Cambia piano.');
+	await turno.invia('E poi questo.');
+	await turno.mandaOra(idDi({ turno, trasporto }, 1)); // il secondo, non il primo
+	// la CLI di un messaggio per volta si ferma da sola, senza svuotare nessuna fila (non ce n'è una)
+	expect(trasporto.interruzioni).toEqual([{ dropQueued: false }]);
+	trasporto.manda(fine('cancelled'));
+	await attesa();
+	expect(trasporto.inviati.at(-1)?.prompt).toBe('E poi questo.');
+	expect(turno.messaggiInAttesa.map((a) => a.testo)).toEqual(['Cambia piano.']);
+	expect(turno.messaggiInAttesa[0]!.turno).toBe(turno.messages.at(-1)!.id);
+	expect(annunci(turno)).toContain('Il tuo messaggio parte ora.');
+});
+
 test('le CLI di un messaggio per volta: «Ferma» li rimette nel campo, niente parte da solo', async () => {
 	const { turno, trasporto } = await allavoro('after-turn');
 	await turno.invia('Uno.');

@@ -536,6 +536,20 @@
 	$effect(() => {
 		if (turno.version >= 0) tornaInFondo();
 	});
+	// un messaggio scritto mentre l'AI lavora nasce sotto il passo e sale in `--t-medio` (#396): chi guarda in fondo ci resta, e dove la chat non scorre da sé (il testo al 200%
+	// sul telefono: scorre tutta la colonna) scende la colonna, perché il messaggio e i suoi comandi stiano sopra il campo e non dietro di lui
+	let attesePrima = 0;
+	$effect(() => {
+		const n = turno.messaggiInAttesa.length;
+		untrack(() => {
+			if (n > attesePrima && lista) {
+				const colonna = getComputedStyle(lista).overflowY === 'visible';
+				const scorre = colonna ? lista.closest<HTMLElement>('.app__corpo') : lista;
+				if (scorre && (colonna || agganciatoAlFondo)) tieniInFondo(scorre, durata('--t-medio'));
+			}
+			attesePrima = n;
+		});
+	});
 	// finito il turno la risposta è cresciuta, e con la finestra che scorre da sola la linea può essere finita sotto il campo
 	let eraInCorso = false;
 	$effect(() => {

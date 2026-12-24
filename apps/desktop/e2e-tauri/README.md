@@ -224,3 +224,27 @@ xlsx a due schede, ods, il CSV della banca, un foglio che dichiara 17 miliardi d
 rifiuto dei file cattivi dal canale vero (`anteprima_pdf`, `anteprima_word`, `anteprima_foglio`). Dove manca un pezzo esce con 3.
 Nel contenitore senza i pacchetti di sistema: `REASONANCE_WEBKIT_UTENTE=<radice>` come per le notifiche. Le foto vanno in
 `screenshot-app-test/anteprime/`. Lo spec gira anche nel giro «senza account» (`senza-account.mjs`).
+
+## Scrivere mentre l'AI lavora (#396): le CLI vere
+
+`specs/mentre-lavora-vere.e2e.js` (non è nel giro intero: spende pochi messaggi brevi, Claude col modello più piccolo, e gira solo con `REASONANCE_E2E_ACCOUNT_VERI=1`). Con
+gli account di Claude Code e di Codex di chi lo lancia, in una cartella con git aperta come `reasonance <cartella>`, a ogni AI si dà un compito lungo (cinque file, uno per
+volta, ognuno con la sua chiamata) e a metà si scrive un messaggio che cambia il piano:
+
+```bash
+P=$(mktemp -d) && git -C "$P" init -q
+tools/collauda-senza-schermo.sh env REASONANCE_E2E_ACCOUNT_VERI=1 REASONANCE_FOTO_VERE_DIR=<cartella> \
+  REASONANCE_E2E_ARGOMENTI="[\"$P\"]" REASONANCE_E2E_PROGETTO=$P \
+  XDG_DATA_HOME=$(mktemp -d) XDG_CACHE_HOME=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) \
+  pnpm -C apps/desktop exec wdio run e2e-tauri/wdio.conf.js --spec e2e-tauri/specs/mentre-lavora-vere.e2e.js
+```
+
+Claude: il messaggio sta «in attesa», l'AI lo prende nello stesso turno e lo segue; un secondo messaggio ritirato non arriva; «Ferma» con un messaggio in attesa non fa
+partire niente da solo e il testo torna nel campo; «Ferma e manda ora». Codex: il messaggio entra subito («letto subito») e lo segue; «Ferma» durante un comando e un messaggio
+nuovo, e l'evento tardivo del comando non entra nel turno nuovo. Il messaggio in attesa dura poco: la prova lo aspetta *dentro la pagina* (`aspettaConto`) e scrive il testo in un
+colpo; una richiesta WebDriver per volta lo perderebbe.
+
+`strumenti/controlla-coda-claude.mjs` chiede alla Claude Code installata se ha ancora ciò che la chat legge e che la CLI marca `@internal` (le capacità di `system/init`,
+`command_lifecycle`, `user_message_uuids`, `cancel_async_message`, `interrupt` con `cancel_queued`): `node apps/desktop/e2e-tauri/strumenti/controlla-coda-claude.mjs`,
+uscita 0 (c'è tutto), 1 (manca qualcosa: la chat tiene la fila da sé) o 3 (non si può provare). Un messaggio cortissimo a Haiku.
+

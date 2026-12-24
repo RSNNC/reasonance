@@ -184,8 +184,9 @@ for (const tema of TEMI)
 			await invia(page).click();
 			await expect(conversazione(page)).toHaveAttribute('aria-busy', 'true');
 			await expect(page.locator('.turno[data-vivo="true"]')).toContainText('Preparo la pagina');
+			// «Stop» sta nel campo, accanto a «Send» (#396, percorso-v1.8.46)
 			await page
-				.locator('.turno[data-vivo]')
+				.locator('.campo__riga')
 				.getByRole('button', { name: k('conversazione_turno_ferma'), exact: true })
 				.click();
 			await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });

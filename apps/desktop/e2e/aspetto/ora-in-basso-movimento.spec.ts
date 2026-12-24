@@ -80,8 +80,9 @@ async function guarda(page: Page): Promise<void> {
 			if (!w.__guarda) return;
 			const turno = document.querySelector('#turni > li.turno:last-of-type');
 			const passo = turno?.querySelector('.passo');
-			const ferma = passo?.querySelector('.passo__comandi > button:first-child');
-			const pausa = passo?.querySelector('.passo__comandi > button:nth-child(2)');
+			// «Ferma» sta nel campo, accanto a «Invia» (#396, percorso-v1.8.46): il passo tiene «Pausa» sola, e i due sfumano insieme
+			const ferma = document.querySelector('.campo__riga .campo__ferma');
+			const pausa = passo?.querySelector('.passo__comandi > button:first-child');
 			const lista = document.querySelector<HTMLElement>('#turni');
 			const esito = turno?.querySelector('.turno__esito');
 			w.__campioni.push({
