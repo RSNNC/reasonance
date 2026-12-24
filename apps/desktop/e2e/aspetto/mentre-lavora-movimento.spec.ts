@@ -27,9 +27,13 @@ test.use({
 	viewport: { width: 1280, height: 720 }
 });
 
-async function apri(page: Page): Promise<void> {
+async function apri(page: Page, extra: { ritiroTardi?: boolean } = {}): Promise<void> {
 	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
-	await computer(page, { cli: { claude: { installata: true, collegata: true } }, ritmo: 2000 });
+	await computer(page, {
+		cli: { claude: { installata: true, collegata: true } },
+		ritmo: 2000,
+		...extra
+	});
 	await page.goto('/');
 	await expect(campo(page)).toBeVisible({ timeout: 20_000 });
 	await campo(page).fill('Fammi una pagina per il mio ristorante');
@@ -330,6 +334,33 @@ test('la presa con meno movimento: nessuno spostamento (né trasformazioni né m
 	await expect(page.locator('#turni .attesa--presa .turno__domanda')).toHaveText(
 		'Già che ci sei, metti anche il numero di telefono in alto.'
 	);
+});
+
+test('«Ritira» dopo che la CLI ha già letto il messaggio (movimento pieno, dove la presa dura): il messaggio è nella risposta una volta sola, anche nel file della chat', async ({
+	page
+}) => {
+	await apri(page, { ritiroTardi: true });
+	// la CLI ha detto che cosa sa fare (`system/init`): il messaggio va alla sua fila, e «Ritira» glielo chiede
+	await expect(page.locator('#turni .passo__frase').last()).toContainText('index.html', {
+		timeout: 20_000
+	});
+	await campo(page).fill('Già che ci sei, metti anche il numero di telefono in alto.');
+	await campo(page).press('Enter');
+	await expect(page.locator('#turni .attesa:not(.attesa--presa)')).toHaveCount(1);
+	await page.locator('#turni .attesa').getByRole('button', { name: 'Ritira', exact: true }).click();
+	await expect(page.locator('#turni .attesa--presa')).toHaveCount(1);
+	// la presa dura (la riga sfuma, il messaggio sale): l'esito del ritiro arriva mentre il messaggio è ancora «presa», e non ne fa una seconda copia
+	await page.waitForTimeout(1500);
+	await expect(page.locator('#turni .attesa--presa')).toHaveCount(1);
+	const nelFile = await page.evaluate(() => {
+		const a = JSON.parse(localStorage.getItem('finto.archivio') ?? '{"chats":{}}') as {
+			chats: Record<string, { messages: { blocks: { kind: string }[] }[] }>;
+		};
+		return Object.values(a.chats).flatMap((c) =>
+			c.messages.flatMap((m) => m.blocks.filter((b) => b.kind === 'preso'))
+		).length;
+	});
+	expect(nelFile).toBe(1);
 });
 
 test('«Ritira»: il messaggio si chiude in --t-breve e il testo arriva nel campo sfumando, dopo', async ({

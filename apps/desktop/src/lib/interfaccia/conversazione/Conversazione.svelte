@@ -325,7 +325,9 @@
 		}
 	}
 	$effect(() => {
-		const testi = turno.messaggiInAttesa.filter((a) => a.stato !== 'presa').map((a) => a.testo);
+		const testi = turno.messaggiInAttesa
+			.filter((a) => a.stato !== 'presa' && a.stato !== 'presa-via')
+			.map((a) => a.testo);
 		// la chat lasciata ha già tolto la lista: i messaggi restano salvati, e tornano nel campo quando la chat si riapre
 		untrack(() => {
 			if (!turno.lasciata) onAttese?.(testi);
