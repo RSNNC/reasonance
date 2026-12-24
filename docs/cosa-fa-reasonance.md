@@ -50,7 +50,9 @@ tablet, pieghevoli: il telefono non è un computer piccolo).
   riprende e fin dove ha visto la chat). L'AI nuova riceve, davanti alla prima richiesta, **una scelta della chat fatta da Reasonance, senza un
   modello che riassume** (`chat/passaggio.ts`, in inglese): la prima richiesta, l'ultima domanda e risposta, le ultime azioni (i file toccati,
   i comandi con l'esito accorciato), i ritorni a un punto, poi il resto dal più recente, fino a ~64 000 caratteri; il ragionamento, gli allegati e
-  le uscite grezze non passano. Tornando a un'AI già usata riprende la sua sessione e riceve solo ciò che è successo intanto. Se la chat ha una
+  le uscite grezze non passano. Tornando a un'AI già usata riprende la sua sessione e riceve solo ciò che è successo intanto (il menu lo dice solo di chi ha davvero qualcosa
+  da ricevere); se si sceglie un'altra AI e si torna a quella di prima senza mandare niente, il passaggio si annulla (la riga esce con un movimento e
+  chi ascolta sente chi risponde), e il modello scelto per un'AI si ritrova tornando da lei. Se la chat ha una
   cartella, la chat intera sta in `.reasonance/chat/<nome>.md` (Markdown nella lingua dell'app, scritto dal lato Rust in modo atomico, fuori da git
   con `.git/info/exclude`, mai nel `.gitignore`), e l'AI nuova sa che c'è e può rileggerlo; la riga nel punto del cambio lo offre («Apri la chat
   salvata»). Nel canale API il testo c'è già come cronologia e la nota dice solo chi ha risposto e che cosa è stato fatto. Se il file non si scrive o

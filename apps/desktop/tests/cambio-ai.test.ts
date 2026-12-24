@@ -6,6 +6,7 @@ import type {
 	SendOptions
 } from '@reasonance/transport-contract';
 import { Turno } from '../src/lib/chat/turno.svelte';
+import { conLaD, nomeConModello } from '../src/lib/chat/cambioAi';
 import { composerDraft } from '../src/lib/chat/composerDraft.svelte';
 import type { SessioneAi, SessioniAi } from '../src/lib/chat/sessioniAi';
 import type { ModelSelection } from '../src/lib/chat/modelSelection';
@@ -87,7 +88,7 @@ function nuovo(
 		sessionId?: string;
 		messaggi?: UiMessage[];
 		senzaCartella?: boolean;
-		scriviFile?: (c: string, nome: string, t: string) => Promise<string>;
+		scriviFile?: (c: string, nome: string, t: string, chiave: string) => Promise<string>;
 	} = {}
 ) {
 	const trasporto = new Trasporto();
@@ -456,6 +457,8 @@ test('scegliere un’altra AI e poi tornare a quella di prima senza mandare nien
 	turno.scegliModello('sub:opus');
 	expect(turno.passaggio).toBeNull();
 	expect(turno.ai.nome).toBe('Claude');
+	// chi ascolta lo sente: la riga che esce non è muta (giudizio dell'app, 1)
+	expect(turno.annunci.at(-1)?.testo).toBe('Da qui risponde Claude, Opus.');
 });
 
 test('la CLI ritirata e l’account tolto restano com’erano: si leggono, e per andare avanti si apre una chat nuova', async () => {
@@ -482,4 +485,124 @@ test('la risposta che finisce prima che l’invio dia l’id: la stessa AI non r
 	await turno.invia('Due');
 	const secondo = trasporto.inviati.at(-1)!;
 	expect(secondo).toMatchObject({ sessionId: 'claude-1', prompt: 'Due' });
+});
+
+// ---------- Correzioni dal giudizio dell'app (#345) ----------
+
+test('tornando senza mandare niente il menu non dice «intanto»: l’AI di prima non ha perso niente; dopo che l’altra ha risposto, sì', async () => {
+	const { turno, trasporto } = await conClaude();
+	// Claude ha visto tutta la chat: nessuna novità
+	expect(turno.aiConNovita).toEqual([]);
+	turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	// Codex è scelto ma non ha ancora risposto: Claude non ha perso niente
+	expect(turno.aiConNovita).toEqual([]);
+	await turno.invia('Aggiungi il prezzo');
+	trasporto.manda(testo('codex-1', 'Ho aggiunto src/prezzi.js.'));
+	trasporto.manda(fine('codex-1'));
+	// Codex ha risposto: Claude, tornando, riceverà ciò che è successo intanto; Codex ha visto tutto
+	expect(turno.aiConNovita).toEqual(['sub']);
+	expect(turno.aiUsate).toContain('sub');
+	expect(turno.aiUsate).toContain('cli:codex');
+});
+
+test('il modello in uso è dell’AI che l’ha detto: con un’altra AI il menu non glielo attribuisce, e tornando a quella di prima lo ritrova', async () => {
+	const { turno, trasporto } = nuovo({ modelSel: { channel: 'subscription', model: 'default' } });
+	await turno.invia('Fai una pagina per la ciclofficina');
+	trasporto.manda({ type: 'model', id: 'm1', sessionId: 'claude-1', model: 'claude-opus-4-8' });
+	trasporto.manda(testo('claude-1', 'Ho creato index.html.'));
+	trasporto.manda(fine('claude-1'));
+	const delloro = turno.modelloAutomatico;
+	expect(delloro).not.toBe('');
+	// un'altra AI, scelta con «Automatico»: il modello di Claude non è suo
+	turno.scegliModello('cli:codex:default');
+	await attesa();
+	expect(turno.ai.nome).toBe('Codex');
+	expect(turno.modelloAutomatico).not.toBe(delloro);
+	// tornando a Claude senza mandare niente, il suo modello è di nuovo il suo
+	turno.scegliModello('sub:default');
+	expect(turno.ai.nome).toBe('Claude');
+	expect(turno.modelloAutomatico).toBe(delloro);
+});
+
+test('il modello scelto per un’AI si ritrova tornando a quell’AI: Opus per Claude, Codex, e di nuovo Claude con Opus e non con Automatico', async () => {
+	const { turno, trasporto } = await conClaude();
+	turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	await turno.invia('Aggiungi il prezzo');
+	trasporto.manda(testo('codex-1', 'Fatto.'));
+	trasporto.manda(fine('codex-1'));
+	// dal menu si sceglie Claude dalla sua riga: la prima voce è Automatico, ma la chat l'aveva con Opus
+	turno.scegliModello('sub:default');
+	expect(turno.passaggio).toMatchObject({ a: 'sub:opus', ritorno: true });
+	await attesa();
+	expect(turno.selectedModelId).toBe('sub:opus');
+	// una voce precisa del menu resta quella: non si ritocca ciò che la persona ha scelto
+	turno.scegliModello('sub:sonnet');
+	await attesa();
+	expect(turno.selectedModelId).toBe('sub:sonnet');
+});
+
+test('la riga resta com’era dopo la risposta e dopo un riavvio: il nome che diceva alla nascita, non quello che la CLI dice dopo', async () => {
+	const { turno, trasporto } = await conClaude();
+	turno.scegliModello('cli:codex:default');
+	await attesa();
+	await turno.invia('Aggiungi il prezzo');
+	const domanda = turno.messages.findLast((x) => x.role === 'user')!;
+	const alla = domanda.passaggio?.modello;
+	expect(alla).toBe('Automatico');
+	// Codex, avviato col suo «Automatico», dice il suo modello, in minuscolo come fa la CLI
+	trasporto.manda({ type: 'model', id: 'm2', sessionId: 'codex-1', model: 'gpt-6.3-astra' });
+	trasporto.manda(testo('codex-1', 'Ho aggiunto src/prezzi.js.'));
+	trasporto.manda(fine('codex-1'));
+	const i = turno.messages.indexOf(domanda);
+	expect(turno.cambioDiModello(i)?.ai?.modello).toBe('Automatico');
+	// dopo il riavvio: i messaggi salvati, con la risposta che porta «gpt-6.3-astra», dicono lo stesso
+	const salvati = JSON.parse(JSON.stringify(turno.messages)) as UiMessage[];
+	expect(salvati.find((x) => x.role === 'assistant' && x.modello === 'gpt-6.3-astra')).toBeTruthy();
+	const riaperta = new Turno({
+		adapter: trasporto,
+		modelSel: { channel: 'cli', cli: 'codex', model: 'default' },
+		initialMessages: salvati
+	});
+	expect(riaperta.cambioDiModello(i)?.ai?.modello).toBe('Automatico');
+	expect(riaperta.cambioDiModello(i)?.frase).toBe('Da qui risponde Codex · Automatico');
+});
+
+test('il file della chat si dà con la chiave della chat: così, se il titolo cambia, si rinomina il vecchio e non ne resta uno doppio', async () => {
+	const chiamate: string[][] = [];
+	const { turno } = await conClaude({
+		scriviFile: async (cartella, nome, _contenuto, chiave) => {
+			chiamate.push([cartella, nome, chiave]);
+			return `.reasonance/chat/${nome}.md`;
+		}
+	});
+	turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	expect(chiamate).toHaveLength(1);
+	expect(chiamate[0]).toEqual(['/progetti/officina', 'pagina-dell-officina-ab12cd34', 'ab12cd34']);
+});
+
+test('«a» davanti a un nome che comincia per vocale diventa «ad»: «Non ho potuto passare la chat ad Antigravity»', async () => {
+	const { turno, trasporto } = await conClaude();
+	turno.scegliModello('cli:antigravity:default');
+	await attesa();
+	trasporto.rifiuta = (o) => o.channel === 'cli' && o.cli === 'antigravity';
+	await turno.invia('Aggiungi il prezzo');
+	expect(turno.passaggio?.stato).toBe('non-riuscito');
+	const detto = turno.annunci.at(-1)?.testo ?? '';
+	expect(detto).toContain('ad Antigravity');
+	expect(detto).not.toContain('a Antigravity');
+	// le altre regole: solo davanti a una vocale, solo in italiano
+	expect(conLaD('Il passaggio a Antigravity non è riuscito.', 'Antigravity')).toBe(
+		'Il passaggio ad Antigravity non è riuscito.'
+	);
+	expect(conLaD('Passaggio a Codex.', 'Codex')).toBe('Passaggio a Codex.');
+	// il segno al posto del nome (la riga lo mette in grassetto) segue lo stesso
+	expect(conLaD('Passaggio a {chi}', 'Antigravity', '{chi}')).toBe('Passaggio ad {chi}');
+});
+
+test('il modello fra parentesi: «Lumo (Proton)» non ne fa due', () => {
+	expect(nomeConModello('Claude', 'Opus 5.5')).toBe('Claude (Opus 5.5)');
+	expect(nomeConModello('Lumo (Proton)', 'Apertus 1.5')).toBe('Lumo (Proton, Apertus 1.5)');
 });

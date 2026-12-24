@@ -46,10 +46,17 @@ import {
 } from './attachments';
 import { flattenHistory } from './resumeHistory';
 import { notaDelPassaggio } from './passaggio';
-import { fileDellaChat, nomeDelFile, percorsoDelFile } from './fileChat';
+import { fileDellaChat, idDelFile, nomeDelFile, percorsoDelFile } from './fileChat';
 import { scriviFileDellaChat } from './fileSalvato';
 import { sessioniDellaChat, type SessioneAi, type SessioniAi } from './sessioniAi';
-import { annuncioDelCambio, fraseDelCambio, ricevutoInParole, type RigaCambioAi } from './cambioAi';
+import {
+	annuncioDelCambio,
+	conLaD,
+	fraseDelCambio,
+	nomeConModello,
+	ricevutoInParole,
+	type RigaCambioAi
+} from './cambioAi';
 import { detectLocalUrl } from '../preview/detectServer';
 import { contestoInParole } from './contestoInParole';
 import { testoDellAvviso } from './quotaInParole';
@@ -110,7 +117,9 @@ export interface PropsTurno {
 	titolo?: (() => string) | undefined;
 	progetto?: (() => string) | undefined;
 	/** Scrive il file della chat dentro il progetto (#345): di serie il comando del lato Rust; le prove ne danno uno loro. */
-	scriviFile?: ((cartella: string, nome: string, contenuto: string) => Promise<string>) | undefined;
+	scriviFile?:
+		| ((cartella: string, nome: string, contenuto: string, chiave: string) => Promise<string>)
+		| undefined;
 	onFirstMessage?: ((text: string) => void) | undefined;
 	onModelSel?: ((sel: ModelSelection) => void) | undefined;
 	/** Il livello di ragionamento salvato con la chat (#417); assente = Automatico. */
@@ -239,6 +248,8 @@ export interface PassaggioInCorso {
 	file: boolean;
 	/** Perché non è riuscito: l'AI non parte, o il file non si scrive. */
 	motivo?: 'parte' | 'file';
+	/** Viene da «Riprova»: la riga c'è già, e «Preparo…» si vede subito dentro di lei (sfuma al posto della scheda d'errore, non compare dopo un attimo). */
+	riprova?: true;
 	/** La riga del registro con l'errore vero («Vedi i dettagli»). */
 	registro?: number;
 }
@@ -331,6 +342,16 @@ export class Turno {
 	#chiaveSessione: string | undefined;
 	/** Le AI che hanno già lavorato in questa chat, per chiave: il menu dice «riceve ciò che è successo intanto» per loro. */
 	aiUsate = $state<string[]>([]);
+	/** Fin dove ha visto la chat ogni AI (l'indice dell'ultimo messaggio): il menu dice «riceve ciò che è successo intanto» solo di chi ha davvero qualcosa da ricevere. */
+	vistoDelleAi = $state<Record<string, number>>({});
+	/** Le AI che dalla loro ultima volta si sono perse qualcosa: ciò che è successo intanto. Senza niente di nuovo, il menu non promette niente. */
+	aiConNovita = $derived(
+		Object.entries(this.vistoDelleAi)
+			.filter(([, visto]) => visto < this.messages.length - 1)
+			.map(([chiave]) => chiave)
+	);
+	/** Di quale AI è il modello in uso (`modelloInUso`): con un'altra AI non è il suo. */
+	#modelloDi = $state<string | undefined>(undefined);
 	/** Il passaggio a un'altra AI scelto e non ancora portato da una richiesta: la sua riga sta in fondo alla chat (#345). */
 	passaggio = $state.raw<PassaggioInCorso | null>(null);
 	#nPassaggi = 0;
@@ -385,6 +406,9 @@ export class Turno {
 			messaggi: this.messages.length
 		});
 		this.aiUsate = Object.keys(this.#sessioni);
+		this.vistoDelleAi = Object.fromEntries(
+			Object.entries(this.#sessioni).map(([chiave, s]) => [chiave, s.visto])
+		);
 		this.#chiaveSessione = this.#chiaveUltima();
 		this.#lastSessionId = this.#chiaveSessione
 			? this.#sessioni[this.#chiaveSessione]?.sessionId
@@ -398,7 +422,10 @@ export class Turno {
 			p.livello ?? (this.messages.length || p.sessionId ? '' : preferences.ultimoLivello);
 		// il modello che ha risposto per ultimo, nelle chat riprese (#202)
 		const ultimo = this.messages.findLast((m) => m.role === 'assistant' && m.modello)?.modello;
-		if (ultimo) this.modelloInUso = startupState.nomeDalleCli(ultimo) ?? nomeDelModello(ultimo);
+		if (ultimo) {
+			this.modelloInUso = startupState.nomeDalleCli(ultimo) ?? nomeDelModello(ultimo);
+			this.#modelloDi = this.#chiaveUltima();
+		}
 	}
 
 	// ---------- Chi lavora: il menu dai canali attivi; fisso dopo il primo messaggio ----------
@@ -582,7 +609,18 @@ export class Turno {
 		const sel = this.selezione;
 		const automatico =
 			(sel?.channel === 'subscription' || sel?.channel === 'cli') && sel.model === 'default';
-		return automatico ? this.modelloInUso : '';
+		if (!automatico) return '';
+		// il modello in uso è quello dell'AI che ha risposto per ultima (#345): con un'altra AI non è il suo («Antigravity … ora risponde Sonnet 5.5»); tornando a
+		// un'AI già usata si ritrova il modello della sua ultima risposta
+		const chiave = chiaveAi(sel);
+		if (this.#modelloDi === chiave) return this.modelloInUso;
+		const sua = this.messages.findLast(
+			(x) =>
+				x.role === 'assistant' &&
+				!!x.modello &&
+				chiaveAi(x.scelta ? parseSelection(x.scelta) : null) === chiave
+		)?.modello;
+		return sua ? (startupState.nomeDalleCli(sua) ?? nomeDelModello(sua)) : '';
 	});
 
 	/**
@@ -662,13 +700,28 @@ export class Turno {
 				this.#p.onNuovaChat?.();
 				return;
 			}
-			this.#passa(id, sel);
+			// scegliere un'AI dalla sua riga del menu è scegliere la sua prima voce (Automatico): se la chat l'ha già usata, si torna al modello che aveva
+			// (giudizio dell'app, 12: Opus per Claude, un'altra AI, e di nuovo Claude rispondeva con «Automatico»)
+			const chiaveNuova = chiaveAi(sel);
+			const primaVoce = this.modelOptions.find((o) => chiaveAi(o.selection) === chiaveNuova)?.id;
+			const sua = this.#ultimaSceltaDi(chiaveNuova);
+			const generica = id === primaVoce || (sel.channel !== 'api' && sel.model === 'default');
+			this.#passa(sua && generica ? sua : id, sel);
 			return;
 		}
-		// la stessa AI di prima (anche se se n'era scelta un'altra e non si è mandato niente): il modello si cambia dal messaggio dopo
+		// la stessa AI di prima (anche se se n'era scelta un'altra e non si è mandato niente): il modello si cambia dal messaggio dopo. Il passaggio non
+		// parte e si annulla: dire «riceve ciò che è successo intanto» quando non è successo niente sarebbe falso (decisione sul giudizio dell'app, 1). La riga
+		// esce (con un movimento: lo fa la schermata) e chi ascolta sente chi risponde da qui, con le parole del cambio di modello
 		const ora = parseSelection(this.selectedModelId);
+		const annullato = this.passaggio !== null && this.aiFissa;
 		this.passaggio = null;
 		this.chosenModelId = id;
+		if (annullato)
+			this.annuncia(
+				m.chat_turno_annuncio_da_qui_risponde({
+					chi: `${identita(sel).nome}, ${this.#modelloDellaScelta(id)}`
+				})
+			);
 		if (this.aiFissa) this.#p.onModelSel?.(sel);
 		// prima del primo messaggio l'account scelto lo dice una frase viva (C28, P19): nel menu il fuoco torna sul comando, che ha il nome
 		// nuovo, ma non lo dice nessuno a chi non lo guarda. Solo se cambia l'account della stessa AI, e solo dove se ne nomina uno. Dopo il
@@ -696,6 +749,12 @@ export class Turno {
 			dalleDomande ??
 			(this.#p.modelSel ? serializeSelection(this.#p.modelSel) : this.selectedModelId)
 		);
+	}
+	/** L'ultima scelta (AI e modello) con cui la chat ha lavorato con un'AI, se l'ha già usata. */
+	#ultimaSceltaDi(chiave: string): string | undefined {
+		return this.messages.findLast(
+			(x) => x.role === 'user' && !!x.scelta && chiaveAi(parseSelection(x.scelta)) === chiave
+		)?.scelta;
 	}
 	/** La chiave dell'AI con cui la chat ha lavorato per ultima; `undefined` per una chat che non ha ancora cominciato. */
 	#chiaveUltima(): string | undefined {
@@ -805,20 +864,23 @@ export class Turno {
 			motivo === 'parte' ? chi : this.#p.progetto?.() || this.#p.titolo?.() || chi,
 			motivo === 'parte'
 				? m.chat_cambio_non_parte({ chi, da })
-				: m.chat_cambio_file_non_scritto({ chi, da }),
+				: conLaD(m.chat_cambio_file_non_scritto({ chi, da }), chi),
 			vero
 		);
 		this.chosenModelId = p.da;
 		this.passaggio = { ...p, stato: 'non-riuscito', motivo, registro };
 		this.annuncia(
-			m.chat_cambio_annuncio_errore({
-				chi,
-				da,
-				motivo:
-					motivo === 'parte'
-						? m.chat_cambio_non_parte_motivo()
-						: m.chat_cambio_file_non_scritto_motivo()
-			})
+			conLaD(
+				m.chat_cambio_annuncio_errore({
+					chi,
+					da,
+					motivo:
+						motivo === 'parte'
+							? m.chat_cambio_non_parte_motivo()
+							: m.chat_cambio_file_non_scritto_motivo()
+				}),
+				chi
+			)
 		);
 	}
 
@@ -883,6 +945,7 @@ export class Turno {
 			)
 		};
 		this.#sessioni[chiave] = sessione;
+		this.vistoDelleAi = { ...this.vistoDelleAi, [chiave]: sessione.visto };
 		if (!this.aiUsate.includes(chiave)) this.aiUsate = [...this.aiUsate, chiave];
 		this.#p.onSessione?.(chiave, { ...sessione });
 	}
@@ -896,6 +959,7 @@ export class Turno {
 		const { motivo: _motivo, registro: _registro, ...resto } = p;
 		const nuovo: PassaggioInCorso = {
 			...resto,
+			riprova: true,
 			stato: this.streaming ? 'dopo-turno' : 'prepara',
 			ritorno: !!this.#sessioni[chiaveAi(sel)],
 			file: this.#puoScrivere()
@@ -938,7 +1002,8 @@ export class Turno {
 					: null;
 			}
 		});
-		await scrivi(cartella, nome, contenuto);
+		// la chiave è il pezzo dell'id nel nome: il lato Rust ci riconosce il file di prima e, se il titolo è cambiato, lo rinomina invece di lasciarlo
+		await scrivi(cartella, nome, contenuto, idDelFile(this.#p.chatKey ?? ''));
 		return `${cartella.replace(/[\\/]+$/, '')}/${percorsoDelFile(nome)}`;
 	}
 	/**
@@ -963,7 +1028,7 @@ export class Turno {
 	#chiHaRisposto(r: UiMessage): string {
 		const sel = r.scelta ? parseSelection(r.scelta) : null;
 		const chi = identita(sel ?? this.selezione);
-		return `${nomeConAccount(chi)} (${this.modelloDellaRisposta(r)})`;
+		return nomeConModello(nomeConAccount(chi), this.modelloDellaRisposta(r));
 	}
 
 	/** Il nome del modello di una risposta: quello che ha detto la CLI, se l'ha detto; se no quello scelto. */
@@ -1003,11 +1068,13 @@ export class Turno {
 			const ai: RigaCambioAi = {
 				chi: salvato?.chi ?? chi.nome,
 				account: salvato ? salvato.account : chi.account,
-				// con «Automatico» la riga dice il modello che ha risposto davvero, se lo si sa; se no quello che diceva quando è nata
+				// il nome che la riga diceva quando è nata, com'era: «Automatico» resta «Automatico» (non diventa il modello che ha risposto) e «GPT-6.3-Astra» non
+				// diventa «gpt-6.3-astra» in una chat riaperta prima che le CLI dicano i loro modelli. Senza (una domanda di prima) lo si ricava
 				modello:
-					automatico && risposta?.modello
+					salvato?.modello ??
+					(automatico && risposta?.modello
 						? this.modelloDellaRisposta(risposta)
-						: (salvato?.modello ?? this.#modelloDellaScelta(cambio.a)),
+						: this.#modelloDellaScelta(cambio.a)),
 				ritorno: !!domanda?.passaggio?.ritorno,
 				file: !!domanda?.passaggio?.file,
 				at: domanda?.passaggio?.at ?? domanda?.at
@@ -1140,6 +1207,14 @@ export class Turno {
 		});
 		$effect(() => {
 			ui.ai = this.ai;
+		});
+		// l'AI che ha lavorato davvero sui file (#345): quella dell'ultima risposta, non quella scelta per la prossima richiesta
+		$effect(() => {
+			const ultima = this.messages.findLast((x) => x.role === 'assistant');
+			ui.aiDelLavoro = ultima ? this.aiDelTurno(undefined, ultima) : null;
+			return () => {
+				ui.aiDelLavoro = null;
+			};
 		});
 		// La storia della chat, nell'Attività, chiede le stesse cose della chat (#381): la stessa conferma, le stesse
 		// funzioni.
@@ -1626,6 +1701,7 @@ export class Turno {
 				// arriva all'inizio del turno, prima della risposta: la si ricorda e la si mette sulla risposta
 				this.#modelloTurno = e.model;
 				this.modelloInUso = startupState.nomeDalleCli(e.model) ?? nomeDelModello(e.model);
+				this.#modelloDi = this.#chiaveSessione;
 				if (this.#turnAssistantIdx >= 0) this.messages[this.#turnAssistantIdx]!.modello = e.model;
 				break;
 			case 'done': {
@@ -2213,6 +2289,8 @@ export class Turno {
 					routing = { ...routing, model: scelto.id };
 					this.#modelloTurno = scelto.id;
 					this.modelloInUso = scelto.nome;
+					// la chiave di questa scelta, adesso che la domanda c'è (prima della domanda la scelta di una chat col modello fissato non è ancora la sua)
+					this.#modelloDi = chiaveAi(sel);
 					if (this.#turnAssistantIdx >= 0)
 						this.messages[this.#turnAssistantIdx]!.modello = scelto.id;
 				}

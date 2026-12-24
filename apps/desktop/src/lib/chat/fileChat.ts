@@ -103,8 +103,12 @@ const pulisci = (t: string, max: number): string =>
  */
 export function nomeDelFile(titolo: string, idChat: string): string {
 	const dalTitolo = pulisci(titolo, 40) || 'chat';
-	const dall = pulisci(idChat, 8) || 'x';
-	return `${dalTitolo}-${dall}`;
+	return `${dalTitolo}-${idDelFile(idChat)}`;
+}
+
+/** Il pezzo dell'id della chat che chiude il nome del file: è ciò che fa riconoscere il file della chat anche quando il titolo è cambiato. */
+export function idDelFile(idChat: string): string {
+	return pulisci(idChat, 8) || 'x';
 }
 
 /** Il percorso del file dentro la cartella del progetto, come lo conoscono i comandi dei file e l'AI. */

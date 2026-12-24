@@ -157,3 +157,17 @@ export function scendiInFondo(
 	};
 	requestAnimationFrame(passo);
 }
+
+/**
+ * La lista resta attaccata in fondo mentre qualcosa nasce o se ne va dentro di lei (#345): la riga del cambio d'AI che cresce, la carta «Resta poco» che si chiude, la riga
+ * di un cambio annullato. A ogni fotogramma si riporta in fondo, per `ms`: ciò che sta sopra segue il movimento di ciò che cambia, e la lista non sale per un
+ * fotogramma (il browser la riporta su quando l'altezza cala) per poi riscendere (giudizio dell'app, 9). Con meno movimento si porta in fondo una volta.
+ */
+export function tieniInFondo(el: HTMLElement, ms: number): void {
+	const fine = performance.now() + (ridotto() ? 0 : ms);
+	const passo = () => {
+		el.scrollTop = el.scrollHeight - el.clientHeight;
+		if (performance.now() < fine) requestAnimationFrame(passo);
+	};
+	requestAnimationFrame(passo);
+}

@@ -132,7 +132,7 @@ test('il file non si scrive: la chat resta com’era, la riga dice perché con �
 	const r = riga(page);
 	await expect(r).toHaveAttribute('data-stato', 'non-riuscito');
 	await expect(r).toContainText(
-		'Non ho potuto passare la chat a Antigravity. La chat resta con Claude.'
+		'Non ho potuto passare la chat ad Antigravity. La chat resta con Claude.'
 	);
 	await expect(r).toContainText(
 		'Non riesco a salvare la chat nel progetto'.replace(

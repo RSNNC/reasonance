@@ -40,6 +40,7 @@
 		scelto,
 		aiDellaChat,
 		usate = [],
+		conNovita = [],
 		sulleAi = false,
 		spazio = '',
 		inUso = '',
@@ -57,8 +58,13 @@
 		scelto: string;
 		/** La chiave dell'AI di una chat già cominciata (`sub`, `cli:codex`); assente = si sceglie qualunque AI. */
 		aiDellaChat?: string | undefined;
-		/** Le AI (e gli account) che hanno già lavorato nella chat, per chiave: dicono «riceve ciò che è successo intanto». */
+		/** Le AI (e gli account) che hanno già lavorato nella chat, per chiave. */
 		usate?: readonly string[];
+		/**
+		 * …e fra loro quelle che dalla loro ultima volta si sono perse qualcosa: solo loro dicono «riceve ciò che è successo intanto». Un'AI già usata a cui non manca
+		 * niente (si è scelta un'altra AI e non si è mandato niente) non dice niente: sarebbe una promessa falsa.
+		 */
+		conNovita?: readonly string[];
 		/** Il menu è stato aperto da «Continua con un'altra AI» (la carta «Resta poco», il limite): il fuoco va alla prima AI dopo quella in uso. */
 		sulleAi?: boolean;
 		/** Lo spazio della chat in parole («C'è ancora molto spazio in questa chat.»), quando si sa. */
@@ -323,7 +329,9 @@
 					><span><b>{f.nome}</b><StatoDellaRiga testo={stato(f)} ferma={!!fermaFino(f)} /></span
 					>{#if f.daAggiornare}<span class="menu__nota">{m.menu_chi_come_si_aggiorna()}</span
 						>{:else if f.daCollegare}<span class="menu__nota">{m.menu_chi_collega()}</span
-						>{:else if altrove}<span class="menu__nota"
+						>{:else if altrove && (!usate.includes(f.chiave) || conNovita.includes(f.chiave))}<span
+							class="menu__nota"
+							data-nota-chat
 							>{usate.includes(f.chiave)
 								? m.menu_chi_riceve_intanto()
 								: m.menu_chi_riceve_la_chat()}</span

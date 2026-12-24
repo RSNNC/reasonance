@@ -194,8 +194,12 @@ test('#350 chat cominciata: i modelli della sua AI si scelgono, le altre AI dico
 	await codex.click();
 	expect(onScegli).toHaveBeenLastCalledWith('cli:codex:default');
 
-	// un'AI che ha già lavorato nella chat dice che riceve solo ciò che è successo intanto
-	await screen.rerender({ aperto: true, usate: ['sub', 'cli:codex'] });
+	// un'AI che ha già lavorato nella chat, se intanto è successo qualcosa, dice che riceve solo quello; se non è successo niente non dice «intanto»
+	// (nessuna nota: la chat non ha niente da farle sapere)
+	await screen.rerender({ aperto: true, usate: ['sub', 'cli:codex'], conNovita: [] });
+	await expect.element(codex).not.toMatchTextContent(/intanto/);
+	await expect.element(codex).not.toMatchTextContent(/riceve le parti principali/);
+	await screen.rerender({ aperto: true, usate: ['sub', 'cli:codex'], conNovita: ['cli:codex'] });
 	await expect.element(codex).toMatchTextContent(/riceve ciò che è successo intanto/);
 	await expect
 		.element(screen.getByRole('button', { name: /^Groq/ }))

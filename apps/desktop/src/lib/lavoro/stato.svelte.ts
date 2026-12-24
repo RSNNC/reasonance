@@ -56,6 +56,8 @@ class StatoInterfaccia {
 	agenteLavora = $state(false);
 	/** Chi lavora nella chat aperta (il piede della colonna); lo scrive la conversazione. */
 	ai = $state<IdentitaAi | null>(null);
+	/** L'AI che ha lavorato davvero (l'ultima risposta): con un'altra AI scelta e nessuna risposta ancora, non è `ai`. Il riquadro della pagina dice «X ha lavorato sui file». */
+	aiDelLavoro = $state<IdentitaAi | null>(null);
 	/**
 	 * Le Impostazioni aperte, e su quale sezione; `diretta`: chiesta una sezione precisa. `chiave`: nella pagina della
 	 * chiave, il fornitore di una chiave già salvata (senza: «Aggiungi una chiave»).

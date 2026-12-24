@@ -41,7 +41,7 @@
 	} from '../../chat/turno.svelte';
 	import { mettiProgetto } from '../../file/contesto';
 	import { mostraNellaCartella } from '../../file/apri';
-	import { durata, ridotto, scendiInFondo } from '../../aspetto/movimento';
+	import { durata, ridotto, tieniInFondo } from '../../aspetto/movimento';
 	import { annuncia } from '../../annunci.svelte';
 	import { arrivoDellaCasa, primaVolta } from '../../aspetto/arrivo';
 	import {
@@ -52,7 +52,7 @@
 		tieniFermaLaCasa
 	} from '../../aspetto/passaggi';
 	import type { EsempiDellaCasa, StatoProgetto } from '../../lavoro/progetto';
-	import { esceInAltezza, sale } from '../../aspetto/transizioni';
+	import { esceInAltezza, quantoMancaAUscire, sale } from '../../aspetto/transizioni';
 	import * as ripristino from '../../file/ripristino.svelte';
 	import { ora as oraDi } from '../../chat/ore';
 	import Testata from './Testata.svelte';
@@ -812,19 +812,40 @@
 	/** La riga del passaggio in fondo alla chat, finché la domanda che la porta non c'è: nasce da una scelta, e sale come la gemella. */
 	const rigaInFondo = $derived.by(() => {
 		const r = turno.rigaDelPassaggio;
-		return r && (r.passaggio.stato !== 'prepara' || preparaVisibile) ? r : null;
+		// «Riprova»: la riga c'è già, e «Preparo…» si vede subito dentro di lei (sfuma al posto della scheda d'errore, non sparisce per tornare dopo un attimo)
+		return r && (r.passaggio.stato !== 'prepara' || preparaVisibile || r.passaggio.riprova)
+			? r
+			: null;
 	});
-	/** La lista scende in fondo con la riga, nello stesso tempo e con la stessa curva (non salta di colpo, non scorre per mezzo secondo da sé). */
+	/**
+	 * La lista resta in fondo mentre la riga nasce o se ne va (la riga cresce e si chiude in `--t-medio` e `--t-uscita`, con la loro curva): ciò che sta sopra scende e
+	 * sale piano insieme a lei, non salta di colpo (una chat corta) e non va su per un fotogramma per riscendere. Se la persona sta rileggendo più su non si tocca.
+	 */
 	let passaggioScendeFinoA = 0;
 	let rigaVista = false;
+	function tienilaInFondo(ms: number): void {
+		if (!lista || !agganciatoAlFondo) return;
+		passaggioScendeFinoA = performance.now() + ms + 100;
+		tieniInFondo(lista, ms + 60);
+	}
 	$effect(() => {
 		const c = !!rigaInFondo;
 		untrack(() => {
-			const nuova = c && !rigaVista;
+			const era = rigaVista;
 			rigaVista = c;
-			if (!nuova || !lista || !agganciatoAlFondo) return;
-			passaggioScendeFinoA = performance.now() + durata('--t-medio') + 100;
-			void tick().then(() => lista && scendiInFondo(lista));
+			if (c && !era) void tick().then(() => tienilaInFondo(durata('--t-medio')));
+			// la riga se ne va: il passaggio è stato annullato (si è tornati all'AI di prima senza mandare niente) o la domanda l'ha portata con sé
+			else if (!c && era) tienilaInFondo(durata('--t-uscita'));
+		});
+	});
+	// la carta «Resta poco» se ne va a cambio fatto: la lista non sale per un fotogramma per riscendere
+	let cartaVista = false;
+	$effect(() => {
+		const c = !!turno.avvisoQuotaAttivo && !turno.streaming;
+		untrack(() => {
+			const era = cartaVista;
+			cartaVista = c;
+			if (!c && era) tienilaInFondo(durata('--t-uscita'));
 		});
 	});
 	/** Il passaggio non riuscito cresce dopo che la lista è scesa: la riga resta tutta in vista sopra il campo. */
@@ -832,11 +853,28 @@
 		if (turno.passaggio?.stato !== 'non-riuscito' || !lista) return;
 		void tick().then(() => {
 			if (!lista) return;
-			scendiInFondo(lista);
+			tienilaInFondo(durata('--t-medio'));
 			lista
 				.querySelector<HTMLElement>('[data-cambio-ai][data-stato="non-riuscito"]')
 				?.scrollIntoView({ block: 'nearest' });
 		});
+	});
+	/**
+	 * Dopo un passaggio non riuscito il fuoco va a «Riprova» (giudizio dell'app, 10): il menu che si chiude lo riporta al nome dell'AI nella testata, e lo si prende dopo
+	 * che il menu è uscito. Solo se il fuoco era lì, nel menu o sul corpo della pagina: chi sta scrivendo (la richiesta è tornata nel campo) non lo perde.
+	 */
+	$effect(() => {
+		if (turno.passaggio?.stato !== 'non-riuscito') return;
+		const t = setTimeout(() => {
+			const a = document.activeElement;
+			if (a && a !== document.body && !a.closest('.testata__scelta, #menu-ai')) return;
+			lista
+				?.querySelector<HTMLElement>(
+					'[data-cambio-ai][data-stato="non-riuscito"] [data-riprova-cambio]'
+				)
+				?.focus({ preventScroll: true });
+		}, quantoMancaAUscire() + 80);
+		return () => clearTimeout(t);
 	});
 	/** A cambio fatto da «Continua con un'altra AI» il fuoco va al comando che ora serve: «Riprova la stessa domanda» nella scheda del limite. */
 	$effect(() => {
@@ -1349,6 +1387,7 @@
 	opzioni={turno.modelOptions}
 	scelto={turno.sceltoNelMenu}
 	usate={turno.aiUsate}
+	conNovita={turno.aiConNovita}
 	sulleAi={!!continuaDa}
 	aiDellaChat={turno.aiFissa ? turno.ai.chiave : undefined}
 	{spazio}

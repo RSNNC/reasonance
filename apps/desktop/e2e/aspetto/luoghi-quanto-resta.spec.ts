@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { expectNoPageA11yViolations } from '@reasonance/a11y/playwright';
 import { computer, type Computer } from '../personas/computer';
 import { controllaIlDisegno } from './controlli-skill';
-import { elenco, rigaChat } from '../aiuti';
+import { elenco, fissaLOra, rigaChat } from '../aiuti';
 
 /**
  * I luoghi di «quanto resta» (#354, `percorso-v1.8.39`): la misura nel menu «Chi lavora con te» (una finestra, due, quando resta poco, al
@@ -124,6 +124,7 @@ async function apri(
 	opz: Partial<Computer> = {},
 	ricordata?: Ricordata
 ) {
+	await fissaLOra(page);
 	await page.setViewportSize({ width: m.width, height: m.height });
 	await page.addInitScript(
 		({ t, r }) => {

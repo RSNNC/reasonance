@@ -44,8 +44,44 @@ fn cartella_vera(percorso: &Path) -> Result<(), String> {
 	}
 }
 
-/// Scrive il file della chat e dice dove sta, relativo al progetto (`.reasonance/chat/<nome>.md`).
-pub fn scrivi(cartella: &str, nome: &str, contenuto: &str) -> Result<String, String> {
+/// La chiave è il pezzo dell'id della chat che chiude il nome del file (`<titolo>-<chiave>.md`): minuscole, cifre e trattini, corta.
+fn chiave_valida(chiave: &str) -> bool {
+	!chiave.is_empty()
+		&& chiave.len() <= 16
+		&& chiave.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Il titolo della chat è cambiato (#345): il file di prima, quello che finisce con `-<chiave>.md` e ha un altro nome, diventa quello nuovo invece di restare
+/// accanto. Solo dentro `.reasonance/chat/`, e solo se il nome nuovo è libero; con più file con la stessa chiave si prende il primo per nome.
+fn rinomina_il_vecchio(dir: &Path, nome: &str, chiave: &str) {
+	if !chiave_valida(chiave) {
+		return;
+	}
+	let nuovo = dir.join(format!("{nome}.md"));
+	if nuovo.exists() {
+		return;
+	}
+	let fine = format!("-{chiave}.md");
+	let Ok(voci) = fs::read_dir(dir) else { return };
+	let mut vecchi: Vec<PathBuf> = voci
+		.flatten()
+		.filter(|v| v.file_type().is_ok_and(|t| t.is_file()))
+		.map(|v| v.path())
+		.filter(|p| {
+			p.file_name()
+				.and_then(|n| n.to_str())
+				.is_some_and(|n| n.ends_with(&fine) && !n.starts_with('.') && n != format!("{nome}.md"))
+		})
+		.collect();
+	vecchi.sort();
+	if let Some(vecchio) = vecchi.first() {
+		let _ = fs::rename(vecchio, &nuovo);
+	}
+}
+
+/// Scrive il file della chat e dice dove sta, relativo al progetto (`.reasonance/chat/<nome>.md`). `chiave` (anche vuota) fa riconoscere il file di prima
+/// se il titolo, e con lui il nome, è cambiato.
+pub fn scrivi(cartella: &str, nome: &str, contenuto: &str, chiave: &str) -> Result<String, String> {
 	if !nome_valido(nome) {
 		return Err(parola!("rust_files_fuori_dalla_cartella"));
 	}
@@ -63,6 +99,7 @@ pub fn scrivi(cartella: &str, nome: &str, contenuto: &str) -> Result<String, Str
 	if !dir.canonicalize().is_ok_and(|d| d.starts_with(&progetto)) {
 		return Err(parola!("rust_files_fuori_dalla_cartella"));
 	}
+	rinomina_il_vecchio(&dir, nome, chiave);
 	let relativo = format!("{RADICE}/{SOTTOCARTELLA}/{nome}.md");
 	let finale = dir.join(format!("{nome}.md"));
 	let provvisorio = dir.join(format!(".{nome}.md.{}.tmp", std::process::id()));
@@ -87,14 +124,20 @@ pub fn chat_file_scrivi(
 	cartella: String,
 	nome: String,
 	contenuto: String,
+	chiave: Option<String>,
 ) -> Result<String, String> {
 	crate::webview_guard::ensure_main(&webview)?;
-	scrivi(&cartella, &nome, &contenuto)
+	scrivi(&cartella, &nome, &contenuto, chiave.as_deref().unwrap_or(""))
 }
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	/// Senza chiave: come i file di prima, che non sapevano di poter essere rinominati.
+	fn scrivi3(cartella: &str, nome: &str, contenuto: &str) -> Result<String, String> {
+		scrivi(cartella, nome, contenuto, "")
+	}
 
 	struct Tmp(PathBuf);
 	impl Tmp {
@@ -117,7 +160,7 @@ mod tests {
 	#[test]
 	fn scrive_dentro_il_progetto_e_dice_dove() {
 		let t = Tmp::nuova("dove");
-		let rel = scrivi(t.s(), "pagina-ab12cd34", "# Pagina\n\nciao\n").unwrap();
+		let rel = scrivi3(t.s(), "pagina-ab12cd34", "# Pagina\n\nciao\n").unwrap();
 		assert_eq!(rel, ".reasonance/chat/pagina-ab12cd34.md");
 		assert_eq!(fs::read_to_string(t.0.join(&rel)).unwrap(), "# Pagina\n\nciao\n");
 	}
@@ -125,8 +168,8 @@ mod tests {
 	#[test]
 	fn riscrive_per_intero_e_non_lascia_file_provvisori() {
 		let t = Tmp::nuova("riscrive");
-		scrivi(t.s(), "x1", "primo contenuto, più lungo del secondo").unwrap();
-		scrivi(t.s(), "x1", "secondo").unwrap();
+		scrivi3(t.s(), "x1", "primo contenuto, più lungo del secondo").unwrap();
+		scrivi3(t.s(), "x1", "secondo").unwrap();
 		assert_eq!(fs::read_to_string(t.0.join(".reasonance/chat/x1.md")).unwrap(), "secondo");
 		let nomi: Vec<String> = fs::read_dir(t.0.join(".reasonance/chat"))
 			.unwrap()
@@ -140,19 +183,19 @@ mod tests {
 	fn il_nome_non_e_mai_un_percorso() {
 		let t = Tmp::nuova("nome");
 		for cattivo in ["", "../fuori", "a/b", "a\\b", ".nascosto", "-no", "Maiuscola", "con.punto", "a b", "è", &"x".repeat(81)] {
-			assert!(scrivi(t.s(), cattivo, "x").is_err(), "{cattivo:?} dovrebbe essere rifiutato");
+			assert!(scrivi3(t.s(), cattivo, "x").is_err(), "{cattivo:?} dovrebbe essere rifiutato");
 		}
 		assert!(!t.0.join(".reasonance").exists(), "un nome rifiutato non crea niente");
-		assert!(scrivi(t.s(), &"x".repeat(80), "x").is_ok());
+		assert!(scrivi3(t.s(), &"x".repeat(80), "x").is_ok());
 	}
 
 	#[test]
 	fn la_cartella_deve_esserci() {
-		assert!(scrivi("/non/c/e/proprio", "x", "x").is_err());
+		assert!(scrivi3("/non/c/e/proprio", "x", "x").is_err());
 		let t = Tmp::nuova("filetto");
 		let file = t.0.join("un-file");
 		fs::write(&file, "x").unwrap();
-		assert!(scrivi(file.to_str().unwrap(), "x", "x").is_err());
+		assert!(scrivi3(file.to_str().unwrap(), "x", "x").is_err());
 	}
 
 	#[cfg(unix)]
@@ -163,13 +206,13 @@ mod tests {
 		let fuori = Tmp::nuova("fuori-altrove");
 		// `.reasonance` è un collegamento a un'altra cartella
 		symlink(&fuori.0, t.0.join(".reasonance")).unwrap();
-		assert!(scrivi(t.s(), "x", "segreto").is_err());
+		assert!(scrivi3(t.s(), "x", "segreto").is_err());
 		assert!(fs::read_dir(&fuori.0).unwrap().next().is_none(), "fuori dal progetto non si scrive");
 		// e così `.reasonance/chat`
 		let u = Tmp::nuova("fuori2");
 		fs::create_dir(u.0.join(".reasonance")).unwrap();
 		symlink(&fuori.0, u.0.join(".reasonance/chat")).unwrap();
-		assert!(scrivi(u.s(), "x", "segreto").is_err());
+		assert!(scrivi3(u.s(), "x", "segreto").is_err());
 		assert!(fs::read_dir(&fuori.0).unwrap().next().is_none());
 	}
 
@@ -183,7 +226,7 @@ mod tests {
 		fs::write(&bersaglio, "mio").unwrap();
 		fs::create_dir_all(t.0.join(".reasonance/chat")).unwrap();
 		symlink(&bersaglio, t.0.join(".reasonance/chat/x.md")).unwrap();
-		scrivi(t.s(), "x", "nuovo").unwrap();
+		scrivi3(t.s(), "x", "nuovo").unwrap();
 		assert_eq!(fs::read_to_string(&bersaglio).unwrap(), "mio", "il file puntato non si tocca");
 		assert_eq!(fs::read_to_string(t.0.join(".reasonance/chat/x.md")).unwrap(), "nuovo");
 	}
@@ -193,9 +236,9 @@ mod tests {
 		let t = Tmp::nuova("git");
 		fs::create_dir_all(t.0.join(".git/info")).unwrap();
 		fs::write(t.0.join(".gitignore"), "node_modules/\n").unwrap();
-		scrivi(t.s(), "a", "1").unwrap();
-		scrivi(t.s(), "a", "2").unwrap();
-		scrivi(t.s(), "b", "3").unwrap();
+		scrivi3(t.s(), "a", "1").unwrap();
+		scrivi3(t.s(), "a", "2").unwrap();
+		scrivi3(t.s(), "b", "3").unwrap();
 		let exclude = fs::read_to_string(t.0.join(".git/info/exclude")).unwrap();
 		assert_eq!(exclude.matches("**/.reasonance/\n").count(), 1, "una riga sola, anche scrivendo più volte");
 		assert_eq!(fs::read_to_string(t.0.join(".gitignore")).unwrap(), "node_modules/\n");
@@ -204,8 +247,45 @@ mod tests {
 	#[test]
 	fn senza_git_non_si_fa_altro() {
 		let t = Tmp::nuova("senza-git");
-		scrivi(t.s(), "a", "1").unwrap();
+		scrivi3(t.s(), "a", "1").unwrap();
 		assert!(!t.0.join(".git").exists());
 		assert!(!t.0.join(".gitignore").exists());
+	}
+
+	#[test]
+	fn se_il_titolo_cambia_il_file_di_prima_si_rinomina_e_non_resta_accanto() {
+		let t = Tmp::nuova("rinomina");
+		scrivi(t.s(), "vecchio-titolo-ab12cd34", "# Vecchio\n\nprimo\n", "ab12cd34").unwrap();
+		let rel = scrivi(t.s(), "nuovo-titolo-ab12cd34", "# Nuovo\n\nsecondo\n", "ab12cd34").unwrap();
+		assert_eq!(rel, ".reasonance/chat/nuovo-titolo-ab12cd34.md");
+		let nomi: Vec<String> = fs::read_dir(t.0.join(".reasonance/chat"))
+			.unwrap()
+			.flatten()
+			.map(|v| v.file_name().to_string_lossy().into_owned())
+			.collect();
+		assert_eq!(nomi, vec!["nuovo-titolo-ab12cd34.md".to_string()], "il vecchio non resta: {nomi:?}");
+		assert_eq!(fs::read_to_string(t.0.join(&rel)).unwrap(), "# Nuovo\n\nsecondo\n");
+	}
+
+	#[test]
+	fn la_chiave_riconosce_solo_i_file_della_stessa_chat() {
+		let t = Tmp::nuova("rinomina-altre");
+		scrivi(t.s(), "altra-chat-99999999", "altra", "99999999").unwrap();
+		scrivi(t.s(), "nuovo-titolo-ab12cd34", "mia", "ab12cd34").unwrap();
+		assert!(t.0.join(".reasonance/chat/altra-chat-99999999.md").exists(), "il file di un'altra chat non si tocca");
+		assert!(t.0.join(".reasonance/chat/nuovo-titolo-ab12cd34.md").exists());
+		// una chiave non valida, o vuota, non rinomina niente
+		scrivi(t.s(), "terzo-ab12cd34", "x", "AB 12").unwrap();
+		assert!(t.0.join(".reasonance/chat/nuovo-titolo-ab12cd34.md").exists());
+	}
+
+	#[test]
+	fn il_nome_nuovo_gia_occupato_non_si_sovrascrive_con_il_vecchio() {
+		let t = Tmp::nuova("rinomina-occupato");
+		scrivi(t.s(), "a-ab12cd34", "a", "ab12cd34").unwrap();
+		fs::write(t.0.join(".reasonance/chat/b-ab12cd34.md"), "b").unwrap();
+		scrivi(t.s(), "b-ab12cd34", "nuovo b", "ab12cd34").unwrap();
+		assert_eq!(fs::read_to_string(t.0.join(".reasonance/chat/b-ab12cd34.md")).unwrap(), "nuovo b");
+		assert!(t.0.join(".reasonance/chat/a-ab12cd34.md").exists(), "se il nome nuovo c'è già, il vecchio resta com'è");
 	}
 }

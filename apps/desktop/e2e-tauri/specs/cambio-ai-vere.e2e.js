@@ -349,6 +349,10 @@ function motivoDelSalto() {
 			const prima = await laChat();
 			const titolo = prima.title;
 			const sessioniPrima = JSON.parse(JSON.stringify(prima.sessioni));
+			// le righe com'erano prima del riavvio: dopo, uguali (giudizio dell'app, 4: «GPT-6.3-Astra» diventava «gpt-6.3-astra» e «Automatico» «Opus 5.6»)
+			const righePrima = [];
+			for (const r of await $$('[data-cambio-ai]')) righePrima.push(await testo(r));
+			registra('riavvio', { righePrima });
 			// un'altra vita dell'app: il processo si chiude e se ne apre uno nuovo, con le stesse chat su disco
 			await browser.reloadSession();
 			await campo();
@@ -363,6 +367,8 @@ function motivoDelSalto() {
 			expect(righe[0]).toContain('Da qui risponde Codex');
 			expect(righe[1]).toContain('Da qui risponde Lumo');
 			expect(righe[2]).toContain('Da qui risponde di nuovo Claude');
+			// lo stesso nome del modello, lo stesso livello: la riga che si riapre dice ciò che diceva
+			expect(righe.slice(0, 3)).toEqual(righePrima.slice(0, 3));
 			await scatta('06-chat-riaperta', '#turni');
 			// la chat riaperta è con l'ultima AI, e a Codex si torna con la sua sessione, mai con quella di Claude
 			await passaA('cli:codex', 'Codex');

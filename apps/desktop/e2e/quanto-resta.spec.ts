@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { computer, type Computer } from './personas/computer';
-import { campo, log } from './aiuti';
+import { campo, fissaLOra, log } from './aiuti';
 import { apriLaTuaAi, erroriDellaPagina, menuChiLavora } from './personas/percorsi';
 
 // #354 (`percorso-v1.8.39`): quanto resta dell'abbonamento, e quanto costa una risposta. Il computer finto recita ciò che dicono le CLI
@@ -40,6 +40,7 @@ const SOLO_CLAUDE = (limiti: NonNullable<Computer['limitiClaude']>): Computer =>
 
 async function apri(page: Page, c: Computer): Promise<string[]> {
 	const errori = erroriDellaPagina(page);
+	await fissaLOra(page);
 	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
 	await computer(page, c);
 	await page.goto('/');

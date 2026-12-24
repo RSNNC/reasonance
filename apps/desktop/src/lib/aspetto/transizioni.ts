@@ -136,27 +136,47 @@ export function sale(nodo: Element): TransitionConfig {
 	};
 }
 
+/** Lo spazio che la lista lascia fra un elemento e l'altro (`gap`): quando un elemento nasce o se ne va, il suo spazio nasce o se ne va con lui. */
+function spazioFraGliElementi(nodo: Element): number {
+	const lista = nodo.parentElement;
+	return lista ? parseFloat(getComputedStyle(lista).rowGap) || 0 : 0;
+}
+
 /**
  * Una riga della conversazione che nasce da un gesto (la riga del cambio d'AI, #345, `percorso-v1.8.45`): sale e sfuma come la riga del cambio di modello, in `--t-medio`
- * (300 ms) con `--curva-entrata`: la riga è alta tre righe e la lista scende di più, e con `--t-entrata` tutto durava più del doppio della gemella.
+ * (300 ms) con `--curva-entrata`: la riga è alta tre righe e la lista scende di più, e con `--t-entrata` tutto durava più del doppio della gemella. Anche l'altezza
+ * (e lo spazio fra gli elementi) cresce da zero nello stesso tempo: in una chat corta, che sta in fondo e non scorre, il turno sopra non salta di colpo di
+ * un'altezza intera (giudizio dell'app, 8) ma sale con la riga. `flex-shrink: 0`: la lista è una colonna che scorre, e un elemento con `overflow: hidden` ha l'altezza
+ * minima zero e la colonna lo stringerebbe in un fotogramma fino a far sparire lo scorrimento (la lista saltava di quanto scorreva).
  */
 export function saleMedio(nodo: Element): TransitionConfig {
 	const t = durata('--t-medio', nodo);
 	const su = spostamento('--spostamento-entrata', nodo);
 	const c = curva('--curva-entrata', nodo);
+	// l'altezza cresce con la curva dell'uscita al contrario: se nello stesso momento se ne va una carta («Resta poco» a cambio fatto) la lista non sale per scendere
+	// (la riga cresceva con `--curva-entrata`, veloce all'inizio, e la carta si chiudeva piano: ciò che sta sopra andava su di una quarantina di px e poi giù; giudizio
+	// dell'app, 9). Con la stessa curva, una cresce di quanto l'altra cala e la lista fa un tratto solo.
+	const via = curva('--curva-sfuma-via', nodo);
+	const alto = nodo.getBoundingClientRect().height;
+	const spazio = spazioFraGliElementi(nodo);
 	return {
 		duration: t,
 		css: (p) => {
 			const v = c(p);
+			const h = 1 - via(1 - p);
 			const y = (1 - v) * su;
-			return `opacity: ${v};${y ? ` transform: translateY(${y}px);` : ''}`;
+			return (
+				`opacity: ${v}; overflow: hidden; flex-shrink: 0; height: ${alto * h}px; margin-top: ${-spazio * (1 - h)}px;` +
+				(y ? ` transform: translateY(${y}px);` : '')
+			);
 		}
 	};
 }
 
 /**
- * Una carta che se ne va perché ciò che diceva non vale più («Resta poco» a cambio fatto, #345): l'altezza e l'opacità scendono insieme, in `--t-uscita` con `--curva-sfuma-via`,
- * e lo spazio che occupava si chiude (i margini e i riempimenti con lei). Nessuno spostamento: sfuma sul posto.
+ * Una riga o una carta che se ne va perché ciò che diceva non vale più («Resta poco» a cambio fatto, la riga di un cambio annullato, #345): l'altezza e l'opacità
+ * scendono insieme, in `--t-uscita` con `--curva-sfuma-via`, e lo spazio che occupava si chiude (i margini, i riempimenti e lo spazio fra gli elementi della lista
+ * con lei). Nessuno spostamento: sfuma sul posto, e ciò che sta sopra scende piano invece di saltare.
  */
 export function esceInAltezza(nodo: Element): TransitionConfig {
 	const t = durata('--t-uscita', nodo);
@@ -166,13 +186,14 @@ export function esceInAltezza(nodo: Element): TransitionConfig {
 	const stile = getComputedStyle(el);
 	const margine = [parseFloat(stile.marginTop) || 0, parseFloat(stile.marginBottom) || 0];
 	const riempimento = [parseFloat(stile.paddingTop) || 0, parseFloat(stile.paddingBottom) || 0];
+	const spazio = spazioFraGliElementi(nodo);
 	return {
 		duration: t,
 		css: (p) => {
 			const v = c(p);
 			return (
-				`overflow: hidden; opacity: ${v}; height: ${alto * v}px; ` +
-				`margin-top: ${margine[0]! * v}px; margin-bottom: ${margine[1]! * v}px; ` +
+				`overflow: hidden; flex-shrink: 0; opacity: ${v}; height: ${alto * v}px; ` +
+				`margin-top: ${margine[0]! * v - spazio * (1 - v)}px; margin-bottom: ${margine[1]! * v}px; ` +
 				`padding-top: ${riempimento[0]! * v}px; padding-bottom: ${riempimento[1]! * v}px;`
 			);
 		}

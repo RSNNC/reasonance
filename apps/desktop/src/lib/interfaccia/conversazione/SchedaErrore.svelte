@@ -7,7 +7,9 @@
 	uno solo si sente: `.ora--testo`, turno.css).
 -->
 <script lang="ts">
+	import { tick, untrack } from 'svelte';
 	import { arriva } from '../../aspetto/arrivo';
+	import { durata, ridotto, token } from '../../aspetto/movimento';
 	import { ora as oraDi, quandoPreciso } from '../../chat/ore';
 	import { ui } from '../../lavoro/stato.svelte';
 	import { registraErrore, voce } from '../../registro.svelte';
@@ -66,6 +68,58 @@
 				?.focus({ preventScroll: true });
 	}
 
+	/**
+	 * I comandi cambiano sfumando (`--t-breve` fuori, `--t-breve` dentro), come nel percorso (`dopoIlCambio`): al limite, scelta un'altra AI, «Continua con un'altra
+	 * AI» se ne va e «Riprova la stessa domanda» diventa il primo (#345, giudizio dell'app, 5). Ciò che si vede segue ciò che le proprietà dicono, dopo la sfumata;
+	 * i gesti vanno sempre alle proprietà di adesso.
+	 */
+	const comeSono = () => ({
+		primo: primo?.nome ?? '',
+		altro: altro?.nome ?? '',
+		riprova: !!riprova,
+		riprovaPrimario,
+		riprovaDiscreto
+	});
+	let visti = $state.raw(untrack(comeSono));
+	let comandiEl = $state<HTMLElement>();
+	let sfumando = false;
+	let voluti = untrack(comeSono);
+	const diversi = (a: ReturnType<typeof comeSono>, b: ReturnType<typeof comeSono>) =>
+		JSON.stringify(a) !== JSON.stringify(b);
+	function cambiano(): void {
+		if (!diversi(visti, voluti)) return;
+		if (ridotto() || !comandiEl) {
+			visti = voluti;
+			return;
+		}
+		const nellaScheda = comandiEl.contains(document.activeElement);
+		sfumando = true;
+		comandiEl.animate([{ opacity: 1 }, { opacity: 0 }], {
+			duration: durata('--t-breve'),
+			easing: token('--curva-sfuma-via')
+		});
+		setTimeout(() => {
+			visti = voluti;
+			void tick().then(() => {
+				comandiEl?.animate([{ opacity: 0 }, { opacity: 1 }], {
+					duration: durata('--t-breve'),
+					easing: token('--curva-dissolvenza')
+				});
+				sfumando = false;
+				if (nellaScheda && !comandiEl?.contains(document.activeElement))
+					comandiEl?.querySelector<HTMLElement>('.comando')?.focus({ preventScroll: true });
+				cambiano();
+			});
+		}, durata('--t-breve'));
+	}
+	$effect(() => {
+		const adesso = comeSono();
+		untrack(() => {
+			voluti = adesso;
+			if (!sfumando) cambiano();
+		});
+	});
+
 	/** Una chat di un'altra volta: la riga non c'è più (il registro vive in memoria), la si scrive adesso. */
 	let scritta: number | null = null;
 	function dettagli(): void {
@@ -86,30 +140,30 @@
 
 <div class="errore-scheda" role="alert" use:scheda>
 	<p><b>{titolo}</b> {frase}{@render ora(true)}</p>
-	<div class="errore-scheda__comandi">
-		{#if riprova && riprovaPrimario}
+	<div class="errore-scheda__comandi" bind:this={comandiEl}>
+		{#if visti.riprova && visti.riprovaPrimario}
 			<button
 				type="button"
 				class="comando comando--primario"
 				data-riprova-primario
-				onclick={riprova}>{m.conversazione_errore_riprova()}</button
+				onclick={() => riprova?.()}>{m.conversazione_errore_riprova()}</button
 			>
 		{/if}
-		{#if primo}
+		{#if visti.primo}
 			<button
 				type="button"
 				class="comando comando--primario"
-				onclick={(e) => primo.fa(e.currentTarget)}>{primo.nome}</button
+				onclick={(e) => primo?.fa(e.currentTarget)}>{visti.primo}</button
 			>
 		{/if}
-		{#if altro}
-			<button type="button" class="comando" onclick={altro.fa}>{altro.nome}</button>
+		{#if visti.altro}
+			<button type="button" class="comando" onclick={() => altro?.fa()}>{visti.altro}</button>
 		{/if}
-		{#if riprova && !riprovaPrimario}
+		{#if visti.riprova && !visti.riprovaPrimario}
 			<button
 				type="button"
-				class={['comando', riprovaDiscreto && 'comando--discreto']}
-				onclick={riprova}>{m.conversazione_errore_riprova()}</button
+				class={['comando', visti.riprovaDiscreto && 'comando--discreto']}
+				onclick={() => riprova?.()}>{m.conversazione_errore_riprova()}</button
 			>
 		{/if}
 		<button type="button" class="comando comando--discreto" onclick={dettagli}

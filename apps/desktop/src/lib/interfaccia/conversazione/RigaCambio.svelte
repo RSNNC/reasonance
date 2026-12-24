@@ -11,8 +11,9 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import { durata, ridotto, token } from '../../aspetto/movimento';
-	import { saleMedio } from '../../aspetto/transizioni';
+	import { esceInAltezza, saleMedio } from '../../aspetto/transizioni';
 	import {
+		conLaD,
 		fraseDelCambio,
 		legaIPunti,
 		ricevutoDella,
@@ -68,34 +69,48 @@
 			});
 	}
 
+	type Visto = typeof visto;
+	const uguali = (a: Visto, b: Visto): boolean =>
+		a.stato === b.stato &&
+		a.da === b.da &&
+		a.motivo === b.motivo &&
+		JSON.stringify(a.riga) === JSON.stringify(b.riga);
+
+	/**
+	 * I cambi dentro la riga sfumano uno dopo l'altro (`--t-breve` fuori, `--t-breve` dentro), e se mentre sfuma ne arriva un altro («Preparo…» che diventa subito «fatto»)
+	 * si mostra l'ultimo, senza fermarsi su quello di mezzo. Così «Riprova» sfuma dentro la stessa riga (la scheda d'errore non sparisce di colpo: giudizio
+	 * dell'app, 3) e due cambi ravvicinati non si accavallano.
+	 */
+	let sfumando = false;
+	let voluto: Visto = untrack(() => visto);
+	function cambia(): void {
+		if (uguali(visto, voluto)) return;
+		// il fuoco era su un comando che sta per cambiare («Riprova»): resta sulla riga e lo si ridà al comando nuovo
+		const nellaRiga = !!radice?.contains(document.activeElement);
+		if (ridotto() || !chiRiga) {
+			visto = voluto;
+			return;
+		}
+		sfumando = true;
+		animaDentro(1, 0);
+		setTimeout(() => {
+			visto = voluto;
+			void tick().then(() => {
+				animaDentro(0, 1);
+				sfumando = false;
+				if (nellaRiga && visto.stato === 'non-riuscito')
+					radice
+						?.querySelector<HTMLElement>('[data-riprova-cambio]')
+						?.focus({ preventScroll: true });
+				cambia();
+			});
+		}, durata('--t-breve'));
+	}
 	$effect(() => {
-		const prossimo = { stato, riga, da, ...(motivo ? { motivo } : {}) };
+		const prossimo: Visto = { stato, riga, da, ...(motivo ? { motivo } : {}) };
 		untrack(() => {
-			const prima = visto;
-			if (
-				prima.stato === prossimo.stato &&
-				prima.da === prossimo.da &&
-				prima.motivo === prossimo.motivo &&
-				JSON.stringify(prima.riga) === JSON.stringify(prossimo.riga)
-			)
-				return;
-			// il fuoco era su un comando che sta per cambiare («Riprova»): resta sulla riga e lo si ridà al comando nuovo
-			const nellaRiga = !!radice?.contains(document.activeElement);
-			if (ridotto() || !chiRiga) {
-				visto = prossimo;
-				return;
-			}
-			animaDentro(1, 0);
-			setTimeout(() => {
-				visto = prossimo;
-				void tick().then(() => {
-					animaDentro(0, 1);
-					if (nellaRiga && prossimo.stato === 'non-riuscito')
-						radice
-							?.querySelector<HTMLElement>('[data-riprova-cambio]')
-							?.focus({ preventScroll: true });
-				});
-			}, durata('--t-breve'));
+			voluto = prossimo;
+			if (!sfumando) cambia();
 		});
 	});
 
@@ -118,8 +133,15 @@
 		pezzi(fraseDelCambio(visto.riga, { chi: SEGNI[0], account: SEGNI[1], modello: SEGNI[2] }))
 	);
 	const nonParte = $derived(pezzi(m.chat_cambio_non_parte({ chi: SEGNI[0], da: visto.da })));
+	// «Non ho potuto passare la chat ad Antigravity» (giudizio dell'app, 6): la regola dell'italiano, senza una chiave nuova
 	const nonScritto = $derived(
-		pezzi(m.chat_cambio_file_non_scritto({ chi: SEGNI[0], da: visto.da }))
+		pezzi(
+			conLaD(
+				m.chat_cambio_file_non_scritto({ chi: SEGNI[0], da: visto.da }),
+				visto.riga.chi,
+				SEGNI[0]
+			)
+		)
 	);
 	const errore = $derived(visto.motivo === 'file' ? nonScritto : nonParte);
 </script>
@@ -146,6 +168,7 @@
 	aria-busy={visto.stato === 'prepara' ? 'true' : undefined}
 	bind:this={radice}
 	in:entra
+	out:esceInAltezza
 >
 	<span class="evento-riga__chi" bind:this={chiRiga}
 		>{#if visto.stato === 'prepara'}<span class="evento-riga__attesa"

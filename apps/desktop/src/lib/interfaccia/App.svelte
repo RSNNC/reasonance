@@ -523,7 +523,7 @@
 						bind:this={pagina}
 						store={previewStore}
 						cartella={finestra.risultatoCartella}
-						nomeAi={finestra.ai.nome}
+						nomeAi={finestra.aiDelLavoro.nome}
 						lavora={ui.agenteLavora}
 						senzaStrumenti={finestra.senzaStrumenti}
 						devSuggestion={finestra.devSuggestion}

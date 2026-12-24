@@ -5,6 +5,7 @@
  */
 import { ricevutoDi, type PassaggioSalvato, type Ricevuto } from './types';
 import { m } from '../paraglide/messages.js';
+import { getLocale } from '../paraglide/runtime.js';
 
 /** Che cosa dice la riga: chi risponde da qui (AI, account se ce n'è più d'uno, modello) e che cosa ha ricevuto. */
 export interface RigaCambioAi {
@@ -49,6 +50,26 @@ export function fraseDelCambio(
 			: m.chat_cambio_da_qui_risponde_account(conto);
 	}
 	return r.ritorno ? m.chat_cambio_di_nuovo(base) : m.chat_cambio_da_qui_risponde(base);
+}
+
+/**
+ * «Ad» davanti a un nome che comincia per a (#345, giudizio dell'app, 6): le parole definitive dicono «a {chi}» («Non ho potuto passare la chat a
+ * {chi}», «Il passaggio a {chi}»), e con «Antigravity» si legge «a Antigravity». È una regola dell'italiano, non una frase: si applica a ciò che esce dal
+ * messaggio, solo in italiano, senza chiavi nuove (come `scriviA` per «Scrivi ad Antigravity…»). `segno` è ciò che sta al posto del nome nella frase
+ * (il nome stesso, o il segno dove la frase si spezza per il grassetto).
+ */
+export function conLaD(frase: string, chi: string, segno: string = chi): string {
+	if (getLocale() !== 'it' || !/^[aA]/.test(chi)) return frase;
+	return frase.replace(` a ${segno}`, ` ad ${segno}`);
+}
+
+/**
+ * L'AI col suo modello, per il file della chat e per la nota all'AI nuova: «Claude (Opus 5.5)». Se il nome ha già le parentesi («Lumo (Proton)») il
+ * modello entra dentro le stesse («Lumo (Proton, Apertus 1.5)»), non in una seconda.
+ */
+export function nomeConModello(nome: string, modello: string): string {
+	const dentro = /^(.*) \((.*)\)$/.exec(nome);
+	return dentro ? `${dentro[1]} (${dentro[2]}, ${modello})` : `${nome} (${modello})`;
 }
 
 /** Il «·» fra AI, account e modello sta con la parola prima, con uno spazio che non va a capo (giudizio, 8): mai un punto in testa a una riga. */

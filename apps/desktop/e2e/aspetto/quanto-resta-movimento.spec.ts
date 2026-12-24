@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { computer, type Computer } from '../personas/computer';
-import { campo, log } from '../aiuti';
+import { campo, fissaLOra, log } from '../aiuti';
 
 // Il movimento di «quanto resta» (#354, `percorso-v1.8.39`; progetto «movimento-pieno» di playwright.config.ts): una misura nuova mentre il menu
 // «Chi lavora con te» è aperto. Si guarda ciò che si vede, fotogramma per fotogramma, sulla pagina vera:
@@ -30,6 +30,7 @@ const COMPUTER = (limiti: NonNullable<Computer['limitiClaude']>): Computer => ({
 });
 
 async function apri(page: Page, c: Computer): Promise<void> {
+	await fissaLOra(page);
 	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
 	await computer(page, c);
 	await page.goto('/');

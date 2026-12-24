@@ -114,3 +114,11 @@ export const inMs = (v: string): number => {
 /** Una curva comunque sia scritta: senza spazi e coi numeri interi (`cubic-bezier(.22, 1,.36,1)` = `cubic-bezier(0.22,1,0.36,1)`). */
 export const curvaNorma = (c: string): string =>
 	c.replace(/\s+/g, '').replace(/-?\d*\.?\d+/g, (n) => String(parseFloat(n)));
+
+/**
+ * Un'ora del giorno fissa per le prove che dicono un'ora («ferma fino alle 10:42», «domani alle 8»): a una certa ora della notte il rinnovo cade «domani»
+ * e le parole cambiano, e la prova dava rosso solo se la macchina la faceva a quell'ora. L'orologio della pagina parte da qui (10:00 di un giorno
+ * feriale, ora locale) e poi scorre come sempre: le attese vere restano vere. Va chiamato prima degli script che leggono `Date.now()` e prima di `goto`.
+ */
+export const ORA_FISSA = new Date(2026, 11, 24, 10, 0, 0);
+export const fissaLOra = (page: Page) => page.clock.install({ time: ORA_FISSA });

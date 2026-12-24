@@ -37,6 +37,17 @@
    Regole che mancano ai fogli copiati (di sola lettura, `ORIGINE.json`): qui con i soli token, perché le correzioni non
    aspettino il prossimo porting. Ognuna dice a quale difetto risponde; quando il disegno la avrà nel suo foglio, si toglie da qui. */
 
+/* #345 (giudizio dell'app, 7): la nota «riceve le parti principali della chat» è più lunga di «apre una chat nuova» e stringeva la colonna dello stato («pronta · il tuo /
+   account / Google» su tre righe). Va sotto lo stato, a tutta riga, e lo stato torna a una o due righe. Da portare nel disegno (`menu.css`). */
+.menu__voce:has(> .menu__nota[data-nota-chat]) {
+	flex-wrap: wrap;
+	column-gap: var(--s-3);
+}
+.menu__voce > .menu__nota[data-nota-chat] {
+	flex: 1 0 100%;
+	white-space: normal;
+}
+
 /* a P2: «Impostazioni» spento nel benvenuto: `.comando[disabled]` (0,2,0) vince su `.comando--discreto` e gli dava il bordo della
    linea, così il comando spento si vedeva più di uno acceso. Resta discreto anche spento. */
 .comando--discreto[disabled] {

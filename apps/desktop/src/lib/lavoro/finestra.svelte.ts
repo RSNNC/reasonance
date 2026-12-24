@@ -82,6 +82,8 @@ export class Finestra {
 	ai = $derived.by(
 		() => ui.ai ?? identita(this.store.current?.modelSel ?? parseSelection('sub:default'))
 	);
+	/** L'AI che ha lavorato davvero sui file (#345): quella dell'ultima risposta; senza risposte, quella scelta. */
+	aiDelLavoro = $derived.by(() => ui.aiDelLavoro ?? this.ai);
 
 	// ---------- L'anteprima e il suo server ----------
 	readonly previewStore = createPreviewStore();
@@ -448,7 +450,7 @@ export class Finestra {
 		return {
 			sorgente: s ? { value: s.value, label: s.label } : null,
 			giro: this.previewStore.giroRicarica,
-			nomeAi: this.ai.nome,
+			nomeAi: this.aiDelLavoro.nome,
 			lavora: ui.agenteLavora,
 			cartella: this.store.current?.projectDir ?? '',
 			comando: this.devSuggestion?.commandLine ?? '',
