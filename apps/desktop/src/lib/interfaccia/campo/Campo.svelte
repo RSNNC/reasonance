@@ -97,6 +97,7 @@
 				},
 				{
 					fuoco: () => testo?.focus(),
+					durataDellAvviso: () => durata('--t-avviso'),
 					dopoIlMessaggio: () =>
 						new Promise<void>((ok) => setTimeout(ok, ridotto() ? 0 : durata('--t-rapido'))),
 					fuocoInFondo: (opzioni) => {

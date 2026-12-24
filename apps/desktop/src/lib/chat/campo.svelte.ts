@@ -31,7 +31,6 @@ import {
 } from './attachments';
 import { chiLeggeLeImmagini } from './modelSelection';
 import { ui } from '../lavoro/stato.svelte';
-import { durata } from '../aspetto/movimento';
 import { m } from '../paraglide/messages.js';
 
 /** Ciò che il campo riceve dalla conversazione. Si leggono sempre da qui: con i getter restano vivi. */
@@ -64,6 +63,8 @@ export interface AgganciCampo {
 	 * piene, una nella chat e una nel campo. Senza questo aggancio (o con meno movimento) arrivano subito.
 	 */
 	dopoIlMessaggio?: () => Promise<void>;
+	/** Quanto sta sotto il campo una frase che non porta niente da rimettere nel campo (`--t-avviso`, #396: «{nome} ha già letto il tuo messaggio.»), in millisecondi. */
+	durataDellAvviso?: () => number;
 }
 
 /** Ciò che il lato Rust legge da un percorso (`read_attachment_path`). */
@@ -140,12 +141,9 @@ export class Campo {
 				untrack(() => {
 					this.avvisoRitorno = avviso;
 					clearTimeout(this.#timerAvviso);
-					this.#timerAvviso = setTimeout(
-						() => {
-							if (this.avvisoRitorno === avviso) this.avvisoRitorno = '';
-						},
-						durata('--t-avviso')
-					);
+					this.#timerAvviso = setTimeout(() => {
+						if (this.avvisoRitorno === avviso) this.avvisoRitorno = '';
+					}, this.#agganci.durataDellAvviso?.() ?? 5000);
 				});
 				return;
 			}
