@@ -17,6 +17,7 @@
 
 	let {
 		messaggio,
+		modo = 'after-turn',
 		fila = false,
 		nomeAi,
 		ultima = false,
@@ -26,6 +27,8 @@
 		onMandaOra
 	}: {
 		messaggio: MessaggioInAttesa;
+		/** Che cosa farà la CLI di questo messaggio: Claude Code lo legge a fine passo, le altre lo fanno partire quando hanno finito. */
+		modo?: 'next-step' | 'immediate' | 'after-turn';
 		/** Una CLI di un messaggio per volta: il messaggio sta in un turno suo, dopo quello in corso. */
 		fila?: boolean;
 		nomeAi: string;
@@ -46,7 +49,7 @@
 	});
 	const parte = $derived(messaggio.stato === 'parte');
 	const quando = $derived(
-		messaggio.chi === 'cli'
+		modo === 'next-step'
 			? m.chat_attesa_fine_passo({ nome: nomeAi })
 			: m.chat_attesa_fine_lavoro({ nome: nomeAi })
 	);
@@ -65,6 +68,11 @@
 	data-attesa={messaggio.id}
 	in:saleIn={{ tempo: '--t-medio' }}
 	out:uscita
+	onoutrostart={(e: Event) => {
+		// se il fuoco era su un suo comando («Ritira», «Ferma e manda ora»), il messaggio se ne va e il fuoco non cade sulla pagina: torna nel campo (giudizio 1)
+		if ((e.currentTarget as HTMLElement).contains(document.activeElement))
+			document.querySelector<HTMLTextAreaElement>('#domanda')?.focus({ preventScroll: true });
+	}}
 >
 	<p class="turno__domanda">
 		{#each parti as parte (parte)}<span class="parte"

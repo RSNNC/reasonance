@@ -58,6 +58,11 @@ export interface AgganciCampo {
 	fuoco?: () => void;
 	/** Il fuoco nel campo con il cursore in fondo (dopo che la bozza si è riempita da fuori). `sfuma`: il testo arriva sfumando (i messaggi in attesa che tornano, #396). */
 	fuocoInFondo?: (opzioni?: { sfuma?: boolean }) => void;
+	/**
+	 * I messaggi in attesa che tornano nel campo (#396) arrivano dopo che il messaggio ha cominciato ad andarsene (`--t-rapido`): per un attimo non ci sono due copie
+	 * piene, una nella chat e una nel campo. Senza questo aggancio (o con meno movimento) arrivano subito.
+	 */
+	dopoIlMessaggio?: () => Promise<void>;
 }
 
 /** Ciò che il lato Rust legge da un percorso (`read_attachment_path`). */
@@ -121,26 +126,32 @@ export class Campo {
 			const img = composerDraft.images;
 			const docs = composerDraft.documenti;
 			if (!testo && img.length === 0 && docs.length === 0) return;
-			untrack(() => {
-				// i messaggi in attesa che tornano (#396) stanno prima di ciò che la persona ha già cominciato a scrivere; il resto si accoda
-				if (testo)
-					this.valore = !this.valore
-						? testo
-						: composerDraft.prima
-							? testo + '\n\n' + this.valore
-							: this.valore + '\n\n' + testo;
-				if (composerDraft.avviso) this.avvisoRitorno = composerDraft.avviso;
-				if (img.length > 0 && !this.#p.canAttach)
-					this.#avvisoAllegati(
-						m.chat_campo_modello_non_legge_immagini({ elenco: chiLeggeLeImmagini() })
-					);
-				else for (const i of img) this.#aggiungiImmagine(i);
-				// i documenti di una richiesta che non è partita (#345) tornano allegati
-				for (const d of docs) this.#aggiungiDocumento(d);
-			});
-			const tornato = composerDraft.prima;
+			const prima = composerDraft.prima;
+			const avviso = composerDraft.avviso;
+			const tornato = prima;
 			composerDraft.set('', []);
-			this.#agganci.fuocoInFondo?.(tornato ? { sfuma: true } : undefined);
+			const applica = () =>
+				untrack(() => {
+					// i messaggi in attesa che tornano (#396) stanno prima di ciò che la persona ha già cominciato a scrivere; il resto si accoda
+					if (testo)
+						this.valore = !this.valore
+							? testo
+							: prima
+								? testo + '\n\n' + this.valore
+								: this.valore + '\n\n' + testo;
+					if (avviso) this.avvisoRitorno = avviso;
+					if (img.length > 0 && !this.#p.canAttach)
+						this.#avvisoAllegati(
+							m.chat_campo_modello_non_legge_immagini({ elenco: chiLeggeLeImmagini() })
+						);
+					else for (const i of img) this.#aggiungiImmagine(i);
+					// i documenti di una richiesta che non è partita (#345) tornano allegati
+					for (const d of docs) this.#aggiungiDocumento(d);
+					this.#agganci.fuocoInFondo?.(tornato ? { sfuma: true } : undefined);
+				});
+			if (tornato && this.#agganci.dopoIlMessaggio)
+				void this.#agganci.dopoIlMessaggio().then(applica);
+			else applica();
 		});
 		// Le Impostazioni sono una finestra sopra la domanda, che non rinasce: chiudendole si rilegge se il pacchetto voce
 		// c'è (scaricato o eliminato lì), o il microfono continuerebbe a dire «serve la voce».

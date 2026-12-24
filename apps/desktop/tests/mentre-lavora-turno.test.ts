@@ -114,6 +114,8 @@ async function allavoro(
 ) {
 	const x = nuovo(modo, agganci);
 	await x.turno.invia('Fai una pagina per la ciclofficina');
+	// `system/init` è arrivato: la CLI ha detto che cosa sa fare con la sua fila (o che non lo sa)
+	x.trasporto.manda(ev('model', { model: 'claude-haiku-5' }));
 	for (const e of passo('/progetti/officina/index.html')) x.trasporto.manda(e);
 	return x;
 }

@@ -81,10 +81,12 @@
 		nomeAccount,
 		onAnnuncia,
 		attese = [],
+		modoDelleAttese = 'next-step',
 		tuttiInAttesa = 0,
 		ultimaInAttesa,
 		onRitira,
 		onMandaOra,
+		appenaFermato = false,
 		onPausa,
 		onFile,
 		onAnteprima,
@@ -150,12 +152,16 @@
 		 * l'AI non li legge. Quelli delle CLI di un messaggio per volta stanno in un turno loro (`Conversazione`).
 		 */
 		attese?: readonly InAttesaDelTurno[];
+		/** Che cosa farà la CLI di un messaggio scritto adesso: le parole dello stato dei messaggi in attesa. */
+		modoDelleAttese?: 'next-step' | 'immediate' | 'after-turn';
 		/** Quanti messaggi aspettano in tutta la chat: da due in su i comandi dicono di quale messaggio sono. */
 		tuttiInAttesa?: number;
 		/** L'ultimo mandato di tutti: i suoi comandi si vedono sempre. */
 		ultimaInAttesa?: string | undefined;
 		onRitira?: ((id: string) => void) | undefined;
 		onMandaOra?: ((id: string) => void) | undefined;
+		/** «Ferma e manda ora» ha appena fermato questo turno: la carta dei suoi comandi, sotto il puntatore rimasto lì, non passa sopra il turno nuovo (giudizio 9). */
+		appenaFermato?: boolean;
 		onPausa?: (() => void) | undefined;
 		onFile?: ((percorso: string, riga?: number) => void) | undefined;
 		onAnteprima?: (() => void) | undefined;
@@ -483,6 +489,7 @@
 	class="turno"
 	data-vivo={inCorso || !!sospesa || undefined}
 	data-passo-in-uscita={passoInUscita || undefined}
+	data-appena-fermato={appenaFermato || undefined}
 	data-turno={domanda?.id}
 	data-risposta={risposta?.id}
 	use:arriva={{ quando: nuovo, dopo: arrivaDopo }}
@@ -550,6 +557,7 @@
 	{#each attese as a (a.id)}
 		<MessaggioInAttesa
 			messaggio={a}
+			modo={modoDelleAttese}
 			{nomeAi}
 			tutti={tuttiInAttesa}
 			ultima={a.id === ultimaInAttesa}

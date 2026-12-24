@@ -19,7 +19,7 @@ const sullApp = sviluppo ? sullaSviluppo : `http://127.0.0.1:${portaApp}`;
 // le prove che entrano nei moduli sorgente (`import('/src/…')`) esistono solo sul server di sviluppo
 const SORGENTI = /aspetto\/livello-movimento\.spec\.ts/;
 const MOVIMENTO_PIENO =
-	/aspetto\/(movimento|uscita-finestre|comandi-del-turno|entrata-finestre|com-era-movimento|arrivo|livello-movimento|colonne-movimento|staccata-movimento|casa-progetto-movimento|misure-ritocchi-432-434|avvisi-dal-menu|movimento-441|arrivo-441|scorre-pila-441|quanto-resta-movimento|ora-in-basso-movimento|cambio-ai-movimento|cambio-ai-movimento-correzioni)\.spec\.ts/;
+	/aspetto\/(movimento|uscita-finestre|comandi-del-turno|entrata-finestre|com-era-movimento|arrivo|livello-movimento|colonne-movimento|staccata-movimento|casa-progetto-movimento|misure-ritocchi-432-434|avvisi-dal-menu|movimento-441|arrivo-441|scorre-pila-441|quanto-resta-movimento|ora-in-basso-movimento|cambio-ai-movimento|cambio-ai-movimento-correzioni|mentre-lavora-movimento)\.spec\.ts/;
 
 export default defineConfig({
 	testDir: './e2e',

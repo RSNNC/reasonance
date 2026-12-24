@@ -16,7 +16,7 @@
 	import { attachmentAccept, type DocAttachment } from '../../chat/attachments';
 	import { Campo } from '../../chat/campo.svelte';
 	import { durata, ridotto, token } from '../../aspetto/movimento';
-	import { dissolviIn, sfumaVia } from '../../aspetto/transizioni';
+	import { dissolviIn, saleIn, sfumaVia } from '../../aspetto/transizioni';
 	import { m } from '../../paraglide/messages.js';
 
 	let {
@@ -97,6 +97,8 @@
 				},
 				{
 					fuoco: () => testo?.focus(),
+					dopoIlMessaggio: () =>
+						new Promise<void>((ok) => setTimeout(ok, ridotto() ? 0 : durata('--t-rapido'))),
 					fuocoInFondo: (opzioni) => {
 						testo?.focus();
 						requestAnimationFrame(() =>
@@ -348,10 +350,13 @@
 		</div>
 	</form>
 	<p class="campo__avviso" role="status" hidden={!domanda.stato}>{domanda.stato}</p>
-	<!-- perché i messaggi in attesa sono tornati nel campo (#396): lo dicono gli annunci della conversazione, una volta; qui resta scritto finché non si scrive -->
-	<p class="campo__avviso" data-ritorno hidden={!domanda.avvisoRitorno || !!domanda.stato}>
-		{domanda.avvisoRitorno}
-	</p>
+	<!-- perché i messaggi in attesa sono tornati nel campo (#396): lo dicono gli annunci della conversazione, una volta; qui resta scritto finché non si scrive.
+	     Apre il suo posto mentre arriva (il campo sale e la chat si accorcia con un movimento, non in un fotogramma) -->
+	{#if domanda.avvisoRitorno && !domanda.stato}
+		<p class="campo__avviso" data-ritorno in:saleIn={{ tempo: '--t-medio' }} out:sfumaVia>
+			{domanda.avvisoRitorno}
+		</p>
+	{/if}
 </section>
 
 {#if domanda.sopra}

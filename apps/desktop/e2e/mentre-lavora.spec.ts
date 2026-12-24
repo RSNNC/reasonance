@@ -224,6 +224,44 @@ test('«Ferma» con messaggi in attesa: ferma tutto, anche la fila, e li rimette
 	await expect(page.locator('.campo__avviso[data-ritorno]')).toBeHidden();
 });
 
+test('«Ferma e manda ora»: il turno si chiude «Fermato», il messaggio scelto parte come turno nuovo, gli altri aspettano dentro, e il fuoco resta nel campo', async ({
+	page
+}) => {
+	await apri(page);
+	await manda(page, 'Fammi una pagina per il mio ristorante', true);
+	await alLavoro(page);
+	await manda(page, 'Cambio piano: fai tutto rosso.');
+	await manda(page, 'E poi scrivi «chiuso ad agosto».');
+	await expect(inAttesa(page)).toHaveCount(2);
+	await page
+		.getByRole('button', { name: 'Ferma e manda ora «Cambio piano: fai tutto rosso.»' })
+		.click();
+	// il fuoco non cade sulla pagina: è nel campo, subito e dopo
+	await expect(campo(page)).toBeFocused();
+	// il turno si chiude fermato, e il messaggio scelto è il turno nuovo
+	await expect(turni(page)).toHaveCount(2, { timeout: 15_000 });
+	await expect(turni(page).first().locator('.turno__esito')).toContainText(/^Fermato/);
+	await expect(turni(page).last().locator(':scope > .turno__domanda')).toHaveText(
+		'Cambio piano: fai tutto rosso.'
+	);
+	await expect(campo(page)).toBeFocused();
+	const fermi = await chiamate(page, 'agent_interrupt');
+	expect(fermi[0]!.args).toMatchObject({ dropQueued: true });
+	// l'altro aspetta il turno nuovo, e la CLI lo ha con un id nuovo
+	await expect(inAttesa(page)).toHaveCount(1);
+	await expect(inAttesa(page).locator('.turno__domanda')).toHaveText(
+		'E poi scrivi «chiuso ad agosto».'
+	);
+	const invii = await chiamate(page, 'agent_send');
+	// prima a metà turno (con il suo id), poi, fermato il turno, come messaggio nuovo (senza)
+	const delPrimo = invii.filter((i) => i.args!.text === 'Cambio piano: fai tutto rosso.');
+	expect(delPrimo.at(-1)!.args!.messageId).toBeNull();
+	const secondo = invii.filter((i) => i.args!.text === 'E poi scrivi «chiuso ad agosto».');
+	expect(secondo).toHaveLength(2);
+	expect(secondo[0]!.args!.messageId).not.toBe(secondo[1]!.args!.messageId);
+	await expect(log(page)).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
+});
+
 test('l’AI finisce senza altri passi: Claude comincia da sola il turno del messaggio, e la chat lo mostra come turno nuovo senza mandare niente', async ({
 	page
 }) => {

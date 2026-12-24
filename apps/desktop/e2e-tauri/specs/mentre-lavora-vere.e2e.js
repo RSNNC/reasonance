@@ -227,10 +227,8 @@ function motivoDelSalto() {
 			const prima = await turni();
 			await scrivi(CAMBIO);
 			// subito nella chat, «in attesa», sotto il passo, dove l'hai scritto
-			expect(
-				await aspettaConto(SEL_ATTESA, 1, 8000),
-				'il messaggio non è comparso «in attesa»'
-			).toBe(true);
+			if (!(await aspettaConto(SEL_ATTESA, 1, 8000)))
+				throw new Error('il messaggio non è comparso «in attesa»');
 			const dice = await testo((await inAttesa())[0]);
 			registra('claude', { attesa: dice });
 			expect(dice).toContain('in attesa');
@@ -238,11 +236,11 @@ function motivoDelSalto() {
 			expect(dice).toContain('Ritira');
 			await scatta('01-claude-in-attesa');
 			// l'AI lo legge: lo stato se ne va e il messaggio è nel turno
-			expect(
-				await aspettaConto('#turni .attesa--presa', 1, 90_000),
-				'Claude non ha preso il messaggio'
-			).toBe(true);
-			expect((await inAttesa()).length).toBe(0);
+			if (!(await aspettaConto('#turni .attesa--presa', 1, 90_000)))
+				throw new Error('Claude non ha preso il messaggio');
+			// il messaggio in attesa sfuma via mentre quello preso sale: si aspetta che se ne sia andato
+			if (!(await aspettaConto(SEL_ATTESA, 0, 3000)))
+				throw new Error('il messaggio è ancora «in attesa» dopo la presa');
 			await scatta('02-claude-preso');
 			await finita();
 			// un turno solo (la domanda del compito), nessun turno nuovo; un solo esito
@@ -271,10 +269,8 @@ function motivoDelSalto() {
 			);
 			await browser.waitUntil(async () => dalDisco('c1.txt'), { timeout: 120_000, interval: 500 });
 			await scrivi('Alla fine del riepilogo scrivi la parola ZEBRA.');
-			expect(
-				await aspettaConto(SEL_ATTESA, 1, 8000),
-				'il messaggio non è comparso «in attesa»'
-			).toBe(true);
+			if (!(await aspettaConto(SEL_ATTESA, 1, 8000)))
+				throw new Error('il messaggio non è comparso «in attesa»');
 			await clicca(await perTesto('#turni .attesa button', 'Ritira'));
 			// torna nel campo, con il fuoco, e non è più nella chat
 			await browser.waitUntil(async () => (await inAttesa()).length === 0, { timeout: 5000 });
@@ -300,10 +296,8 @@ function motivoDelSalto() {
 			);
 			await browser.waitUntil(async () => dalDisco('d1.txt'), { timeout: 120_000, interval: 500 });
 			await scrivi('Poi scrivi anche la parola LEONE.');
-			expect(
-				await aspettaConto(SEL_ATTESA, 1, 8000),
-				'il messaggio non è comparso «in attesa»'
-			).toBe(true);
+			if (!(await aspettaConto(SEL_ATTESA, 1, 8000)))
+				throw new Error('il messaggio non è comparso «in attesa»');
 			await clicca(await $('.campo__riga .campo__ferma'));
 			await finita();
 			// il testo è tornato nel campo e l'avviso lo dice
@@ -332,10 +326,8 @@ function motivoDelSalto() {
 			);
 			await browser.waitUntil(async () => dalDisco('e1.txt'), { timeout: 120_000, interval: 500 });
 			await scrivi('Lascia stare i file: rispondi solo con la parola BANANA.');
-			expect(
-				await aspettaConto(SEL_ATTESA, 1, 8000),
-				'il messaggio non è comparso «in attesa»'
-			).toBe(true);
+			if (!(await aspettaConto(SEL_ATTESA, 1, 8000)))
+				throw new Error('il messaggio non è comparso «in attesa»');
 			await clicca(await perTesto('#turni .attesa button', 'Ferma e manda ora'));
 			// il turno nuovo ha come domanda il messaggio, e risponde
 			await browser.waitUntil(async () => (await turni()) === 2, {
@@ -359,7 +351,7 @@ function motivoDelSalto() {
 			await nuovaChat();
 			await browser.pause(1500);
 			await campo();
-			await passaA('cli:codex', 'Codex');
+			if (!(await aiDellaTestata()).startsWith('Codex')) await passaA('cli:codex', 'Codex');
 			await scrivi(
 				'Nella cartella del progetto crea cinque file, uno alla volta, ciascuno con la sua chiamata separata alla shell: `sleep 7; echo N > fN.txt` per N da 1 a 5. Non farli insieme. Poi rispondi con una riga.'
 			);
@@ -394,7 +386,8 @@ function motivoDelSalto() {
 			await nuovaChat();
 			await browser.pause(1500);
 			await campo();
-			await passaA('cli:codex', 'Codex');
+			// la chat nuova riparte dall'AI usata l'ultima volta: se è già Codex non c'è niente da scegliere
+			if (!(await aiDellaTestata()).startsWith('Codex')) await passaA('cli:codex', 'Codex');
 			await scrivi(
 				'Nella cartella del progetto crea due file, uno alla volta, ciascuno con la sua chiamata alla shell: `sleep 6; echo N > hN.txt` per N da 1 a 2. Non farli insieme.'
 			);

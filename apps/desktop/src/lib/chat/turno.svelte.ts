@@ -375,6 +375,8 @@ export class Turno {
 	#mandaOra: string | undefined;
 	/** Gli eventi arrivati mentre il turno nuovo di un messaggio in attesa non è ancora in vista (#396): si applicano dopo, nell'ordine. */
 	#trattieni = false;
+	/** `system/init` è arrivato per il processo di adesso: la CLI ha detto che cosa sa fare con la sua fila (#396). */
+	#initVisto = false;
 	/** I messaggi che l'AI ha letto in questo giro: l'annuncio è uno solo (#396, voce 12). */
 	#presiDaDire: MessaggioInAttesa[] = [];
 	/** La notifica del sistema per questo turno è già partita: una per evento (#355). */
@@ -1807,6 +1809,7 @@ export class Turno {
 				this.#modelloDi = this.#chiaveSessione;
 				if (this.#turnAssistantIdx >= 0) this.messages[this.#turnAssistantIdx]!.modello = e.model;
 				// `system/init` ha detto che cosa la CLI sa fare con la sua fila (#396): l'invito del campo lo sa, e ciò che la persona ha scritto prima si dà alla CLI
+				this.#initVisto = true;
 				this.#aggiornaModo();
 				this.#consegnaLeAttese();
 				break;
@@ -2356,6 +2359,7 @@ export class Turno {
 		this.#buffer = [];
 		this.paused = false;
 		this.streaming = true;
+		if (!this.#lastSessionId) this.#initVisto = false; // un processo nuovo: la sua riga `system/init` non è ancora arrivata
 		this.#aggiornaModo(); // l'invito del campo dice che cosa farà la CLI di un messaggio scritto adesso (#396)
 		turnoInizia(); // il motore audio si sveglia adesso, dentro il gesto dell'invio, per il suono di fine
 		this.inizioTurno = Date.now();
@@ -2603,15 +2607,26 @@ export class Turno {
 	/** Quanto aspetta il messaggio che la CLI dovrebbe far partire da sola, prima che la chat lo ritiri e lo mandi lei. */
 	static readonly ATTESA_PARTENZA = 5000;
 
-	/** Che cosa farà la CLI di un messaggio scritto adesso, dal processo vivo se c'è; se no dalla ricetta. */
+	/** Che cosa farà la CLI di un messaggio scritto adesso, dal processo vivo se c'è; se no dalla ricetta. Da qui si decide a chi dare il messaggio. */
 	#calcolaModo(): MidTurnMode {
 		const vivo = this.#lastSessionId && !this.#avvioInCorso;
 		if (vivo) return this.#p.adapter.midTurn?.(this.#lastSessionId) ?? 'after-turn';
+		return this.#modoDellaRicetta();
+	}
+	#modoDellaRicetta(): MidTurnMode {
 		const cli = cliDellaScelta(this.selezione);
 		return cli ? (ricetta(cli).midTurn ?? 'after-turn') : 'after-turn';
 	}
+	/**
+	 * Lo stesso, per ciò che si vede (l'invito del campo, le parole e il posto dei messaggi in attesa): finché la CLI non ha detto che cosa sa fare (`system/init`, un attimo
+	 * dopo la partenza) vale ciò che dice la ricetta, così non cambia due volte nel primo secondo. Se poi dice di non saperlo, vale quello.
+	 */
+	#modoMostrato(): MidTurnMode {
+		const vero = this.#calcolaModo();
+		return vero === 'after-turn' && !this.#initVisto ? this.#modoDellaRicetta() : vero;
+	}
 	#aggiornaModo(): void {
-		this.modoMentreLavora = this.#calcolaModo();
+		this.modoMentreLavora = this.#modoMostrato();
 	}
 
 	/** Il messaggio in attesa con questo id (la lista è `$state.raw`: si cambia sostituendola, mai toccando un messaggio). */
@@ -2972,23 +2987,22 @@ export class Turno {
 		// il processo non è ancora tornato dall'avvio: lo si richiama appena c'è (`invia`), e la riga di `system/init` non può arrivare prima
 		if (this.#avvioInCorso || !this.#lastSessionId) return;
 		const modo = this.#calcolaModo();
-		this.modoMentreLavora = modo;
+		this.#aggiornaModo();
 		const id = this.#domandaDelTurno ?? '';
 		this.messaggiInAttesa = this.messaggiInAttesa.map((x) => ({ ...x, turno: id }));
 		if (modo === 'after-turn') return;
 		const daDare = this.messaggiInAttesa.filter(
 			(a) => a.chi === 'chat' && !a.dopoFerma && a.stato === 'attesa'
 		);
-		for (const vecchio of daDare) {
-			// il messaggio tornato dalla fila svuotata di Claude Code ha un id che la CLI ha già visto: ne serve uno nuovo
-			const nuovoId = crypto.randomUUID();
+		for (const a of daDare) {
 			if (modo === 'immediate') {
-				this.#togli(vecchio.id);
-				void this.#subito({ ...vecchio, id: nuovoId });
+				this.#togli(a.id);
+				void this.#subito(a);
 			} else {
-				const a = { ...vecchio, id: nuovoId, chi: 'cli' as const };
-				this.messaggiInAttesa = this.messaggiInAttesa.map((x) => (x.id === vecchio.id ? a : x));
-				void this.#allaCli(a);
+				// l'id resta quello che la persona ha visto nella chat: è la chiave del suo posto, e non cambia mentre passa alla CLI
+				const alla = { ...a, chi: 'cli' as const };
+				this.messaggiInAttesa = this.messaggiInAttesa.map((x) => (x.id === a.id ? alla : x));
+				void this.#allaCli(alla);
 			}
 		}
 	}
@@ -3000,8 +3014,14 @@ export class Turno {
 			.filter((x) => x.id !== a.id)
 			.map((x) => {
 				if (!altri.some((o) => o.id === x.id)) return x;
+				// la fila di Claude Code è stata svuotata: l'id che la CLI ha già visto non si riusa, ne serve uno nuovo per mandarlo di nuovo
 				const { dopoFerma: _tolto, ...resto } = x;
-				return { ...resto, chi: 'chat' as const, stato: 'attesa' as const };
+				return {
+					...resto,
+					id: crypto.randomUUID(),
+					chi: 'chat' as const,
+					stato: 'attesa' as const
+				};
 			});
 		await this.#agganci.dopoLEsito?.();
 		void this.invia(a.testo, a.immagini, a.documenti, {

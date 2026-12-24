@@ -1003,6 +1003,29 @@
 		});
 	}
 
+	/**
+	 * Dove sta un messaggio in attesa: dentro il turno in corso (Claude Code lo legge a fine passo) o in un turno suo dopo quello in corso (le CLI di un messaggio per
+	 * volta). Lo decide ciò che la CLI farà (`modoMentreLavora`), non chi lo tiene adesso: un messaggio scritto prima che Claude dica che cosa sa fare (`system/init`,
+	 * un attimo dopo la partenza) sta già dentro il turno, e quando la CLI lo prende non cambia posto.
+	 */
+	const dentroIlTurno = (a: { chi: 'cli' | 'chat'; dopoFerma?: true }) =>
+		a.chi === 'cli' || (turno.modoMentreLavora === 'next-step' && !a.dopoFerma);
+
+	// «Ritira» e «Ferma e manda ora» (#396): il comando premuto si spegne o se ne va, e il fuoco non cade sulla pagina: va nel campo, dove si continua a scrivere
+	function ritiraDalCampo(id: string): void {
+		campoEl?.fuoco();
+		turno.ritira(id);
+	}
+	/** Il turno che «Ferma e manda ora» ha fermato: la carta dei suoi comandi non passa sopra il turno nuovo finché il puntatore non esce (o passa `--t-avviso`). */
+	let appenaFermatoId = $state<string | undefined>();
+	function mandaOraDalCampo(id: string): void {
+		campoEl?.fuoco();
+		const di = turno.messaggiInAttesa.find((a) => a.id === id)?.turno;
+		appenaFermatoId = di;
+		setTimeout(() => (appenaFermatoId = undefined), durata('--t-avviso'));
+		void turno.mandaOra(id);
+	}
+
 	/** Il nome della testata, per chi apre «Progetti e chat» e ci torna. */
 	export function fuocoAlProgetto(): void {
 		ancoraProgetto?.focus({ preventScroll: true });
@@ -1109,11 +1132,13 @@
 					chiaveAi(selTurno) !== chiaveAi(turno.selezione)}
 				onContinua={continuaConUnAltraAi}
 				onAnnuncia={turno.annuncia}
-				attese={turno.messaggiInAttesa.filter((a) => a.chi === 'cli' && a.turno === t.domanda?.id)}
+				attese={turno.messaggiInAttesa.filter((a) => dentroIlTurno(a) && a.turno === t.domanda?.id)}
+				modoDelleAttese={turno.modoMentreLavora}
 				tuttiInAttesa={turno.messaggiInAttesa.length}
 				ultimaInAttesa={turno.messaggiInAttesa.at(-1)?.id}
-				onRitira={turno.ritira}
-				onMandaOra={turno.mandaOra}
+				onRitira={ritiraDalCampo}
+				onMandaOra={mandaOraDalCampo}
+				appenaFermato={appenaFermatoId === t.domanda?.id}
 				onPausa={turno.pausa}
 				{onFile}
 				{onAnteprima}
@@ -1150,15 +1175,16 @@
 		{/if}
 	{/each}
 	<!-- i messaggi scritti mentre l'AI lavora con una CLI di un messaggio per volta (#396): aspettano dopo il turno in corso, e partono quando ha finito -->
-	{#each turno.messaggiInAttesa.filter((a) => a.chi === 'chat') as a (a.id)}
+	{#each turno.messaggiInAttesa.filter((a) => !dentroIlTurno(a)) as a (a.id)}
 		<MessaggioInAttesa
 			messaggio={a}
+			modo={turno.modoMentreLavora}
 			fila
 			nomeAi={turno.ai.nome}
 			tutti={turno.messaggiInAttesa.length}
 			ultima={a.id === turno.messaggiInAttesa.at(-1)?.id}
-			onRitira={turno.ritira}
-			onMandaOra={turno.mandaOra}
+			onRitira={ritiraDalCampo}
+			onMandaOra={mandaOraDalCampo}
 		/>
 	{/each}
 	<!-- gli avvisi dentro la conversazione (design system, `percorso-v1.2`, #ritirata-chat e #chat-quasi-piena): dopo
