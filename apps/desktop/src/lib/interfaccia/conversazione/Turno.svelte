@@ -972,10 +972,10 @@
 {/snippet}
 
 <style>
-	/* La presa (#396, `percorso-v1.8.47`): il passo sfuma in `--t-rapido` mentre la riga del messaggio sfuma, e ricompare sotto il messaggio quando questo ha finito di fare
-	   posto (`--t-breve`): prima, la chat in fondo lo porterebbe sopra il testo del messaggio */
+	/* La presa (#396, `percorso-v1.8.47`): il passo sfuma in `--t-rapido` mentre la riga del messaggio sfuma, il messaggio sale in `--t-breve`, e il passo ricompare sotto di lui in
+	   `--t-rapido` dopo `--t-scatto` (come nel disegno: ~360 ms in tutto; con la curva d'ingresso, a `--t-scatto` il messaggio ha già fatto metà strada e i due non si passano sopra) */
 	.passo {
-		transition: opacity var(--t-rapido) var(--curva-dissolvenza) var(--t-breve);
+		transition: opacity var(--t-rapido) var(--curva-dissolvenza) var(--t-scatto);
 	}
 	.passo[data-presa] {
 		opacity: 0;
