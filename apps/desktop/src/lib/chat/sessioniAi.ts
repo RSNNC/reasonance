@@ -10,7 +10,7 @@
  * «Fin dove ha visto» è l'indice dell'ultimo messaggio della chat che quell'AI ha ricevuto, o ha scritto lei: la prima volta che
  * un'AI entra nella chat non c'è (riceve la chat intera); tornando, riceve solo ciò che viene dopo quell'indice.
  */
-import { chiaveAi, type ModelSelection } from './modelSelection';
+import { chiaveAi, parseSelection, type ModelSelection } from './modelSelection';
 
 export interface SessioneAi {
 	/** L'id della sessione di questa AI; assente finché la sua CLI non ne ha detto uno (un primo turno caduto prima). */
@@ -48,4 +48,28 @@ export function sessioniDellaChat(c: ChatConSessioni): SessioniAi {
 	return {
 		[chiave]: { ...(c.sessionId ? { sessionId: c.sessionId } : {}), visto: c.messaggi - 1 }
 	};
+}
+
+/**
+ * Una chat di prima del #345 (una `sessionId`, niente `sessioni`) che adesso passa a un'altra AI: la sessione di prima è dell'AI del `modelSel` (senza, Claude: #195),
+ * e va salvata sotto la sua chiave prima di aggiungere quella dell'AI nuova. Se no `sessioni` nascerebbe con la sola AI nuova e la sessione di prima si
+ * perderebbe: tornando alla prima AI (anche dopo un riavvio) la sua CLI ripartirebbe da zero, senza `--resume` e senza «di nuovo».
+ * `visto` è l'ultimo messaggio prima di quello che porta l'AI nuova (il primo con la scelta di un'altra AI): fin lì la prima AI ha visto tutto.
+ */
+export function sessioniDiPrimaDelCambio(
+	c: {
+		sessionId?: string | undefined;
+		modelSel?: ModelSelection | undefined;
+		messages: readonly { scelta?: string | undefined }[];
+	},
+	chiaveNuova: string
+): SessioniAi {
+	if (c.messages.length === 0 && !c.sessionId) return {};
+	const chiave = chiaveAi(c.modelSel ?? { channel: 'subscription', model: 'default' });
+	if (chiave === chiaveNuova) return {};
+	const altra = c.messages.findIndex(
+		(x) => x.scelta && chiaveAi(parseSelection(x.scelta)) !== chiave
+	);
+	const visto = (altra === -1 ? c.messages.length : altra) - 1;
+	return { [chiave]: { ...(c.sessionId ? { sessionId: c.sessionId } : {}), visto } };
 }

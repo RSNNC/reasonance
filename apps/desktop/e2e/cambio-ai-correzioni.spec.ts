@@ -174,3 +174,45 @@ test('Opus per Claude, un’altra AI, e di nuovo Claude: risponde con Opus, non 
 	await expect(ritorno).not.toContainText('Automatico');
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+test('la cartella del progetto non c’è più: passando a un’altra AI la riga non dice «non riuscito», e la richiesta dice che la cartella non c’è', async ({
+	page
+}) => {
+	const errori = await apri(page);
+	await invia(page, 'Fammi una pagina per il mio ristorante');
+	await page.evaluate(() => sessionStorage.setItem('finto.cartellaSparita', '1'));
+	await passaAdAntigravity(page);
+	// il file della chat non si scrive e non c'è un «Riprova» che non potrebbe riuscire
+	await expect(riga(page)).toHaveAttribute('data-stato', 'fatto');
+	await expect(riga(page).getByRole('button', { name: 'Riprova', exact: true })).toHaveCount(0);
+	await campo(page).fill('Aggiungi il prezzo');
+	await page.getByRole('button', { name: 'Invia', exact: true }).click();
+	await expect(page.getByText('Non trovo la cartella di questa chat.')).toBeVisible();
+	await expect(page.getByText('Non riesco a salvare la chat')).toHaveCount(0);
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+test('l’AI nuova non parte: nel campo tornano il testo e il documento allegato', async ({
+	page
+}) => {
+	const errori = await apri(page);
+	await invia(page, 'Fammi una pagina per il mio ristorante');
+	await page.evaluate(() => sessionStorage.setItem('finto.avvioRotto', '1'));
+	await passaAdAntigravity(page);
+	await expect(riga(page)).toHaveAttribute('data-stato', 'fatto');
+	await page
+		.locator('form.campo input[type=file]')
+		.setInputFiles([
+			{ name: 'prezzi.txt', mimeType: 'text/plain', buffer: Buffer.from('pizza 8 euro') }
+		]);
+	const allegati = page.getByRole('list', { name: 'Allegati' }).getByRole('listitem');
+	await expect(allegati).toHaveCount(1);
+	await campo(page).fill('Metti i prezzi');
+	await page.getByRole('button', { name: 'Invia', exact: true }).click();
+	await expect(riga(page).last()).toHaveAttribute('data-stato', 'non-riuscito');
+	// la richiesta torna nel campo con tutto ciò che portava
+	await expect(campo(page)).toHaveValue('Metti i prezzi');
+	await expect(allegati).toHaveCount(1);
+	await expect(allegati.first()).toContainText('prezzi.txt');
+	expect(errori, 'errori della pagina').toEqual([]);
+});

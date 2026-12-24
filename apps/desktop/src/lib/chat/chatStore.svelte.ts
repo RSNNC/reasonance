@@ -15,7 +15,7 @@
 import { accorcia } from './nomi';
 import type { UiMessage } from './types';
 import { serializeSelection, type ModelSelection } from './modelSelection';
-import type { SessioneAi, SessioniAi } from './sessioniAi';
+import { sessioniDiPrimaDelCambio, type SessioneAi, type SessioniAi } from './sessioniAi';
 import { CHIAVE_LOCALSTORAGE, type ArchivioChat } from './archivio';
 import { ricordaChat, ultimaChat } from '../lavoro/contesto';
 import { m } from '../paraglide/messages.js';
@@ -420,7 +420,9 @@ export class ChatStore {
 		if (!c) return;
 		const prima = c.sessioni?.[chiave];
 		if (prima && prima.sessionId === sessione.sessionId && prima.visto === sessione.visto) return;
-		c.sessioni = { ...c.sessioni, [chiave]: { ...sessione } };
+		// una chat di prima del #345 non ha `sessioni`: la sessione della sua AI si salva prima di aggiungere quella dell'AI nuova, o si perderebbe
+		const base = c.sessioni ?? sessioniDiPrimaDelCambio(c, chiave);
+		c.sessioni = { ...base, [chiave]: { ...sessione } };
 		if (sessione.sessionId) c.sessionId = sessione.sessionId;
 		this.touch(id);
 	}

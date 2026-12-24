@@ -1,4 +1,4 @@
-import { test, expect, afterEach } from 'vitest';
+import { test, expect, afterEach, vi } from 'vitest';
 import type {
 	Adapter,
 	AgentEvent,
@@ -8,6 +8,8 @@ import type {
 import { Turno } from '../src/lib/chat/turno.svelte';
 import { conLaD, nomeConModello } from '../src/lib/chat/cambioAi';
 import { composerDraft } from '../src/lib/chat/composerDraft.svelte';
+import { preferences } from '../src/lib/preferences.svelte';
+import { quota } from '../src/lib/transport/quota.svelte';
 import type { SessioneAi, SessioniAi } from '../src/lib/chat/sessioniAi';
 import type { ModelSelection } from '../src/lib/chat/modelSelection';
 import type { UiMessage } from '../src/lib/chat/types';
@@ -16,16 +18,32 @@ import type { UiMessage } from '../src/lib/chat/types';
 // fin qui (una scelta fatta da Reasonance) e il file della chat nel progetto; se non riesce, la chat resta com'era. Qui la logica del turno,
 // con un trasporto finto che dà un id diverso a ogni AI e un file che si scrive in memoria.
 
+// la cartella del progetto che c'è o no (#426): nel browser `cartellaCe` dice sempre di sì, e la prova decide da qui
+const cartelle = vi.hoisted(() => ({
+	sparite: new Set<string>(),
+	attesa: undefined as Promise<void> | undefined
+}));
+vi.mock('../src/lib/file/cartella', async (orig) => ({
+	...(await orig<typeof import('../src/lib/file/cartella')>()),
+	cartellaCe: async (percorso: string) => {
+		await cartelle.attesa;
+		return !cartelle.sparite.has(percorso);
+	}
+}));
+
 class Trasporto implements Adapter {
 	inviati: SendOptions[] = [];
 	fermati: string[] = [];
 	rifiuta: ((o: SendOptions) => boolean) | undefined;
 	/** La risposta arriva (e finisce) prima che `send` dia l'id della sessione: come una CLI veloce. */
 	rispondeSubito: string | undefined;
+	/** `send` non risponde finché questa promessa non si scioglie: la richiesta sta partendo. */
+	attendiSend: Promise<void> | undefined;
 	#n = new Map<string, number>();
 	#ascolto: AgentEventListener | undefined;
 	async send(o: SendOptions): Promise<string> {
 		this.inviati.push(o);
+		if (this.attendiSend) await this.attendiSend;
 		if (this.rifiuta?.(o)) throw new Error('il programma non parte');
 		const chi = o.channel === 'cli' ? o.cli : o.channel === 'api' ? o.provider : 'claude';
 		const k = (this.#n.get(String(chi)) ?? 0) + 1;
@@ -73,6 +91,10 @@ afterEach(() => {
 	stacca?.();
 	stacca = undefined;
 	composerDraft.set('');
+	cartelle.sparite.clear();
+	cartelle.attesa = undefined;
+	quota.azzera();
+	preferences.setUltimaAi('');
 });
 
 interface Scritto {
@@ -88,6 +110,9 @@ function nuovo(
 		sessionId?: string;
 		messaggi?: UiMessage[];
 		senzaCartella?: boolean;
+		/** Una chat antichissima: nessun `modelSel` salvato. */
+		senzaModelSel?: boolean;
+		agganci?: ConstructorParameters<typeof Turno>[1];
 		scriviFile?: (c: string, nome: string, t: string, chiave: string) => Promise<string>;
 	} = {}
 ) {
@@ -96,26 +121,31 @@ function nuovo(
 	const sessioniSalvate: Record<string, SessioneAi> = {};
 	const modelliSalvati: ModelSelection[] = [];
 	let nuoveChat = 0;
-	const turno = new Turno({
-		adapter: trasporto,
-		chatKey: 'ab12cd34-0000-4000-8000-000000000001',
-		modelSel: o.modelSel ?? { channel: 'subscription', model: 'opus' },
-		...(o.sessioni ? { sessioni: o.sessioni } : {}),
-		...(o.sessionId ? { sessionId: o.sessionId } : {}),
-		...(o.messaggi ? { initialMessages: o.messaggi } : {}),
-		...(o.senzaCartella ? {} : { projectDir: '/progetti/officina' }),
-		titolo: () => 'Pagina dell’officina',
-		progetto: () => 'Ciclofficina Rossi',
-		scriviFile:
-			o.scriviFile ??
-			(async (cartella, nome, contenuto) => {
-				scritti.push({ cartella, nome, contenuto });
-				return `.reasonance/chat/${nome}.md`;
-			}),
-		onSessione: (chiave, s) => (sessioniSalvate[chiave] = s),
-		onModelSel: (s) => modelliSalvati.push(s),
-		onNuovaChat: () => nuoveChat++
-	});
+	const turno = new Turno(
+		{
+			adapter: trasporto,
+			chatKey: 'ab12cd34-0000-4000-8000-000000000001',
+			...(o.senzaModelSel
+				? {}
+				: { modelSel: o.modelSel ?? { channel: 'subscription', model: 'opus' } }),
+			...(o.sessioni ? { sessioni: o.sessioni } : {}),
+			...(o.sessionId ? { sessionId: o.sessionId } : {}),
+			...(o.messaggi ? { initialMessages: o.messaggi } : {}),
+			...(o.senzaCartella ? {} : { projectDir: '/progetti/officina' }),
+			titolo: () => 'Pagina dell’officina',
+			progetto: () => 'Ciclofficina Rossi',
+			scriviFile:
+				o.scriviFile ??
+				(async (cartella, nome, contenuto) => {
+					scritti.push({ cartella, nome, contenuto });
+					return `.reasonance/chat/${nome}.md`;
+				}),
+			onSessione: (chiave, s) => (sessioniSalvate[chiave] = s),
+			onModelSel: (s) => modelliSalvati.push(s),
+			onNuovaChat: () => nuoveChat++
+		},
+		o.agganci
+	);
 	stacca = turno.ascolta();
 	return {
 		turno,
@@ -605,4 +635,206 @@ test('«a» davanti a un nome che comincia per vocale diventa «ad»: «Non ho p
 test('il modello fra parentesi: «Lumo (Proton)» non ne fa due', () => {
 	expect(nomeConModello('Claude', 'Opus 5.5')).toBe('Claude (Opus 5.5)');
 	expect(nomeConModello('Lumo (Proton)', 'Apertus 1.5')).toBe('Lumo (Proton, Apertus 1.5)');
+});
+
+// ---------- Revisione del codice (#345, `revisione-codice.md`) ----------
+
+const domandaDi = (id: string, testoDellaDomanda: string, scelta?: string): UiMessage => ({
+	id,
+	role: 'user',
+	blocks: [{ kind: 'text', id: `${id}1`, role: 'user', sentences: [testoDellaDomanda], draft: '' }],
+	...(scelta ? { scelta } : {})
+});
+const rispostaDi = (id: string, testoDellaRisposta: string, scelta?: string): UiMessage => ({
+	id,
+	role: 'assistant',
+	blocks: [
+		{ kind: 'text', id: `${id}1`, role: 'assistant', sentences: [testoDellaRisposta], draft: '' }
+	],
+	...(scelta ? { scelta } : {})
+});
+
+test('rev 2 · si lascia la chat mentre parte la richiesta del passaggio: la scelta si salva con la chat, e riaprendola la testata è quella della domanda', async () => {
+	const x = await conClaude();
+	x.turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	let via!: () => void;
+	x.trasporto.attendiSend = new Promise<void>((r) => (via = r));
+	const invio = x.turno.invia('Aggiungi il prezzo');
+	await attesa();
+	stacca!(); // la persona cambia chat: la richiesta sta ancora partendo
+	via();
+	await invio;
+	expect(x.modelliSalvati.at(-1)).toMatchObject({ channel: 'cli', cli: 'codex' });
+	// anche se il `modelSel` salvato fosse ancora quello di prima, riaprendo la chat vale la scelta dell'ultima domanda
+	const salvati = JSON.parse(JSON.stringify(x.turno.messages)) as UiMessage[];
+	const riaperta = new Turno({
+		adapter: x.trasporto,
+		modelSel: { channel: 'subscription', model: 'opus' },
+		initialMessages: salvati
+	});
+	expect(riaperta.selectedModelId).toBe('cli:codex:gpt-5.5');
+	expect(riaperta.ai.nome).toBe('Codex');
+});
+
+test('rev 2 · si lascia la chat prima che la richiesta parta: la scelta si salva lo stesso', async () => {
+	const x = await conClaude();
+	x.turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	let via!: () => void;
+	cartelle.attesa = new Promise<void>((r) => (via = r));
+	const invio = x.turno.invia('Aggiungi il prezzo');
+	await attesa();
+	stacca!();
+	via();
+	await invio;
+	// la CLI non è partita (nessuno ascolta più), ma la domanda dice Codex: la chat lo ricorda
+	expect(x.trasporto.inviati.filter((o) => o.channel === 'cli')).toHaveLength(0);
+	expect(x.modelliSalvati.at(-1)).toMatchObject({ channel: 'cli', cli: 'codex' });
+});
+
+test('rev 3 · passando a un’AI del canale API la carta «Resta poco» di Claude esce', async () => {
+	const x = nuovo();
+	await x.turno.invia('ciao');
+	x.trasporto.manda({
+		type: 'rate_limits',
+		id: 'l1',
+		sessionId: 'claude-1',
+		complete: false,
+		windows: [
+			{
+				kind: 'five_hour',
+				usedPercent: 82,
+				resetsAt: Math.round((Date.now() + 3 * 3600_000) / 1000),
+				status: 'allowed_warning'
+			}
+		]
+	});
+	x.trasporto.manda(testo('claude-1', 'Fatto.'));
+	x.trasporto.manda(fine('claude-1'));
+	expect(x.turno.avvisoQuotaAttivo?.nome).toBe('Claude');
+	x.turno.scegliModello('api:openrouter:anthropic/claude-sonnet-4.5');
+	await attesa();
+	expect(x.turno.ai.nome).not.toBe('Claude');
+	expect(x.turno.avvisoQuotaAttivo).toBeUndefined();
+});
+
+test('rev 4 · una chat antichissima (niente modello né scelta) riprende con Claude e la sua sessione, anche se l’ultima AI scelta è un’altra', async () => {
+	preferences.setUltimaAi('cli:codex:gpt-5.5');
+	const x = nuovo({
+		senzaModelSel: true,
+		sessionId: 'claude-vecchia',
+		messaggi: [domandaDi('a', 'ciao'), rispostaDi('b', 'ecco')]
+	});
+	expect(x.turno.selectedModelId).toBe('sub:default');
+	expect(x.turno.ai.nome).toBe('Claude');
+	await x.turno.invia('e adesso?');
+	const a = x.trasporto.inviati.at(-1)!;
+	// come prima del #345: la ripresa di sempre, senza un'AI scelta e senza nota di passaggio
+	expect(a.cli).toBeUndefined();
+	expect(a).toMatchObject({ sessionId: 'claude-vecchia', prompt: 'e adesso?' });
+	expect(x.turno.messages.findLast((m) => m.role === 'user')?.passaggio).toBeUndefined();
+});
+
+test('rev 5 · si lascia la chat a metà risposta e si torna: la stessa AI non riceve una nota di passaggio, e il menu non dice «intanto»', async () => {
+	const x = await conClaude();
+	await x.turno.invia('Un altro lavoro');
+	x.trasporto.manda({
+		type: 'text',
+		id: 'p1',
+		sessionId: 'claude-1',
+		role: 'assistant',
+		blockId: 'bp',
+		text: 'Sto lavorando',
+		done: false
+	});
+	stacca!(); // si cambia chat: la risposta a metà si salva, con il segno «lasciata»
+	expect(x.turno.aiConNovita).toEqual([]);
+	const salvati = JSON.parse(JSON.stringify(x.turno.messages)) as UiMessage[];
+	const riaperta = new Turno({
+		adapter: x.trasporto,
+		chatKey: 'ab12cd34-0000-4000-8000-000000000001',
+		modelSel: { channel: 'subscription', model: 'opus' },
+		sessioni: x.sessioniSalvate,
+		initialMessages: salvati,
+		projectDir: '/progetti/officina'
+	});
+	expect(riaperta.aiConNovita).toEqual([]);
+	await riaperta.invia('Continua');
+	const b = x.trasporto.inviati.at(-1)!;
+	expect(b).toMatchObject({ sessionId: 'claude-1', prompt: 'Continua' });
+});
+
+test('rev 6 · due richieste mentre il passaggio prepara la chat (doppio clic, dettatura e Invio) fanno un turno solo; se la seconda dice altro, torna nel campo', async () => {
+	let sciogli!: () => void;
+	const gate = new Promise<void>((r) => (sciogli = r));
+	const x = await conClaude({
+		scriviFile: async (_c, nome) => {
+			await gate;
+			return `.reasonance/chat/${nome}.md`;
+		}
+	});
+	x.turno.scegliModello('cli:codex:gpt-5.5');
+	expect(x.turno.passaggio?.stato).toBe('prepara');
+	const prima = x.turno.invia('Aggiungi il prezzo');
+	const stessa = x.turno.invia('Aggiungi il prezzo');
+	const altra = x.turno.invia('Anche il menu');
+	sciogli();
+	await Promise.all([prima, stessa, altra]);
+	expect(x.trasporto.inviati.filter((o) => o.cli === 'codex')).toHaveLength(1);
+	expect(x.turno.messages.filter((m) => m.role === 'user')).toHaveLength(2);
+	expect(composerDraft.text).toBe('Anche il menu');
+});
+
+test('rev 7 · il passaggio non riuscito rimette nel campo anche i documenti allegati e le parti della pagina', async () => {
+	const rimesse = vi.fn();
+	const x = await conClaude({ agganci: { rimettiLeParti: rimesse } });
+	x.turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	x.trasporto.rifiuta = (o) => o.cli === 'codex';
+	const doc = {
+		kind: 'text' as const,
+		name: 'prezzi.txt',
+		mediaType: 'text/plain',
+		size: 12,
+		text: 'pizza 8 euro'
+	};
+	await x.turno.invia('Metti i prezzi', [], [doc], {
+		parti: { nomi: ['Il titolo'], contesto: 'h1.titolo' }
+	});
+	expect(x.turno.passaggio?.stato).toBe('non-riuscito');
+	expect(composerDraft.text).toBe('Metti i prezzi');
+	expect(composerDraft.documenti).toEqual([doc]);
+	expect(rimesse).toHaveBeenCalledTimes(1);
+});
+
+test('rev 8 · la cartella del progetto non c’è più: il file della chat non si scrive e la richiesta dice la cartella sparita, non «Non riesco a salvare la chat»', async () => {
+	// a) la cartella sparisce prima della scelta dell'AI: la riga non è «non riuscito», nessun file
+	const x = await conClaude();
+	cartelle.sparite.add('/progetti/officina');
+	x.turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	expect(x.scritti).toHaveLength(0);
+	expect(x.turno.passaggio?.stato).toBe('fatto');
+	await x.turno.invia('Aggiungi il prezzo');
+	const errore = x.turno.messages.at(-1)?.blocks.find((b) => b.kind === 'error');
+	expect(errore?.kind === 'error' ? errore.code : undefined).toBe('folder_missing');
+	expect(x.trasporto.inviati.filter((o) => o.cli === 'codex')).toHaveLength(0);
+	cartelle.sparite.clear();
+
+	// b) sparisce dopo la scelta (il file era già scritto): la richiesta lo vede prima di riscrivere il file
+	const y = await conClaude({
+		scriviFile: async (cartella, nome) => {
+			if (cartelle.sparite.has(cartella)) throw new Error('Permission denied (os error 13)');
+			return `.reasonance/chat/${nome}.md`;
+		}
+	});
+	y.turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	expect(y.turno.passaggio?.stato).toBe('fatto');
+	cartelle.sparite.add('/progetti/officina');
+	await y.turno.invia('Aggiungi il prezzo');
+	const errore2 = y.turno.messages.at(-1)?.blocks.find((b) => b.kind === 'error');
+	expect(errore2?.kind === 'error' ? errore2.code : undefined).toBe('folder_missing');
+	expect(y.turno.passaggio?.stato).not.toBe('non-riuscito');
 });

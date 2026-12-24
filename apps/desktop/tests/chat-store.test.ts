@@ -157,3 +157,45 @@ test('#287 una chat che non c’è più (eliminata, o il primo avvio) non rompe:
 	localStorage.clear();
 	expect(new ChatStore().chats).toHaveLength(0); // niente chat, niente chat aperta
 });
+
+// #345, revisione del codice (1): una chat di prima (una `sessionId`, niente `sessioni`) che passa a un'altra AI non perde la sessione della prima AI.
+test('#345 una chat di prima che passa a un’altra AI: la sessione della prima AI resta, con fin dove ha visto la chat', () => {
+	const s = new ChatStore();
+	const c = s.newChat();
+	const domanda = (id: string, scelta?: string): UiMessage => ({
+		id,
+		role: 'user',
+		blocks: [],
+		...(scelta ? { scelta } : {})
+	});
+	const risposta = (id: string, scelta?: string): UiMessage => ({
+		id,
+		role: 'assistant',
+		blocks: [],
+		...(scelta ? { scelta } : {})
+	});
+	s.setSessionId(c.id, 'claude-vecchia'); // com'era prima del #345: nessuna `sessioni`
+	// la chat di prima ha due messaggi; con l'AI nuova arriva la domanda con la sua scelta
+	s.setMessages(c.id, [domanda('a'), risposta('b'), domanda('c', 'cli:codex:gpt-5.5')]);
+	s.setSessioneAi(c.id, 'cli:codex', { sessionId: 'codex-1', visto: 2 });
+	const dopo = s.chats.find((x) => x.id === c.id)!;
+	expect(dopo.sessioni).toEqual({
+		sub: { sessionId: 'claude-vecchia', visto: 1 },
+		'cli:codex': { sessionId: 'codex-1', visto: 2 }
+	});
+	// lo specchio segue l'AI che ha parlato adesso
+	expect(dopo.sessionId).toBe('codex-1');
+	// riaperta da un'altra vita dell'app, la chat ha ancora le due sessioni
+	expect(new ChatStore().chats.find((x) => x.id === c.id)?.sessioni).toEqual(dopo.sessioni);
+});
+
+test('#345 una chat di prima che resta con la sua AI: nessuna sessione inventata', () => {
+	const s = new ChatStore();
+	const c = s.newChat();
+	s.setSessionId(c.id, 'claude-vecchia');
+	s.setMessages(c.id, [{ id: 'a', role: 'user', blocks: [] }]);
+	s.setSessioneAi(c.id, 'sub', { sessionId: 'claude-nuova', visto: 1 });
+	expect(s.chats.find((x) => x.id === c.id)?.sessioni).toEqual({
+		sub: { sessionId: 'claude-nuova', visto: 1 }
+	});
+});

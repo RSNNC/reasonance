@@ -117,8 +117,23 @@ export const curvaNorma = (c: string): string =>
 
 /**
  * Un'ora del giorno fissa per le prove che dicono un'ora («ferma fino alle 10:42», «domani alle 8»): a una certa ora della notte il rinnovo cade «domani»
- * e le parole cambiano, e la prova dava rosso solo se la macchina la faceva a quell'ora. L'orologio della pagina parte da qui (10:00 di un giorno
- * feriale, ora locale) e poi scorre come sempre: le attese vere restano vere. Va chiamato prima degli script che leggono `Date.now()` e prima di `goto`.
+ * e le parole cambiano, e la prova dava rosso solo se la macchina la faceva a quell'ora. La `Date` della pagina parte da qui (10:00 di un giorno feriale, ora
+ * locale) e poi scorre come sempre, spostata di una differenza fissa. **Non si usa `page.clock.install`**: sostituisce anche i timer, `requestAnimationFrame` e
+ * `performance`, e le prove di movimento che campionano a ogni fotogramma misuravano tempi diversi dai veri (una cadeva una volta su due). Va chiamata prima di `goto`.
  */
 export const ORA_FISSA = new Date(2026, 11, 24, 10, 0, 0);
-export const fissaLOra = (page: Page) => page.clock.install({ time: ORA_FISSA });
+export const fissaLOra = (page: Page) =>
+	page.addInitScript((scarto) => {
+		const Vera = Date;
+		const adesso = () => Vera.now() + scarto;
+		class DataSpostata extends Vera {
+			constructor(...a: unknown[]) {
+				if (a.length === 0) super(adesso());
+				else super(...(a as [number]));
+			}
+			static override now(): number {
+				return adesso();
+			}
+		}
+		(window as unknown as { Date: DateConstructor }).Date = DataSpostata as DateConstructor;
+	}, ORA_FISSA.getTime() - Date.now());

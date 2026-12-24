@@ -200,10 +200,19 @@
 		if (!previewStore.selected.length) return null;
 		const req = previewStore.buildRequest();
 		const nomi = previewStore.selected.map(nomeDellaParte);
+		partiPartite = previewStore.selected.slice();
 		previewStore.segnati = previewStore.selected.map((s) => s.selector);
 		previewStore.clear();
 		previewStore.mode = 'browse';
 		return { nomi, contesto: req.text, immagini: req.images };
+	}
+	/** Le parti partite con l'ultima richiesta, per rimetterle se la richiesta non parte (#345: l'AI nuova non è partita, la domanda torna nel campo con tutto ciò che portava). */
+	let partiPartite: typeof previewStore.selected = [];
+	function rimettiParti() {
+		if (!partiPartite.length) return;
+		previewStore.selected = partiPartite;
+		partiPartite = [];
+		previewStore.segnati = [];
 	}
 	// finito il turno la cornice se ne va, anche con la pagina in una finestra sua (lì la segue, finestra.svelte.ts)
 	let lavoravaPrima = false;
@@ -479,6 +488,7 @@
 					{parti}
 					onTogliParte={(i) => previewStore.removeAt(i)}
 					{prendiParti}
+					{rimettiParti}
 				/>
 			{/if}
 		{/key}

@@ -113,7 +113,8 @@ export class Campo {
 		$effect(() => {
 			const testo = composerDraft.text;
 			const img = composerDraft.images;
-			if (!testo && img.length === 0) return;
+			const docs = composerDraft.documenti;
+			if (!testo && img.length === 0 && docs.length === 0) return;
 			untrack(() => {
 				if (testo) this.valore = this.valore ? this.valore + '\n\n' + testo : testo;
 				if (img.length > 0 && !this.#p.canAttach)
@@ -121,6 +122,8 @@ export class Campo {
 						m.chat_campo_modello_non_legge_immagini({ elenco: chiLeggeLeImmagini() })
 					);
 				else for (const i of img) this.#aggiungiImmagine(i);
+				// i documenti di una richiesta che non è partita (#345) tornano allegati
+				for (const d of docs) this.#aggiungiDocumento(d);
 			});
 			composerDraft.set('', []);
 			this.#agganci.fuocoInFondo?.();

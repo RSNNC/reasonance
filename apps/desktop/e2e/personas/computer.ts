@@ -1448,6 +1448,9 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 						}
 						case 'agent_start': {
 							if (c.avvioRotto) return Promise.reject(c.avvioRotto);
+							// la CLI non parte da un certo punto in poi (la prova lo dice con `sessionStorage`): dopo la prima risposta, per «un'altra AI che non parte» (#345)
+							if (sessionStorage.getItem('finto.avvioRotto'))
+								return Promise.reject('spawn antigravity ENOENT');
 							// troppo vecchia (#378): il lato Rust non la lancia, e dice perché (`versione.rs`)
 							const minimaAvvio = MINIME[cli];
 							const versioneAvvio = c.cli[cli]?.versione;
@@ -1576,6 +1579,9 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 						case 'chat_file_scrivi': {
 							if (sessionStorage.getItem('finto.chatFileNonSiScrive'))
 								return Promise.reject('Permission denied (os error 13)');
+							// il lato Rust scrive solo in una cartella vera (`chat_file.rs`): spostata o cancellata, il file non si scrive
+							if (sessionStorage.getItem('finto.cartellaSparita'))
+								return Promise.reject('La cartella del progetto non c’è.');
 							const rel = `.reasonance/chat/${String(args.nome)}.md`;
 							scriviFile(String(args.cartella), rel, String(args.contenuto));
 							return Promise.resolve(rel);

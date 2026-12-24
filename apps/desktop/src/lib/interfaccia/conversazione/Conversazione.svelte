@@ -91,6 +91,7 @@
 		parti,
 		onTogliParte,
 		prendiParti,
+		rimettiParti,
 		anteprima = false,
 		onSessione,
 		onFirstMessage,
@@ -145,6 +146,8 @@
 		/** Al momento dell'invio: le parti indicate (i nomi e il contesto per l'AI, le immagini), e il campo si svuota. */
 		prendiParti?:
 			(() => { nomi: string[]; contesto: string; immagini: ImageAttachment[] } | null) | undefined;
+		/** La richiesta con cui la chat passava a un'altra AI non è partita (#345): le parti indicate con lei tornano segnate. */
+		rimettiParti?: (() => void) | undefined;
 		/** C'è un'anteprima pronta da guardare. */
 		anteprima?: boolean;
 		/** Una sessione di un'AI della chat è partita o ha visto di più (#345): la chat la ricorda per chiave d'AI. */
@@ -243,7 +246,8 @@
 					primaDiChiedere: () => {
 						chiestoDa = document.activeElement?.closest('#palco') ? 'storia' : 'chat';
 					},
-					fuocoDopo: (id, quale) => void fuocoDopo(id, quale)
+					fuocoDopo: (id, quale) => void fuocoDopo(id, quale),
+					rimettiLeParti: () => rimettiParti?.()
 				}
 			)
 	);
