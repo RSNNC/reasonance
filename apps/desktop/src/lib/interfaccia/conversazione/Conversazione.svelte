@@ -85,7 +85,8 @@
 		chatKey,
 		titolo = '',
 		initialDraft,
-		attese,
+		attesaTornata = 0,
+		onAttesaTornataDetta,
 		progetti = [],
 		statoProgetto = 'cerca',
 		documenti = 0,
@@ -135,10 +136,12 @@
 		titolo?: string;
 		initialDraft?: string;
 		/**
-		 * I messaggi che la persona aveva scritto mentre l'AI lavorava e che nessuno ha preso (#396): la chat è stata lasciata, o l'app chiusa, e la CLI si è fermata. Tornano nel campo,
-		 * prima di ciò che c'è già, con la loro frase.
+		 * Quanti messaggi che la persona aveva scritto mentre l'AI lavorava e che nessuno ha preso sono tornati nella bozza di questa chat (#396): la chat è stata lasciata, o l'app
+		 * chiusa, e la CLI si è fermata. Il testo è già nel campo (`initialDraft`, prima di ciò che c'era); qui si dice, una volta, con la frase di sempre.
 		 */
-		attese?: readonly string[];
+		attesaTornata?: number;
+		/** La chat ha detto che sono tornati nel campo. */
+		onAttesaTornataDetta?: () => void;
 		/** I messaggi in attesa di adesso, per salvarli con la chat finché aspettano (#396). */
 		onAttese?: (testi: string[]) => void;
 		/** I progetti della persona (Dove lavoriamo, le tessere della casa). */
@@ -305,15 +308,16 @@
 	// I messaggi in attesa restano della loro chat (#396). Chi li aveva scritti li ritrova nel campo se la chat era stata lasciata o l'app chiusa (la CLI si è fermata: non c'è più
 	// niente che li possa prendere), prima di ciò che c'è già, con la frase di sempre; e finché aspettano si salvano con la chat.
 	{
-		const tornati = untrack(() => attese ?? []);
-		if (tornati.length) {
+		const tornati = untrack(() => attesaTornata);
+		if (tornati > 0) {
 			const frase =
-				tornati.length === 1
+				tornati === 1
 					? m.chat_attesa_tornato_nel_campo()
-					: m.chat_attesa_tornati_nel_campo({ n: tornati.length });
-			composerDraft.set(tornati.join('\n\n'), [], [], { prima: true, avviso: frase });
+					: m.chat_attesa_tornati_nel_campo({ n: tornati });
+			// il testo è nel campo da quando il campo è nato (la bozza della chat); la frase sta sotto finché la persona non scrive o manda
+			composerDraft.avvisa(frase, { resta: true });
 			turno.annuncia(frase);
-			untrack(() => onAttese?.([]));
+			untrack(() => onAttesaTornataDetta?.());
 		}
 	}
 	$effect(() => {

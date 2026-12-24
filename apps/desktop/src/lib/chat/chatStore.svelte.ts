@@ -55,6 +55,8 @@ export interface Chat {
 	 * aspettano, così lasciando la chat o chiudendo l'app non si perdono: quando la chat si riapre (la CLI si è fermata) tornano nel campo, con la loro frase.
 	 */
 	attese?: string[];
+	/** Quanti messaggi in attesa sono tornati nella bozza di questa chat (#396): la chat, riaperta, lo dice sotto il campo una volta; poi si toglie. */
+	attesaTornata?: number;
 	title: string;
 	/** Il nome del progetto come la persona l'ha confermato al primo invio («Pagina per il ristorante»), con gli spazi:
 	 *  la cartella ha il suo nome tecnico. Le chat di prima non l'hanno, e mostrano il nome della cartella, come sempre. */
@@ -152,6 +154,8 @@ export class ChatStore {
 		const ricordata = ultimaChat();
 		this.currentId = this.chats.find((c) => c.id === ricordata)?.id ?? this.chats[0]?.id ?? null;
 		this.attesa = opzioni?.attesaMs ?? ATTESA_DI_SERIE;
+		// la finestra si apre: nessuna CLI ha più in mano i messaggi che aspettavano quando l'app si è chiusa (#396)
+		for (const c of this.chats) this.restituisciLeAttese(c.id);
 	}
 
 	/** Ferma i nuovi tentativi (la finestra si chiude): niente timer che salvano dopo che nessuno guarda. */
@@ -308,8 +312,34 @@ export class ChatStore {
 
 	select(id: string): void {
 		if (!this.chats.some((c) => c.id === id)) return;
+		// si torna a una chat che era stata lasciata mentre l'AI lavorava: la sua CLI si è fermata, e i messaggi che aspettavano tornano nella bozza (#396)
+		if (id !== this.currentId) this.restituisciLeAttese(id);
 		this.currentId = id;
 		ricordaChat(id);
+	}
+
+	/**
+	 * I messaggi in attesa di una chat che nessun turno ha più in mano (la chat è stata lasciata, o l'app chiusa: la CLI si è fermata) tornano nella sua bozza, prima di ciò che c'è già
+	 * scritto, e la chat si ricorda quanti sono per dirlo sotto il campo, una volta (#396). Restituisce quanti.
+	 */
+	restituisciLeAttese(id: string): number {
+		const c = this.chats.find((x) => x.id === id);
+		const n = c?.attese?.length ?? 0;
+		if (!c || !n) return 0;
+		c.draft = [...(c.attese ?? []), c.draft ?? ''].filter(Boolean).join('\n\n');
+		delete c.attese;
+		c.attesaTornata = n;
+		this.programmaBozze();
+		this.save(id);
+		return n;
+	}
+
+	/** La chat ha detto che i messaggi in attesa sono tornati nel campo: non lo dice più (#396). */
+	attesaTornataDetta(id: string): void {
+		const c = this.chats.find((x) => x.id === id);
+		if (!c || c.attesaTornata === undefined) return;
+		delete c.attesaTornata;
+		this.save(id);
 	}
 
 	/** Elimina la chat dalla lista. Se era corrente, seleziona la vicina (o nessuna). */
@@ -322,6 +352,7 @@ export class ChatStore {
 			// La chat che ora occupa lo stesso indice (quella dopo), o la precedente se
 			// era l'ultima; se non ne restano, nessuna corrente.
 			this.currentId = this.chats[idx]?.id ?? this.chats[idx - 1]?.id ?? null;
+			if (this.currentId) this.restituisciLeAttese(this.currentId);
 			ricordaChat(this.currentId);
 		}
 		if (!this.archivio) {

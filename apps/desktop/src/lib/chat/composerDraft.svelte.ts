@@ -22,6 +22,8 @@ class ComposerDraft {
 	avviso = $state('');
 	/** L'avviso è solo l'avviso, senza testo da rimettere (#396: «{nome} ha già letto il tuo messaggio.»): sta sotto il campo qualche secondo, poi se ne va da sé. */
 	soloAvviso = $state(false);
+	/** L'avviso solo-avviso non se ne va da sé: sta finché la persona non scrive o manda (i messaggi in attesa tornati nella bozza). */
+	restaAvviso = $state(false);
 	/** Il fuoco resta dov'è: l'avviso dice che cosa è successo, ma non porta la persona nel campo (#396: il limite d'uso, dove il fuoco è sulla scheda). */
 	senzaFuoco = $state(false);
 
@@ -37,17 +39,19 @@ class ComposerDraft {
 		this.prima = opzioni.prima ?? false;
 		this.avviso = opzioni.avviso ?? '';
 		this.soloAvviso = false;
+		this.restaAvviso = false;
 		this.senzaFuoco = opzioni.senzaFuoco ?? false;
 	}
 
-	/** Solo una frase sotto il campo, per qualche secondo (#396): niente da rimettere nel campo. */
-	avvisa(avviso: string): void {
+	/** Solo una frase sotto il campo (#396): niente da rimettere nel campo. Per qualche secondo, o (`resta`) finché la persona non scrive o manda. */
+	avvisa(avviso: string, { resta = false }: { resta?: boolean } = {}): void {
 		this.text = '';
 		this.images = [];
 		this.documenti = [];
 		this.prima = false;
 		this.avviso = avviso;
 		this.soloAvviso = true;
+		this.restaAvviso = resta;
 		this.senzaFuoco = true;
 	}
 }

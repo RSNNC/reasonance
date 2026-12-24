@@ -134,16 +134,18 @@ export class Campo {
 			const prima = composerDraft.prima;
 			const avviso = composerDraft.avviso;
 			const senzaFuoco = composerDraft.senzaFuoco;
+			const resta = composerDraft.restaAvviso;
 			const tornato = prima;
 			composerDraft.set('', []);
 			if (soloAvviso) {
-				// solo una frase sotto il campo: sta lì qualche secondo e se ne va (o quando la persona scrive)
+				// solo una frase sotto il campo: sta lì qualche secondo e se ne va (o quando la persona scrive); `resta`: finché la persona non scrive o manda
 				untrack(() => {
 					this.avvisoRitorno = avviso;
 					clearTimeout(this.#timerAvviso);
-					this.#timerAvviso = setTimeout(() => {
-						if (this.avvisoRitorno === avviso) this.avvisoRitorno = '';
-					}, this.#agganci.durataDellAvviso?.() ?? 5000);
+					if (!resta)
+						this.#timerAvviso = setTimeout(() => {
+							if (this.avvisoRitorno === avviso) this.avvisoRitorno = '';
+						}, this.#agganci.durataDellAvviso?.() ?? 5000);
 				});
 				return;
 			}

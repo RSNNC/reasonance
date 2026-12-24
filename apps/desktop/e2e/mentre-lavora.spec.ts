@@ -501,6 +501,17 @@ test('chiudere l’app con un messaggio in attesa: alla riapertura è nel campo 
 	await alLavoro(page);
 	await manda(page, 'Già che ci sei, metti anche il numero di telefono in alto.');
 	await expect(inAttesa(page)).toHaveCount(1);
+	// il file della chat ha il messaggio (si scrive subito, ma dopo il lavoro che c'era in coda: chiudere un attimo prima lo perderebbe)
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const a = JSON.parse(localStorage.getItem('finto.archivio') ?? '{"chats":{}}') as {
+					chats: Record<string, { attese?: string[] }>;
+				};
+				return Object.values(a.chats).flatMap((c) => c.attese ?? []);
+			})
+		)
+		.toEqual(['Già che ci sei, metti anche il numero di telefono in alto.']);
 	// la chiusura: la pagina si ricarica, e la CLI di prima non c'è più
 	await page.reload();
 	await expect(campo(page)).toHaveValue(
