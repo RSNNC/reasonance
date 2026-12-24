@@ -368,4 +368,15 @@
 	.campo textarea {
 		width: 100%;
 	}
+	/* Senza «Ferma» la riga dei comandi è quella di prima (#396, v1.8.47): una riga sola, e al telefono col testo grande Allega, Detta e Invia si stringono un po'
+	   ma ci stanno. La riga a capo e i comandi che non si stringono sono per quando «Ferma» c'è (a 360 px al 200% il campo, con le tre misure di tocco, sarebbe
+	   alto 104 px di più anche a riposo, e l'avviso dell'archivio non troverebbe più il posto sopra di lui, #436). Resta a capo finché «Ferma» non è uscito. */
+	.campo__riga:not(:has(.campo__ferma)) {
+		flex-wrap: nowrap;
+	}
+	.campo__riga:not(:has(.campo__ferma)) > :global(.comando),
+	.campo__riga:not(:has(.campo__ferma)) :global(.spinta),
+	.campo__riga:not(:has(.campo__ferma)) :global(.spinta > .comando) {
+		flex-shrink: 1;
+	}
 </style>

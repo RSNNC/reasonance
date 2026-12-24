@@ -324,7 +324,9 @@ for (const mis of MISURE_B_APP1)
 		await apri(page);
 		await expect(fermo(page)).toBeVisible({ timeout: 10_000 });
 		await page.waitForTimeout(1200);
-		// a ogni fotogramma, dall'invio in poi: la carta, quando c'è e si vede, ha l'altezza di ciò che contiene
+		// a ogni fotogramma, dall'invio in poi: la carta, quando c'è e si vede, ha l'altezza di ciò che contiene. Non mentre «Ferma» sta nel campo (#396,
+		// `percorso-v1.8.47`): a 360×640 al 200% la riga dei comandi va a capo e il campo è alto 104 px di più; la carta (222 px) non ci sta più sopra e scorre
+		// dentro di sé, l'ultima regola del #441 («se nemmeno così ci sta»). Finito il turno il campo torna com'era e la carta con lui (qui sotto, a fine prova)
 		await page.evaluate(() => {
 			const w = window as unknown as { __schiacciata: string[]; __fine: boolean };
 			w.__schiacciata = [];
@@ -332,7 +334,12 @@ for (const mis of MISURE_B_APP1)
 			const t0 = performance.now();
 			const f = (): void => {
 				const a = document.querySelector<HTMLElement>('.avviso[data-fermo]');
-				if (a && !a.hasAttribute('data-in-arrivo') && getComputedStyle(a).visibility !== 'hidden') {
+				if (
+					a &&
+					!a.hasAttribute('data-in-arrivo') &&
+					getComputedStyle(a).visibility !== 'hidden' &&
+					!document.querySelector('.campo__ferma')
+				) {
 					const op = +getComputedStyle(a).opacity;
 					if (op > 0.05 && a.clientHeight < a.scrollHeight - 1)
 						w.__schiacciata.push(

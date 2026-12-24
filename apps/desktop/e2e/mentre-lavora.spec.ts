@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
 import { campo, log } from './aiuti';
 import { chiamate, computer, type Computer } from './personas/computer';
@@ -8,6 +10,9 @@ import { chiamate, computer, type Computer } from './personas/computer';
 // Antigravity (un messaggio per volta). Codex e le CLI vere: `e2e-tauri/specs/mentre-lavora-vere.e2e.js`. I movimenti: `aspetto/mentre-lavora-movimento.spec.ts`.
 
 test.use({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+
+/** Le foto del campo al telefono col testo grande: `screenshot-app-test/mentre-lavora-396/luoghi/`. */
+const FOTO = resolve(import.meta.dirname, '../../../screenshot-app-test/mentre-lavora-396/luoghi');
 
 // una riga dell'agente ogni 1,5 s: scrive index.html a 4,5 s, il passo finisce a 6 s (lì Claude legge ciò che è in fila) e il turno a 9 s
 const CLAUDE: Computer = { cli: { claude: { installata: true, collegata: true } }, ritmo: 1500 };
@@ -371,5 +376,56 @@ test.describe('al telefono, col dito', () => {
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
 			390
 		);
+	});
+});
+
+test.describe('al telefono col testo al 200% (360×640)', () => {
+	test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
+
+	test('a riposo la riga dei comandi del campo è una sola, come prima; con «Ferma» va a capo (Allega e Detta sopra, «Ferma» e «Invia» sotto) e a turno finito torna una', async ({
+		page
+	}) => {
+		await page.addInitScript(() => localStorage.setItem('reasonance-font-size', 'double'));
+		await apri(page);
+		await expect(campo(page)).toBeVisible();
+		await page.waitForTimeout(600);
+		const comandi = () =>
+			page.evaluate(() => {
+				const righe = new Set<number>();
+				const dentro: boolean[] = [];
+				for (const b of document.querySelectorAll<HTMLElement>(
+					'.campo__riga button:not([hidden])'
+				)) {
+					const r = b.getBoundingClientRect();
+					if (!r.width) continue;
+					righe.add(Math.round(r.top));
+					dentro.push(r.left >= 0 && r.right <= innerWidth);
+				}
+				const c = document.querySelector('.campo')!.getBoundingClientRect();
+				return { righe: righe.size, dentro: dentro.every(Boolean), altezzaCampo: c.height };
+			});
+		// a riposo (la casa) e dopo che il turno è partito ma «Ferma» non c'è ancora: una riga, nessun comando fuori dal campo
+		const riposo = await comandi();
+		mkdirSync(FOTO, { recursive: true });
+		await page.screenshot({ path: resolve(FOTO, 'campo-riposo-360x640-200.png') });
+		expect(riposo.righe, 'a riposo una riga di comandi').toBe(1);
+		expect(riposo.dentro).toBe(true);
+		await manda(page, 'Fammi una pagina per il mio ristorante', true);
+		await alLavoro(page);
+		const ferma = page.locator('.campo__riga').getByRole('button', { name: 'Ferma', exact: true });
+		await expect(ferma).toBeVisible();
+		const lavoro = await comandi();
+		await page.screenshot({ path: resolve(FOTO, 'campo-lavoro-360x640-200.png') });
+		expect(lavoro.righe, 'con «Ferma» la riga va a capo, ma non oltre due').toBe(2);
+		expect(lavoro.dentro, 'nessun comando esce dal campo').toBe(true);
+		const r = (await ferma.boundingBox())!;
+		expect(r.width, '«Ferma» tiene la misura del tocco').toBeGreaterThanOrEqual(43);
+		expect(r.height).toBeGreaterThanOrEqual(43);
+		// finito il turno la riga torna quella di prima (e il campo l'altezza di prima)
+		await expect(log(page)).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
+		await expect(ferma).toHaveCount(0);
+		const dopo = await comandi();
+		expect(dopo.righe, 'finito il turno una riga sola').toBe(1);
+		expect(dopo.altezzaCampo).toBeLessThan(lavoro.altezzaCampo);
 	});
 });

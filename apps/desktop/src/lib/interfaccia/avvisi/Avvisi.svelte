@@ -177,9 +177,23 @@
 	// chiude (il foglio del telefono, «Mostra solo la chat»). Solo se c'è un avviso in vista.
 	onMount(() => {
 		let fotogramma = 0;
+		// #396: il campo cambia altezza anche da sé (al telefono col testo grande «Ferma» fa andare la riga a capo mentre l'AI lavora, e la riga torna una
+		// quando il turno finisce): l'avviso fermo, che sta sopra il campo, ne segue la cima. Solo con l'avviso in basso: negli altri posti il campo non conta.
+		let campoOsservato: Element | null = null;
+		const osservaCampo = new ResizeObserver(() => {
+			if (document.documentElement.hasAttribute('data-avvisi-in-basso')) rimpila();
+		});
+		const seguiIlCampo = (): void => {
+			const campo = document.querySelector('.conversazione__campo');
+			if (campo === campoOsservato) return;
+			if (campoOsservato) osservaCampo.unobserve(campoOsservato);
+			campoOsservato = campo;
+			if (campo) osservaCampo.observe(campo);
+		};
 		const rimpila = (): void => {
 			cancelAnimationFrame(fotogramma);
 			fotogramma = requestAnimationFrame(() => {
+				seguiIlCampo();
 				// anche senza carte in pila: il posto di prima (in basso, con il suo margine sopra il campo) non resta quando l'avviso fermo è diventato la riga
 				// della casa e la scena è cambiata (#441, B-app1)
 				const radice = document.documentElement;
@@ -191,6 +205,7 @@
 					impila();
 			});
 		};
+		seguiIlCampo();
 		const osservaRadice = new MutationObserver(rimpila);
 		osservaRadice.observe(document.documentElement, {
 			attributes: true,
@@ -237,6 +252,7 @@
 			cancelAnimationFrame(fotogramma);
 			osservaRadice.disconnect();
 			osservaRisultato.disconnect();
+			osservaCampo.disconnect();
 			removeEventListener('forma', rimpila);
 			removeEventListener('resize', rimpila);
 			clearTimeout(attesaScorrimento);
