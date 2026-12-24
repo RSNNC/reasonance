@@ -277,6 +277,61 @@ test('la presa: la riga e il passo sfumano, poi LO STESSO messaggio sale al suo 
 	expect(fermoAlle!).toBeLessThanOrEqual(rapido + breve + 100);
 });
 
+test('la presa con meno movimento: nessuno spostamento (né trasformazioni né margini che cambiano), mai due copie, lo stato finale è quello giusto', async ({
+	page
+}) => {
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await apri(page);
+	await campo(page).fill('Già che ci sei, metti anche il numero di telefono in alto.');
+	await campo(page).press('Enter');
+	await expect(page.locator('#turni .attesa:not(.attesa--presa)')).toHaveCount(1);
+	await page.evaluate(() => {
+		const w = window as unknown as { __r: unknown[]; __fine: boolean };
+		w.__r = [];
+		w.__fine = false;
+		const passo = () => {
+			const a = document.querySelector('#turni .attesa:not(.attesa--presa)');
+			const p = document.querySelector('#turni .attesa--presa');
+			const vis = (el: Element | null) =>
+				!!el &&
+				getComputedStyle(el).display !== 'none' &&
+				getComputedStyle(el).visibility !== 'hidden';
+			(w.__r as unknown[]).push({
+				due: vis(a) && vis(p),
+				mossa: p
+					? getComputedStyle(p).transform !== 'none' ||
+						parseFloat(getComputedStyle(p).marginBottom) !== 0
+					: false,
+				animazioni: p ? p.getAnimations().length : 0
+			});
+			if (!w.__fine) requestAnimationFrame(passo);
+		};
+		requestAnimationFrame(passo);
+	});
+	await expect(page.locator('#turni .attesa--presa')).toHaveCount(1, { timeout: 20_000 });
+	await page.waitForTimeout(700);
+	const r = await page.evaluate(() => {
+		const w = window as unknown as {
+			__r: { due: boolean; mossa: boolean; animazioni: number }[];
+			__fine: boolean;
+		};
+		w.__fine = true;
+		return w.__r;
+	});
+	expect(
+		r.filter((x) => x.due),
+		'fotogrammi con due copie'
+	).toEqual([]);
+	expect(
+		r.filter((x) => x.mossa || x.animazioni > 0),
+		'fotogrammi con uno spostamento'
+	).toEqual([]);
+	await expect(page.locator('#turni .attesa:not(.attesa--presa)')).toHaveCount(0);
+	await expect(page.locator('#turni .attesa--presa .turno__domanda')).toHaveText(
+		'Già che ci sei, metti anche il numero di telefono in alto.'
+	);
+});
+
 test('«Ritira»: il messaggio si chiude in --t-breve e il testo arriva nel campo sfumando, dopo', async ({
 	page
 }) => {

@@ -5,6 +5,8 @@ import {
 	campo,
 	clicca,
 	confermaCartella,
+	apriChat,
+	colonna,
 	log,
 	modelloNelMenu,
 	nuovaChat,
@@ -461,6 +463,68 @@ function motivoDelSalto() {
 			expect(dettaglio).not.toMatch(/sleep|h1\.txt|h2\.txt/);
 			expect((await $$('#turni .errore-scheda')).length).toBe(0);
 			await scatta('09-codex-ferma-poi-messaggio');
+		});
+
+		// ── Lasciare la chat (giudizio dell'app 2) ──
+
+		it('7 · Claude: lasciando la chat con un messaggio in attesa, resta della sua chat; tornando, la CLI si è fermata e il messaggio è nel campo, con la sua frase', async function () {
+			this.timeout(480_000);
+			await nuovaChat();
+			await browser.pause(1500);
+			await campo();
+			if (!(await aiDellaTestata()).startsWith('Claude')) await passaA('sub', 'Claude');
+			await modelloPiccolo('Claude', 'Haiku');
+			await scrivi(
+				'Nella cartella del progetto crea tre file, uno alla volta, ciascuno con la sua chiamata separata a Bash: `sleep 7; echo N > eN.txt` per N da 1 a 3. Non farli insieme. Poi rispondi con una riga.'
+			);
+			await browser.waitUntil(async () => dalDisco('e1.txt'), {
+				timeout: 120_000,
+				interval: 500,
+				timeoutMsg: 'il primo file non è comparso: l’AI non sta lavorando'
+			});
+			await browser.waitUntil(occupata, { timeout: 5000 });
+			const MESSAGGIO = 'Alla fine del riepilogo scrivi la parola LEONE.';
+			await scrivi(MESSAGGIO, { cartella: false });
+			if (!(await aspettaConto(SEL_ATTESA, 1, 8000)))
+				throw new Error('il messaggio non è comparso «in attesa»');
+			// il titolo della chat, com'è nell'elenco, per tornarci
+			await colonna();
+			const titolo = String(
+				await (
+					await $('aside.elenco [aria-current="page"] .elenco__nome')
+				).getProperty('textContent')
+			).trim();
+			// «Nuova chat»: si lascia la chat mentre l'AI lavora e il messaggio aspetta
+			await nuovaChat();
+			await browser.pause(2500);
+			await campo();
+			const vuoto = await (await campo()).getValue();
+			// la chat nuova non ha il messaggio dell'altra
+			expect(vuoto).toBe('');
+			// si torna alla prima: la CLI si è fermata (lo dice l'esito), il messaggio non è più in attesa ed è nel campo, con la frase di sempre
+			await apriChat(titolo);
+			await browser.waitUntil(async () => (await (await campo()).getValue()).includes(MESSAGGIO), {
+				timeout: 30_000,
+				interval: 500,
+				timeoutMsg: 'il messaggio non è tornato nel campo della sua chat'
+			});
+			const avviso = String(
+				await (await $('.campo__avviso[data-ritorno]')).getProperty('textContent')
+			).trim();
+			const esito = await testo(await $('#turni > li.turno .turno__esito'));
+			registra('claude', {
+				lasciaLaChat: {
+					avviso,
+					esito: esito.slice(0, 120),
+					campo: await (await campo()).getValue()
+				}
+			});
+			expect(avviso).toBe('Il messaggio in attesa è tornato nel campo.');
+			expect(esito).toMatch(/Fermato/);
+			expect((await inAttesa()).length).toBe(0);
+			// il messaggio non ha aperto un turno
+			expect(await turni()).toBe(1);
+			await scatta('10-claude-lascia-la-chat-e-torna');
 		});
 	}
 );
