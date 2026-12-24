@@ -181,12 +181,12 @@ after(() => finto?.ferma());
 			await foto('04-risposta-di-lavoro');
 		});
 
-		it('a chat cominciata l’altro account «apre una chat nuova», e con lui la conversazione va nella sua cartella', async () => {
+		it('a chat cominciata l’altro account continua la stessa chat (#345), e con lui la conversazione va nella sua cartella', async () => {
 			const scelta = (await $$('.conversazione__dove .testata__scelta'))[1];
 			await scelta.click();
 			await $('#menu-ai').waitForDisplayed({ timeout: 10_000 });
 			const riga = await conTesto('#menu-ai .menu__voce', 'pronta · Account 3');
-			expect(await testo(riga)).toContain('apre una chat nuova');
+			expect(await testo(riga)).toContain('riceve le parti principali della chat');
 			await foto('05-chi-lavora-a-chat-cominciata');
 			await riga.click();
 			await browser.waitUntil(async () => (await aiDellaChat()) === 'Claude · Account 3', {
@@ -200,9 +200,11 @@ after(() => finto?.ferma());
 			await browser.waitUntil(
 				async () =>
 					(await log().getAttribute('aria-busy')) === 'false' &&
-					(await $$('#turni > li.turno[data-risposta]')).length >= 1,
+					(await $$('#turni > li.turno[data-risposta]')).length >= 2,
 				{ timeout: 120_000, interval: 500, timeoutMsg: 'il secondo turno non è finito' }
 			);
+			// la stessa chat: la riga del cambio dice chi risponde da qui (#345)
+			expect(await testo(await $('[data-cambio-ai]'))).toContain('Account 3');
 			expect(sessioni(join(RADICE, 'claude', b.id)).length).toBe(1);
 			expect(sessioni(join(RADICE, 'claude', a.id)).length).toBe(1);
 			expect(sessioni(casaDiSerie).length).toBe(inCasaDiSerie); // la cartella di serie non ha ricevuto niente
