@@ -553,7 +553,7 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 					traccia.push(
 						`   ~ ${v.turno.streaming ? 'in corso' : 'fermo'}${v.turno.inPassaggio ? ' (passaggio)' : ''}; lista: ${
 							v.turno.messaggiInAttesa.map((x) => `${x.testo}:${x.stato}/${x.chi}`).join(' ') || '—'
-						}; transito: ${v.turno.inTransito.map((x) => `${x.testo}:${x.fase}`).join(' ') || '—'}; latenze: ${latenze.length}; turni: ${proc().turniNuovi.join(' ')}`
+						}; transito: ${(v.turno.inTransito ?? []).map((x) => `${x.testo}:${x.fase}`).join(' ') || '—'}; latenze: ${latenze.length}; turni: ${proc().turniNuovi.join(' ')}`
 					);
 				if (!fatto) {
 					if (muore && vivo()) {
@@ -591,8 +591,9 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 for (const modo of ['claude-coda', 'claude-chat', 'codex'] as const) {
 	test(`prova a proprietà · ${modo}: ogni messaggio finisce in un posto solo, mai perso, mai doppio, nessuno fermo per sempre (${SEMI} semi)`, async () => {
 		if (MODO_SOLO && MODO_SOLO !== modo) return;
+		const da = Number(import.meta.env.VITE_PROPRIETA_DA ?? 1);
 		const semi =
-			SEME_SOLO !== undefined ? [SEME_SOLO] : Array.from({ length: SEMI }, (_, i) => i + 1);
+			SEME_SOLO !== undefined ? [SEME_SOLO] : Array.from({ length: SEMI }, (_, i) => i + da);
 		const rossi: string[] = [];
 		for (const seme of semi) {
 			const esito = await corsa(seme, modo, SEME_SOLO !== undefined);
