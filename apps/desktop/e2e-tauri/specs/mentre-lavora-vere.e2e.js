@@ -99,7 +99,7 @@ const ultimaRisposta = async () => {
  * Scrive e manda: il testo arriva nel campo in un colpo (come un incolla, o una dettatura) e poi «Invia». Digitare un carattere per volta con WebDriver
  * dura secondi, e il messaggio in attesa dura poco: si perderebbe la finestra in cui lo si vede.
  */
-async function scrivi(frase) {
+async function scrivi(frase, { cartella = true } = {}) {
 	const c = await campo();
 	await browser.execute(
 		(el, t) => {
@@ -111,7 +111,9 @@ async function scrivi(frase) {
 		frase
 	);
 	await (await $('button[aria-label="Invia"]')).click();
-	await confermaCartella().catch(() => {});
+	// il primo invio di una chat nuova può chiedere il nome della cartella (5 s di attesa se non lo chiede): i messaggi scritti mentre l'AI lavora no, e non
+	// possono perderli (la riga «letto subito» e l'attesa durano pochi secondi)
+	if (cartella) await confermaCartella().catch(() => {});
 }
 
 /**
@@ -133,6 +135,50 @@ const aspettaConto = (selettore, n, ms) =>
 			}),
 		selettore,
 		n,
+		ms
+	);
+
+/**
+ * Guarda dentro la pagina, ogni 20 ms, se un elemento del selettore dice `frase` (e ricorda quanti erano e che cosa dicevano allora): da prima di scrivere,
+ * perché ciò che dura pochi secondi («letto subito», `--t-avviso`: 5 s) non aspetta le richieste WebDriver, e `scrivi` ne fa più d'una.
+ */
+const iniziaAGuardare = (selettore, frase) =>
+	browser.execute(
+		(sel, voluta) => {
+			clearInterval(window.__guardia?.giro);
+			const g = (window.__guardia = { visto: false, quanti: 0, testo: '', giro: 0 });
+			g.giro = setInterval(() => {
+				const el = [...document.querySelectorAll(sel)];
+				const t = el.map((e) => e.textContent ?? '').join(' | ');
+				if (el.length && (!g.quanti || t.includes(voluta))) {
+					g.quanti = el.length;
+					g.testo = t;
+				}
+				if (t.includes(voluta)) {
+					g.visto = true;
+					clearInterval(g.giro);
+				}
+			}, 20);
+		},
+		selettore,
+		frase
+	);
+/** Ciò che `iniziaAGuardare` ha visto, aspettando fino a `ms` se non ha ancora visto la frase. */
+const cheCosaHaVisto = (ms) =>
+	browser.execute(
+		(tetto) =>
+			new Promise((ok) => {
+				const fine = Date.now() + tetto;
+				const giro = () => {
+					const g = window.__guardia;
+					if (g.visto || Date.now() > fine) {
+						clearInterval(g.giro);
+						return ok({ visto: g.visto, quanti: g.quanti, testo: g.testo });
+					}
+					setTimeout(giro, 20);
+				};
+				giro();
+			}),
 		ms
 	);
 
@@ -225,7 +271,7 @@ function motivoDelSalto() {
 			await modelloPiccolo('Claude', 'Haiku');
 			await compitoLungo();
 			const prima = await turni();
-			await scrivi(CAMBIO);
+			await scrivi(CAMBIO, { cartella: false });
 			// subito nella chat, «in attesa», sotto il passo, dove l'hai scritto
 			if (!(await aspettaConto(SEL_ATTESA, 1, 8000)))
 				throw new Error('il messaggio non è comparso «in attesa»');
@@ -268,7 +314,7 @@ function motivoDelSalto() {
 				`Nella cartella del progetto crea tre file, uno alla volta, ciascuno con la sua chiamata separata a Bash: \`sleep 7; echo N > cN.txt\` per N da 1 a 3. Non farli insieme. Poi rispondi con una riga.`
 			);
 			await browser.waitUntil(async () => dalDisco('c1.txt'), { timeout: 120_000, interval: 500 });
-			await scrivi('Alla fine del riepilogo scrivi la parola ZEBRA.');
+			await scrivi('Alla fine del riepilogo scrivi la parola ZEBRA.', { cartella: false });
 			if (!(await aspettaConto(SEL_ATTESA, 1, 8000)))
 				throw new Error('il messaggio non è comparso «in attesa»');
 			await clicca(await perTesto('#turni .attesa button', 'Ritira'));
@@ -295,7 +341,7 @@ function motivoDelSalto() {
 				`Nella cartella del progetto crea tre file, uno alla volta, ciascuno con la sua chiamata separata a Bash: \`sleep 7; echo N > dN.txt\` per N da 1 a 3. Non farli insieme. Poi rispondi con una riga.`
 			);
 			await browser.waitUntil(async () => dalDisco('d1.txt'), { timeout: 120_000, interval: 500 });
-			await scrivi('Poi scrivi anche la parola LEONE.');
+			await scrivi('Poi scrivi anche la parola LEONE.', { cartella: false });
 			if (!(await aspettaConto(SEL_ATTESA, 1, 8000)))
 				throw new Error('il messaggio non è comparso «in attesa»');
 			await clicca(await $('.campo__riga .campo__ferma'));
@@ -325,7 +371,7 @@ function motivoDelSalto() {
 				`Nella cartella del progetto crea tre file, uno alla volta, ciascuno con la sua chiamata separata a Bash: \`sleep 7; echo N > eN.txt\` per N da 1 a 3. Non farli insieme. Poi rispondi con una riga.`
 			);
 			await browser.waitUntil(async () => dalDisco('e1.txt'), { timeout: 120_000, interval: 500 });
-			await scrivi('Lascia stare i file: rispondi solo con la parola BANANA.');
+			await scrivi('Lascia stare i file: rispondi solo con la parola BANANA.', { cartella: false });
 			if (!(await aspettaConto(SEL_ATTESA, 1, 8000)))
 				throw new Error('il messaggio non è comparso «in attesa»');
 			await clicca(await perTesto('#turni .attesa button', 'Ferma e manda ora'));
@@ -358,16 +404,19 @@ function motivoDelSalto() {
 			await browser.waitUntil(async () => dalDisco('f1.txt'), { timeout: 180_000, interval: 500 });
 			await browser.waitUntil(occupata, { timeout: 5000 });
 			const prima = await turni();
+			await iniziaAGuardare('#turni .attesa--presa', 'letto subito');
 			await scrivi(
-				'Cambio di piano: i file che restano chiamali g invece di f (g3.txt, g4.txt, g5.txt). In fondo al riepilogo scrivi anche la parola GIRAFFA.'
+				'Cambio di piano: i file che restano chiamali g invece di f (g3.txt, g4.txt, g5.txt). In fondo al riepilogo scrivi anche la parola GIRAFFA.',
+				{ cartella: false }
 			);
-			// non c'è un'attesa da mostrare: il messaggio è già nel turno, «letto subito»
-			await browser.waitUntil(async () => (await presi()).length === 1, {
-				timeout: 15_000,
-				timeoutMsg: 'il messaggio non è entrato nel lavoro di Codex'
-			});
+			// non c'è un'attesa da mostrare: il messaggio è già nel turno, «letto subito» (la riga sta lì `--t-avviso`, 5 s: la guarda la pagina da prima di scrivere)
+			const visto = await cheCosaHaVisto(15_000);
+			if (visto.quanti !== 1)
+				throw new Error(
+					`il messaggio non è entrato nel lavoro di Codex (${visto.quanti} messaggi presi)`
+				);
 			expect((await inAttesa()).length).toBe(0);
-			expect(await testo((await presi())[0])).toContain('letto subito');
+			expect(visto.testo).toContain('letto subito');
 			await scatta('07-codex-letto-subito');
 			await finita();
 			expect(await turni()).toBe(prima);
@@ -399,7 +448,7 @@ function motivoDelSalto() {
 			await clicca(await $('.campo__riga .campo__ferma'));
 			await finita();
 			// il turno nuovo, subito: una domanda a cui non serve nessuno strumento
-			await scrivi('Rispondi solo con la parola OK, senza usare strumenti.');
+			await scrivi('Rispondi solo con la parola OK, senza usare strumenti.', { cartella: false });
 			await browser.waitUntil(async () => (await turni()) === 2, { timeout: 60_000 });
 			await finita();
 			// il comando fermato finisce comunque, qualche secondo dopo (`h1.txt` compare): il suo evento non è del turno nuovo
