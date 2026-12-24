@@ -12,7 +12,7 @@ import { ricetta } from '../src/lib/transport/recipes';
 
 const U2 = '22222222-2222-4222-8222-222222222222';
 const U3 = '33333333-3333-4333-8333-333333333333';
-const CAPACITA = ['msg_lifecycle_v1', 'interrupt_cancel_queued_v1'];
+const CAPACITA = ['msg_lifecycle_v1', 'interrupt_cancel_queued_v1', 'interrupt_send_now_v1'];
 const init = (capabilities: string[]) =>
 	JSON.stringify({ type: 'system', subtype: 'init', model: 'claude-haiku-5', capabilities });
 const ciclo = (uuid: string, state: string) =>
@@ -28,7 +28,11 @@ function claude(opts: { dichiara?: string[] | null; midTurn?: 'next-step' | 'aft
 	let onLine: ((l: AgentLine) => void) | undefined;
 	const calls = {
 		sends: [] as Array<{ sessionId: string; text: string; messageId?: string | undefined }>,
-		interrupts: [] as Array<{ sessionId: string; dropQueued?: boolean | undefined }>,
+		interrupts: [] as Array<{
+			sessionId: string;
+			dropQueued?: boolean | undefined;
+			sendNow?: string | undefined;
+		}>,
 		cancels: [] as Array<[string, string]>
 	};
 	let rispondeAlRitiro: ((id: string) => void) | undefined;
@@ -39,8 +43,8 @@ function claude(opts: { dichiara?: string[] | null; midTurn?: 'next-step' | 'aft
 		send: async (sessionId, text, _i, _d, messageId) => {
 			calls.sends.push({ sessionId, text, messageId });
 		},
-		interrupt: async (sessionId, dropQueued) => {
-			calls.interrupts.push({ sessionId, dropQueued });
+		interrupt: async (sessionId, dropQueued, sendNow) => {
+			calls.interrupts.push({ sessionId, dropQueued, sendNow });
 		},
 		cancelMessage: async (sessionId, messageId) => {
 			calls.cancels.push([sessionId, messageId]);
@@ -154,37 +158,53 @@ test('Claude, «Ritira»: tolto dalla fila se la CLI risponde cancelled; già le
 	expect(c.calls.cancels).toHaveLength(2);
 });
 
-test('Claude, «Ritira» senza risposta entro il tempo: «non si sa», non «già letto» (#396, revisione)', async () => {
+test('Claude, «Ritira» senza risposta: nessun tempo lo decide, resta aperto finché la CLI non dice `cancelled` o `started` (#396, terzo giro)', async () => {
 	vi.useFakeTimers();
 	try {
 		const c = claude();
 		await c.avvia();
 		await c.adapter.steer({ sessionId: 'sess-1', messageId: U2, prompt: 'a' });
 		// la CLI non risponde a `cancel_async_message`
-		const esito = c.adapter.withdraw('sess-1', U2);
-		await vi.advanceTimersByTimeAsync(4500);
-		expect(await esito).toBe('no-answer');
+		let esito: string | undefined;
+		void c.adapter.withdraw('sess-1', U2).then((e) => (esito = e));
+		// passa un'ora: niente
+		await vi.advanceTimersByTimeAsync(3_600_000);
+		expect(esito).toBeUndefined();
+		// quando la CLI dice cosa ne ha fatto, risponde
+		c.stdout(ciclo(U2, 'cancelled'));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(esito).toBe('removed');
 	} finally {
 		vi.useRealTimers();
 	}
 });
 
-test('Claude, «Ritira» con il processo che si chiude: «chiuso», subito, senza aspettare i 4 secondi; senza processo, «chiuso»', async () => {
-	vi.useFakeTimers();
-	try {
-		const c = claude();
-		await c.avvia();
-		await c.adapter.steer({ sessionId: 'sess-1', messageId: U2, prompt: 'a' });
-		const esito = c.adapter.withdraw('sess-1', U2);
-		await vi.advanceTimersByTimeAsync(10);
-		c.exit(0); // il processo esce
-		expect(await esito).toBe('closed');
-		// una sessione che non c'è
-		expect(await c.adapter.withdraw('sess-1', U3)).toBe('closed');
-		expect(await c.adapter.withdraw('mai-vista', U3)).toBe('closed');
-	} finally {
-		vi.useRealTimers();
-	}
+test('Claude, il processo si chiude: ciò che aveva in fila non lo leggerà mai, e l’adattatore lo dice con un `cancelled` per messaggio (motivo: processo chiuso); «Ritira» in sospeso risponde «chiuso»', async () => {
+	const c = claude();
+	await c.avvia();
+	await c.adapter.steer({ sessionId: 'sess-1', messageId: U2, prompt: 'a' });
+	await c.adapter.steer({ sessionId: 'sess-1', messageId: U3, prompt: 'b' });
+	c.stdout(ciclo(U3, 'started')); // U3 lo ha già letto
+	const esito = c.adapter.withdraw('sess-1', U2);
+	await Promise.resolve();
+	c.exit(1); // il processo esce
+	expect(await esito).toBe('closed');
+	// solo U2 era ancora in fila: un `cancelled` con il suo motivo, dopo l'errore e la fine del turno
+	const cancellati = c.messaggi().filter((e) => e.state === 'cancelled');
+	expect(cancellati.map((e) => [e.messageId, e.motivo])).toEqual([[U2, 'processo-chiuso']]);
+	expect(c.events.map((e) => e.type).lastIndexOf('done')).toBeLessThan(
+		c.events.findIndex((e) => e.type === 'message' && e.state === 'cancelled')
+	);
+	// una sessione che non c'è
+	expect(await c.adapter.withdraw('sess-1', U3)).toBe('closed');
+	expect(await c.adapter.withdraw('mai-vista', U3)).toBe('closed');
+});
+
+test('Claude, «Ferma e manda ora» su un messaggio in fila: `interrupt` con `sendNow`, senza svuotare la fila', async () => {
+	const c = claude();
+	await c.avvia();
+	await c.adapter.interrupt('sess-1', { sendNow: U2 });
+	expect(c.calls.interrupts).toEqual([{ sessionId: 'sess-1', dropQueued: false, sendNow: U2 }]);
 });
 
 test('Claude, «Ferma»: con `dropQueued` ferma anche la fila; senza, la lascia (serve a «Ferma e manda ora»)', async () => {
@@ -193,8 +213,8 @@ test('Claude, «Ferma»: con `dropQueued` ferma anche la fila; senza, la lascia 
 	await c.adapter.interrupt('sess-1', { dropQueued: true });
 	await c.adapter.interrupt('sess-1');
 	expect(c.calls.interrupts).toEqual([
-		{ sessionId: 'sess-1', dropQueued: true },
-		{ sessionId: 'sess-1', dropQueued: false }
+		{ sessionId: 'sess-1', dropQueued: true, sendNow: undefined },
+		{ sessionId: 'sess-1', dropQueued: false, sendNow: undefined }
 	]);
 });
 

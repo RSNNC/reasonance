@@ -56,13 +56,9 @@ export class ProcessoClaude implements TauriBridge {
 		this.#conta(args.prompt);
 		this.turniNuovi.push(args.prompt);
 	}
-	send(
-		_sid: string,
-		text: string,
-		_i?: unknown,
-		_d?: unknown,
-		messageId?: string
-	): Promise<void> {
+	send(_sid: string, text: string, _i?: unknown, _d?: unknown, messageId?: string): Promise<void> {
+		// un turno nuovo lo apre l'app quando scrive, non quando la CLI legge la riga
+		if (!messageId) this.turniNuovi.push(text);
 		return this.#scrivi(() => {
 			if (messageId) {
 				this.#testi.set(messageId, text);
@@ -70,7 +66,6 @@ export class ProcessoClaude implements TauriBridge {
 				if (this.turnoInCorso) this.coda.push({ id: messageId, testo: text });
 				else this.#cominciaDa({ id: messageId, testo: text });
 			} else {
-				this.turniNuovi.push(text);
 				if (this.turnoInCorso) this.coda.push({ id: '', testo: text });
 				else {
 					this.turnoInCorso = true;
@@ -91,7 +86,12 @@ export class ProcessoClaude implements TauriBridge {
 				if (i > 0) this.coda.unshift(...this.coda.splice(i, 1));
 			}
 			if (!this.turnoInCorso) return;
-			this.#stdout({ type: 'result', subtype: 'error_during_execution', is_error: true, usage: {} });
+			this.#stdout({
+				type: 'result',
+				subtype: 'error_during_execution',
+				is_error: true,
+				usage: {}
+			});
 			for (const id of this.nelTurno) this.#ciclo(id, 'completed');
 			this.nelTurno = [];
 			this.turnoInCorso = false;
@@ -179,6 +179,23 @@ export class ProcessoClaude implements TauriBridge {
 		if (prossimo) this.#cominciaDa(prossimo);
 		return true;
 	}
+	/** Il turno finisce con un errore (il limite d'uso): se la CLI ha un messaggio in fila lo comincia da sola, come fa. */
+	fineConErrore(): boolean {
+		if (!this.turnoInCorso) return false;
+		this.#stdout({
+			type: 'result',
+			subtype: 'error_during_execution',
+			is_error: true,
+			result: 'Limite raggiunto',
+			usage: {}
+		});
+		for (const id of this.nelTurno) this.#ciclo(id, 'completed');
+		this.nelTurno = [];
+		this.turnoInCorso = false;
+		const prossimo = this.coda.shift();
+		if (prossimo) this.#cominciaDa(prossimo);
+		return true;
+	}
 	/** La CLI dice una riga all'app. */
 	dici(): boolean {
 		const l = this.uscita.shift();
@@ -225,7 +242,12 @@ export class ProcessoCodex implements Adapter {
 	async interrupt(): Promise<void> {
 		if (!this.turnoInCorso) return;
 		this.turnoInCorso = false;
-		this.uscita.push({ type: 'done', id: `c${++this.#n}`, sessionId: this.#sessione, status: 'cancelled' });
+		this.uscita.push({
+			type: 'done',
+			id: `c${++this.#n}`,
+			sessionId: this.#sessione,
+			status: 'cancelled'
+		});
 	}
 	async stop(): Promise<void> {
 		this.muori();
@@ -269,7 +291,29 @@ export class ProcessoCodex implements Adapter {
 	fine(): boolean {
 		if (!this.turnoInCorso) return false;
 		this.turnoInCorso = false;
-		this.uscita.push({ type: 'done', id: `c${++this.#n}`, sessionId: this.#sessione, status: 'ok' });
+		this.uscita.push({
+			type: 'done',
+			id: `c${++this.#n}`,
+			sessionId: this.#sessione,
+			status: 'ok'
+		});
+		return true;
+	}
+	fineConErrore(): boolean {
+		if (!this.turnoInCorso) return false;
+		this.turnoInCorso = false;
+		this.uscita.push({
+			type: 'error',
+			id: `c${++this.#n}`,
+			sessionId: this.#sessione,
+			message: 'Limite raggiunto'
+		} as AgentEvent);
+		this.uscita.push({
+			type: 'done',
+			id: `c${++this.#n}`,
+			sessionId: this.#sessione,
+			status: 'error'
+		});
 		return true;
 	}
 	dici(): boolean {
@@ -292,6 +336,11 @@ export class ProcessoCodex implements Adapter {
 				message: 'processo chiuso'
 			} as AgentEvent);
 		if (era)
-			this.uscita.push({ type: 'done', id: `c${++this.#n}`, sessionId: this.#sessione, status: 'error' });
+			this.uscita.push({
+				type: 'done',
+				id: `c${++this.#n}`,
+				sessionId: this.#sessione,
+				status: 'error'
+			});
 	}
 }

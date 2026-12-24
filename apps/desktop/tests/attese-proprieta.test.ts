@@ -17,7 +17,9 @@ import { ProcessoClaude, ProcessoCodex } from './aiuti/processi-finti';
 // Il seme si stampa a ogni rosso: `VITE_PROPRIETA_SEME=<n> VITE_PROPRIETA_MODO=<modo>` rifà quella corsa sola, con il racconto dei passi.
 
 const SEMI = Number(import.meta.env.VITE_PROPRIETA_SEMI ?? 1500);
-const SEME_SOLO = import.meta.env.VITE_PROPRIETA_SEME ? Number(import.meta.env.VITE_PROPRIETA_SEME) : undefined;
+const SEME_SOLO = import.meta.env.VITE_PROPRIETA_SEME
+	? Number(import.meta.env.VITE_PROPRIETA_SEME)
+	: undefined;
 const MODO_SOLO = import.meta.env.VITE_PROPRIETA_MODO;
 
 function mulberry32(a: number) {
@@ -83,6 +85,14 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 				.map((a) => a.testo);
 	};
 	const scritti: string[] = [];
+	// quando la persona ha fermato (o un errore ha fermato l'AI), e quando ha scritto ogni messaggio: ciò che era stato scritto prima non parte da solo come turno nuovo
+	let fermatoAl = -1;
+	// «Ferma» premuto e il turno non è ancora chiuso: ciò che si scrive adesso aspetta la chiusura, e un errore che arriva nel frattempo non cambia ciò che la persona ha chiesto
+	let fermaAperta = false;
+	let passoN = 0;
+	const scrittoAl = new Map<string, number>();
+	const mandatiOra = new Set<string>();
+	let turniVisti = 0;
 	let k = 0;
 	let turniAlLasciare = 0;
 	const turniNuovi = () => (claude ?? codex!).turniNuovi.length;
@@ -98,14 +108,13 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 		}
 	};
 	const luoghi = (t: string) => {
-		const chat =
-			turno.messages
-				.flatMap((m) => m.blocks)
-				.filter(
-					(b) =>
-						(b.kind === 'text' && b.role === 'user' && b.sentences.join(' ') === t) ||
-						(b.kind === 'preso' && b.testo === t)
-				).length;
+		const chat = turno.messages
+			.flatMap((m) => m.blocks)
+			.filter(
+				(b) =>
+					(b.kind === 'text' && b.role === 'user' && b.sentences.join(' ') === t) ||
+					(b.kind === 'preso' && b.testo === t)
+			).length;
 		const lista = lasciata
 			? 0
 			: turno.messaggiInAttesa.filter(
@@ -123,11 +132,20 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 				violazioni.push(
 					`«${t}» è in ${l.tot} posti (chat ${l.chat}, attesa ${l.lista}, campo ${l.campo}, salvato ${l.salvato}) dopo ${dopo}`
 				);
-			if ((esec.get(t) ?? 0) > 1) violazioni.push(`«${t}» è eseguito ${esec.get(t)} volte dopo ${dopo}`);
+			if ((esec.get(t) ?? 0) > 1)
+				violazioni.push(`«${t}» è eseguito ${esec.get(t)} volte dopo ${dopo}`);
 			void finale;
 		}
 		if (lasciata && turniNuovi() > turniAlLasciare)
 			violazioni.push(`una chat lasciata ha aperto un turno dopo ${dopo}`);
+		// un turno nuovo che parte da solo con un messaggio scritto prima di «Ferma» (o dell'errore): la persona non l'ha chiesto
+		const nuovi = (claude ?? codex!).turniNuovi.slice(turniVisti);
+		turniVisti = (claude ?? codex!).turniNuovi.length;
+		for (const t of nuovi)
+			if (fermatoAl >= 0 && (scrittoAl.get(t) ?? Infinity) < fermatoAl && !mandatiOra.has(t))
+				violazioni.push(
+					`«${t}» è partito da solo come turno nuovo dopo «Ferma» o un errore (dopo ${dopo})`
+				);
 	};
 	const vivo = () => (claude ? claude.vivo : codex!.vivo);
 
@@ -138,6 +156,7 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 			async () => {
 				const t = `m${++k}`;
 				scritti.push(t);
+				scrittoAl.set(t, passoN);
 				void turno.invia(t);
 			},
 			() => !lasciata
@@ -155,7 +174,12 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 		[
 			'ferma',
 			2,
-			() => void turno.ferma(),
+			() => {
+				// con un «Ferma e manda ora» già chiesto, un secondo «Ferma» non cambia ciò che la persona ha deciso: quello parte, e ciò che aspetta dietro di lui lo segue
+				if (!turno.messaggiInAttesa.some((x) => x.stato === 'parte')) fermatoAl = passoN;
+				fermaAperta = true;
+				void turno.ferma();
+			},
 			() => !lasciata && turno.streaming
 		],
 		[
@@ -164,6 +188,9 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 			() => {
 				const a = scegli(turno.messaggiInAttesa.filter((x) => x.stato === 'attesa' && !x.nascosto));
 				traccia.push(`   (manda ora «${a.testo}» ${a.chi}${a.inVolo ? ' inVolo' : ''})`);
+				// la persona ha chiesto di mandare: ciò che aspettava dietro di lui è legittimamente in fila per il turno nuovo
+				mandatiOra.add(a.testo);
+				fermatoAl = -1;
 				void turno.mandaOra(a.id);
 			},
 			() => !lasciata && turno.messaggiInAttesa.some((x) => x.stato === 'attesa' && !x.nascosto)
@@ -184,16 +211,56 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 		passi.push(
 			['la CLI dichiara', 2, () => claude.init(), () => claude.vivo],
 			['la CLI legge lo stdin', 6, () => void claude.leggiStdin(), () => claude.stdin.length > 0],
-			['la CLI fa un passo', 3, () => void claude.passo(), () => claude.vivo && claude.turnoInCorso],
-			['la CLI finisce il turno', 3, () => void claude.fine(), () => claude.vivo && claude.turnoInCorso],
+			[
+				'la CLI fa un passo',
+				3,
+				() => void claude.passo(),
+				() => claude.vivo && claude.turnoInCorso
+			],
+			[
+				'la CLI finisce il turno',
+				3,
+				() => void claude.fine(),
+				() => claude.vivo && claude.turnoInCorso
+			],
+			[
+				'la CLI finisce con un errore',
+				2,
+				() => {
+					if (!fermaAperta && !turno.messaggiInAttesa.some((x) => x.stato === 'parte'))
+						fermatoAl = passoN;
+					claude.fineConErrore();
+				},
+				() => claude.vivo && claude.turnoInCorso
+			],
 			['la CLI dice una riga', 7, () => void claude.dici(), () => claude.uscita.length > 0],
 			['il processo muore', 1, () => claude.muori(), () => claude.vivo]
 		);
 	} else {
 		passi.push(
-			['l’app-server risponde allo steer', 4, () => void codex!.rispondiSteer(), () => codex!.steerInVolo.length > 0],
-			['l’app-server rifiuta lo steer', 1, () => void codex!.rifiutaSteer(), () => codex!.steerInVolo.length > 0],
+			[
+				'l’app-server risponde allo steer',
+				4,
+				() => void codex!.rispondiSteer(),
+				() => codex!.steerInVolo.length > 0
+			],
+			[
+				'l’app-server rifiuta lo steer',
+				1,
+				() => void codex!.rifiutaSteer(),
+				() => codex!.steerInVolo.length > 0
+			],
 			['Codex finisce il turno', 3, () => void codex!.fine(), () => codex!.turnoInCorso],
+			[
+				'Codex finisce con un errore',
+				2,
+				() => {
+					if (!fermaAperta && !turno.messaggiInAttesa.some((x) => x.stato === 'parte'))
+						fermatoAl = passoN;
+					codex!.fineConErrore();
+				},
+				() => codex!.turnoInCorso
+			],
 			['Codex dice una riga', 6, () => void codex!.dici(), () => codex!.uscita.length > 0],
 			['il processo muore', 1, () => codex!.muori(), () => codex!.vivo]
 		);
@@ -210,8 +277,20 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 			const [nome, , fai] = possibili.find((p) => (r -= p[1]) < 0) ?? possibili.at(-1)!;
 			passo = nome;
 			traccia.push(`${i + 1}. ${nome}`);
+			passoN = i + 1;
 			await fai();
 			await settle();
+			if (!turno.streaming) fermaAperta = false;
+			traccia.push(
+				`   → ${turno.streaming ? 'in corso' : 'fermo'}${turno.inPassaggio ? ' (passaggio)' : ''}; lista: ${
+					turno.messaggiInAttesa
+						.map(
+							(x) =>
+								`${x.testo}:${x.stato}/${x.chi}${x.inVolo ? '/inVolo' : ''}${x.dopoFerma ? '/dopoFerma' : ''}`
+						)
+						.join(' ') || '—'
+				}; campo: ${bozza.join(' ') || '—'}; turni: ${(claude ?? codex!).turniNuovi.join(' ')}`
+			);
 			controlla(nome);
 			if (violazioni.length) break;
 		}
@@ -257,7 +336,8 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 					violazioni.push(
 						`a CLI ferma restano in attesa: ${fermi.map((a) => `«${a.testo}» ${a.stato}/${a.chi}`).join(', ')}`
 					);
-				if (turno.inPassaggio) violazioni.push('il campo resta «al lavoro» (passaggio) a CLI ferma');
+				if (turno.inPassaggio)
+					violazioni.push('il campo resta «al lavoro» (passaggio) a CLI ferma');
 				if (turno.streaming) violazioni.push('il turno resta in corso a CLI ferma');
 			}
 		}
@@ -272,7 +352,8 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 for (const modo of ['claude-coda', 'claude-chat', 'codex'] as const) {
 	test(`prova a proprietà · ${modo}: ogni messaggio finisce in un posto solo, mai perso, mai doppio, nessuno fermo per sempre (${SEMI} semi)`, async () => {
 		if (MODO_SOLO && MODO_SOLO !== modo) return;
-		const semi = SEME_SOLO !== undefined ? [SEME_SOLO] : Array.from({ length: SEMI }, (_, i) => i + 1);
+		const semi =
+			SEME_SOLO !== undefined ? [SEME_SOLO] : Array.from({ length: SEMI }, (_, i) => i + 1);
 		const rossi: string[] = [];
 		for (const seme of semi) {
 			const esito = await corsa(seme, modo, SEME_SOLO !== undefined);

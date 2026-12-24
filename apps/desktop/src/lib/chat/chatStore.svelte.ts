@@ -145,6 +145,9 @@ export class ChatStore {
 		{ falliti: number; timer?: ReturnType<typeof setTimeout> }
 	>();
 	private spento = false;
+	/** Per chat: ciò che i messaggi in attesa tornati nel campo hanno messo in testa alla bozza (#396), per mettere il prossimo dopo di loro. Non si salva. */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna
+	private readonly rimessi = new Map<string, string>();
 
 	/** Senza argomenti: `localStorage`. Con l'archivio: le chat già caricate da lì. */
 	constructor(opzioni?: { archivio: ArchivioChat; chats: Chat[]; attesaMs?: AttesaTentativi }) {
@@ -460,7 +463,14 @@ export class ChatStore {
 		const c = this.chats.find((x) => x.id === id);
 		const nuovi = testi.filter(Boolean);
 		if (!c || !nuovi.length) return;
-		c.draft = [...nuovi, c.draft ?? ''].filter(Boolean).join('\n\n');
+		// la CLI toglie i messaggi dalla fila uno per uno: quelli tornati un momento fa stanno in testa alla bozza, e il prossimo viene dopo di loro (nell'ordine in cui erano stati scritti), non prima
+		const gia = this.rimessi.get(id) ?? '';
+		const attuale = c.draft ?? '';
+		const intatto = gia !== '' && attuale.startsWith(gia);
+		const resto = intatto ? attuale.slice(gia.length).replace(/^\n\n/, '') : attuale;
+		const blocco = [intatto ? gia : '', ...nuovi].filter(Boolean).join('\n\n');
+		this.rimessi.set(id, blocco);
+		c.draft = [blocco, resto].filter(Boolean).join('\n\n');
 		this.programmaBozze();
 		this.save(id);
 	}

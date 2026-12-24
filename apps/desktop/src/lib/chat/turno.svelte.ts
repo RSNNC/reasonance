@@ -438,6 +438,8 @@ export class Turno {
 	#inPompa = false;
 	/** Ciò che gli eventi di un giro hanno deciso: chi torna nel campo (per motivo), chi parte come turno nuovo. Si esegue alla fine del giro, una volta. */
 	#tornano: { a: MessaggioInAttesa; perche: PercheRitiro }[] = [];
+	/** Quelli che sono tornati nel campo e il campo non ha ancora preso (#396): chi ne arriva un altro nello stesso istante si dice insieme a loro. */
+	#ritornatiNelCampo: MessaggioInAttesa[] = [];
 	#partenza: { a: MessaggioInAttesa; passaggio: boolean; subito: boolean } | undefined;
 	/** Un messaggio è passato alla chat con il turno già finito: va deciso di nuovo che cosa parte. */
 	#partiAlTurnoFinito = false;
@@ -3099,8 +3101,9 @@ export class Turno {
 				break;
 			case 'adotta':
 				if (a) {
-					this.#annunciaCheParte(nPrima);
-					void this.#apriIlTurnoDi(a);
+					// con «Ferma e manda ora» (il messaggio era `parte`) il suo annuncio lo ha detto la fine del turno fermato; questo è un turno che parte da solo
+					if (a.stato !== 'parte') this.#annunciaCheParte(nPrima);
+					void this.#apriIlTurnoDi(a, a.stato === 'parte');
 				}
 				break;
 			case 'ferma-subito':
@@ -3115,8 +3118,9 @@ export class Turno {
 				}
 				break;
 			case 'chiudi-passaggio':
-				this.#chiudiIlPassaggio();
+				// il turno nuovo non ci sarà: ciò che si è scritto intanto parte come dopo «Ferma» (prima di `#chiudiIlPassaggio`, che li farebbe vedere come messaggi qualunque)
 				this.#sbloccaINascosti();
+				this.#chiudiIlPassaggio();
 				break;
 		}
 	}
@@ -3195,31 +3199,41 @@ export class Turno {
 		if (!lista.length || this.#smontata) return;
 		this.messaggiInAttesa = this.messaggiInAttesa.filter((x) => !lista.some((l) => l.id === x.id));
 		const nome = this.ai.nome;
+		// la CLI toglie i messaggi dalla fila uno per uno (un `cancelled` ciascuno, nello stesso istante): se il campo non ha ancora preso quelli di un momento fa, si dicono insieme
+		const nelCampoPrima =
+			composerDraft.text || composerDraft.images.length || composerDraft.documenti.length;
+		const tutti = [...(nelCampoPrima ? this.#ritornatiNelCampo : []), ...lista];
+		this.#ritornatiNelCampo = tutti;
 		const tornato =
-			lista.length === 1
+			tutti.length === 1
 				? m.chat_attesa_tornato_nel_campo()
-				: m.chat_attesa_tornati_nel_campo({ n: lista.length });
+				: m.chat_attesa_tornati_nel_campo({ n: tutti.length });
 		const avviso =
 			perche === 'ritira'
 				? ''
 				: perche === 'domanda'
 					? tornato
 					: `${perche === 'errore' ? m.chat_attesa_errore({ nome }) : m.chat_attesa_hai_fermato({ nome })} ${tornato}`;
-		const testi = lista.map((x) => x.testo).filter(Boolean);
-		this.#p.onRestituisci?.(testi);
+		// i testi vanno subito nella bozza della loro chat e nei messaggi salvati (mai in un posto solo a metà); il campo che si vede li prende dopo
+		this.#p.onRestituisci?.(lista.map((x) => x.testo).filter(Boolean));
 		this.#p.onAttese?.(
-			this.messaggiInAttesa.filter((x) => x.stato !== 'presa' && x.stato !== 'presa-via').map((x) => x.testo)
+			this.messaggiInAttesa
+				.filter((x) => x.stato !== 'presa' && x.stato !== 'presa-via')
+				.map((x) => x.testo)
 		);
 		composerDraft.set(
-			testi.join('\n\n'),
-			lista.flatMap((x) => x.immagini),
-			lista.flatMap((x) => x.documenti),
+			tutti
+				.map((x) => x.testo)
+				.filter(Boolean)
+				.join('\n\n'),
+			tutti.flatMap((x) => x.immagini),
+			tutti.flatMap((x) => x.documenti),
 			// dopo un errore il fuoco è della scheda dell'errore («Continua con un'altra AI», «Riprova»), e il campo non lo prende
 			{ prima: true, avviso, senzaFuoco: perche === 'errore' }
 		);
 		const ricordi = lista.flatMap((x) => (x.parti?.ricordo !== undefined ? [x.parti.ricordo] : []));
 		if (ricordi.length) this.#agganci.rimettiLeParti?.(ricordi);
-		// l'annuncio: dopo «Ferma» l'esito dice già che si è fermato (voce 17), dopo un errore si dice per intero (voce 10)
+		// l'annuncio: dopo «Ferma» l'esito dice già che si è fermato (voce 17), dopo un errore si dice per intero (voce 10). Se altri sono tornati nello stesso istante, l'ultimo ne dice il totale
 		this.annuncia(
 			perche === 'ritira'
 				? m.chat_attesa_annuncio_ritirato()
@@ -3241,17 +3255,18 @@ export class Turno {
 	 * Il turno nasce da un messaggio che era in attesa: la domanda, e da lì tutto come per `invia` (lo stato del turno, le frasi d'attesa, il punto di ripristino).
 	 * Aspetta che l'esito del turno finito sia arrivato (`dopoLEsito`): gli eventi che intanto arrivano si tengono e si applicano dopo, nell'ordine.
 	 */
-	async #apriIlTurnoDi(a: MessaggioInAttesa): Promise<void> {
+	async #apriIlTurnoDi(a: MessaggioInAttesa, passaggio = false): Promise<void> {
 		this.#trattieni = true;
 		try {
-			await this.#agganci.dopoLEsito?.();
+			// «Ferma e manda ora»: il turno nuovo non aspetta l'esito di quello fermato (sale intanto), solo che il passo e il messaggio abbiano sfumato
+			await (passaggio ? this.#agganci.dopoIlPassaggio : this.#agganci.dopoLEsito)?.();
 		} finally {
 			this.#trattieni = false;
 		}
 		// la schermata si è smontata mentre aspettava: il turno non si apre da qui, e il messaggio resta salvato con la chat
 		if (this.#smontata) return this.#salvaPerDopo([a]);
 		this.#turnoDettato = a.dettato;
-		this.#agganci.turnoParte?.();
+		this.#agganci.turnoParte?.(passaggio ? { passaggio: true } : undefined);
 		const id = this.#nid();
 		this.messages.push({
 			id,
@@ -3263,6 +3278,7 @@ export class Turno {
 			...this.#livelloDelTurno()
 		});
 		this.#domandaDelTurno = id;
+		if (passaggio) this.passaggioDomanda = id;
 		this.#turnAssistantIdx = -1;
 		this.#turnHadError = false;
 		this.#aspettaLaRisposta = false;
@@ -3419,8 +3435,8 @@ export class Turno {
 		// il messaggio scelto da «Ferma e manda ora» non c'è più in attesa (la CLI lo aveva già letto, o la persona lo ha ritirato): il turno nuovo non ci sarà, il campo non resta «al
 		// lavoro» e ciò che si è scritto nel frattempo non si perde: parte come dopo «Ferma»
 		if (sceltoId && !scelto) {
-			this.#chiudiIlPassaggio();
 			this.#sbloccaINascosti();
+			this.#chiudiIlPassaggio();
 		}
 		const fine: FineDelTurno = this.#interrupting
 			? 'fermato'
@@ -3512,6 +3528,12 @@ export class Turno {
 	 * dice che li ha tolti. `sendNow`: «Ferma e manda ora» su un messaggio che la CLI ha in fila, che la CLI comincia da sola appena il turno è fermato.
 	 */
 	async #interrompi(opzioni?: { sendNow?: string }): Promise<void> {
+		// chi aveva scritto dopo un «Ferma» e adesso ferma di nuovo non vuole che parta niente: ciò che aspettava la fine del turno torna nel campo come il resto
+		if (this.messaggiInAttesa.some((x) => x.dopoFerma))
+			this.messaggiInAttesa = this.messaggiInAttesa.map((x) => {
+				const { dopoFerma: _tolto, ...resto } = x;
+				return resto;
+			});
 		this.#interrupting = true;
 		this.turnStatus = m.chat_turno_interrompo();
 		this.paused = false;

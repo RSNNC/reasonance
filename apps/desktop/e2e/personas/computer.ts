@@ -756,7 +756,14 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 					model: modello,
 					...(c.senzaCodaDiClaude
 						? {}
-						: { capabilities: ['msg_lifecycle_v1', 'interrupt_cancel_queued_v1', 'altro_v1'] })
+						: {
+							capabilities: [
+								'msg_lifecycle_v1',
+								'interrupt_cancel_queued_v1',
+								'interrupt_send_now_v1',
+								'altro_v1'
+							]
+						})
 				});
 			const turnoClaude = (
 				sid: string,
@@ -1657,6 +1664,26 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 										usage: { input_tokens: 0, output_tokens: 0 }
 									})
 								});
+								// «Ferma e manda ora» su un messaggio in fila (#396, `send_now`): ferma il turno e la CLI comincia lei quel messaggio, gli altri restano in fila
+								const i = args.sendNow ? t.coda.findIndex((x) => x.id === args.sendNow) : -1;
+								const v = vivi[sid];
+								if (i >= 0 && v) {
+									const [scelto] = t.coda.splice(i, 1);
+									window.setTimeout(() => {
+										evento(t.canale, {
+											type: 'command_lifecycle',
+											command_uuid: scelto!.id,
+											state: 'started'
+										});
+										recita(
+											sid,
+											t.canale,
+											conLimiti(v.profilo, turnoClaude(sid, v.cwd, v.modello, scelto!.testo)),
+											false,
+											t.coda
+										);
+									}, 1);
+								}
 							}
 							return Promise.resolve(null);
 						}
