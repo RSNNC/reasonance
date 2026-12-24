@@ -241,10 +241,9 @@ tools/collauda-senza-schermo.sh env REASONANCE_E2E_ACCOUNT_VERI=1 REASONANCE_FOT
 
 Claude: il messaggio sta «in attesa», l'AI lo prende nello stesso turno e lo segue; un secondo messaggio ritirato non arriva; «Ferma» con un messaggio in attesa non fa
 partire niente da solo e il testo torna nel campo; «Ferma e manda ora». Codex: il messaggio entra subito («letto subito») e lo segue; «Ferma» durante un comando e un messaggio
-nuovo, e l'evento tardivo del comando non entra nel turno nuovo. Il messaggio in attesa dura poco: la prova lo aspetta *dentro la pagina* (`aspettaConto`) e scrive il testo in un
+nuovo, e l'evento tardivo del comando non entra nel turno nuovo. Il messaggio in attesa dura poco: la prova lo aspetta _dentro la pagina_ (`aspettaConto`) e scrive il testo in un
 colpo; una richiesta WebDriver per volta lo perderebbe.
 
 `strumenti/controlla-coda-claude.mjs` chiede alla Claude Code installata se ha ancora ciò che la chat legge e che la CLI marca `@internal` (le capacità di `system/init`,
 `command_lifecycle`, `user_message_uuids`, `cancel_async_message`, `interrupt` con `cancel_queued`): `node apps/desktop/e2e-tauri/strumenti/controlla-coda-claude.mjs`,
 uscita 0 (c'è tutto), 1 (manca qualcosa: la chat tiene la fila da sé) o 3 (non si può provare). Un messaggio cortissimo a Haiku.
-

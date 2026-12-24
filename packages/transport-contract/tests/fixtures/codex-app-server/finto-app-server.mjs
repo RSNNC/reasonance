@@ -150,7 +150,12 @@ createInterface({ input: process.stdin }).on('line', (riga) => {
 						params: {
 							threadId: t,
 							turnId: id,
-							item: { type: 'commandExecution', id: `call_${id.slice(0, 8)}`, command: 'sleep 4', status: 'inProgress' }
+							item: {
+								type: 'commandExecution',
+								id: `call_${id.slice(0, 8)}`,
+								command: 'sleep 4',
+								status: 'inProgress'
+							}
 						}
 					});
 				if (modo === 'presto') setTimeout(() => finisci(t, id, 'completed'), caso() * RITARDO);
@@ -186,7 +191,8 @@ createInterface({ input: process.stdin }).on('line', (riga) => {
 			return;
 		}
 		case 'turn/steer': {
-			if (process.env.FINTO_STEER) appendFileSync(process.env.FINTO_STEER, JSON.stringify(p) + '\n');
+			if (process.env.FINTO_STEER)
+				appendFileSync(process.env.FINTO_STEER, JSON.stringify(p) + '\n');
 			const v = inVolo.get(p.threadId);
 			if (!v)
 				return scrivi({ id: m.id, error: { code: -32600, message: 'no active turn to steer' } });
