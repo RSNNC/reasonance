@@ -16,6 +16,8 @@ import type {
 	Adapter,
 	AgentEvent,
 	ImageAttachment,
+	MessageEvent,
+	MidTurnMode,
 	RateLimitsEvent,
 	TokenUsageEvent
 } from '@reasonance/transport-contract';
@@ -191,8 +193,42 @@ export interface AgganciTurno {
 	primaDiChiedere?: () => void;
 	/** Dopo un ritorno (o il suo annullamento) il pulsante premuto non c'è più: il fuoco va a quello nuovo. */
 	fuocoDopo?: (id: string, quale: FuocoDopo) => void;
-	/** La richiesta con cui la chat doveva passare a un'altra AI non è partita (#345): le parti della pagina indicate con lei tornano segnate, com'erano. */
-	rimettiLeParti?: () => void;
+	/** La richiesta con cui la chat doveva passare a un'altra AI non è partita (#345): le parti della pagina indicate con lei tornano segnate, com'erano. Con i messaggi
+	 *  scritti mentre l'AI lavorava che tornano nel campo (#396) arrivano i `ricordo` delle parti di ognuno: tornano segnate tutte. */
+	rimettiLeParti?: (ricordi?: readonly unknown[]) => void;
+	/**
+	 * Un messaggio in attesa parte da solo come turno nuovo (#396): la schermata aspetta che l'esito del turno che è finito sia arrivato (il suo movimento), così
+	 * il turno nuovo non nasce mentre il passo di prima sta ancora sfumando. Senza, parte subito.
+	 */
+	dopoLEsito?: () => Promise<void>;
+}
+
+/**
+ * Un messaggio che la persona ha scritto mentre l'AI lavora, finché l'AI non l'ha preso (#396). Sta nella chat, dove la persona l'ha scritto, con lo stato «in attesa»;
+ * quando l'AI lo prende diventa un blocco `preso` della risposta. Non si salva: è un messaggio che non ha ancora un posto nella storia.
+ */
+export interface MessaggioInAttesa {
+	/** Un UUID: con Claude Code è l'`uuid` della riga scritta sullo stdin, e la CLI lo ritrova negli eventi della sua fila. */
+	id: string;
+	testo: string;
+	immagini: ImageAttachment[];
+	documenti: DocAttachment[];
+	/** Le parti della pagina indicate con lui: i nomi si vedono; il contesto e le foto vanno solo all'AI; `ricordo` serve a rimetterle se il messaggio torna nel campo. */
+	parti?: { nomi: string[]; contesto: string; immagini?: ImageAttachment[]; ricordo?: unknown };
+	/** Quando la persona lo ha scritto (ms epoch). */
+	at: number;
+	dettato: boolean;
+	/**
+	 * Chi lo tiene: `cli` (Claude Code: lo legge appena finisce il passo in corso, e finché non l'ha letto si può ritirare) o `chat` (le CLI di un messaggio per volta: parte
+	 * quando il turno finisce).
+	 */
+	chi: 'cli' | 'chat';
+	/** `parte`: «Ferma e manda ora» l'ha scelto, parte appena il turno è fermato. */
+	stato: 'attesa' | 'parte';
+	/** La domanda del turno a cui aspetta (l'id del suo messaggio): la conversazione lo mette sotto quel turno. */
+	turno: string;
+	/** Scritto dopo «Ferma», mentre il turno si chiudeva: non torna nel campo, parte appena il turno è chiuso. */
+	dopoFerma?: true;
 }
 
 /** La conferma di un ritorno a prima di una risposta, o dell'annullamento del suo ritorno `k` (#353, #381). */
@@ -302,6 +338,16 @@ export class Turno {
 	}
 	/** L'annunciatore (#379): le frasi che il lettore di schermo deve sentire, che dopo un po' si tolgono. */
 	annunci = $state<{ id: number; testo: string }[]>([]);
+	/**
+	 * I messaggi che la persona ha scritto mentre l'AI lavora e che l'AI non ha ancora preso (#396), in ordine. Ognuno sta nella chat sotto il suo turno finché
+	 * l'AI non lo legge: allora diventa un blocco `preso` della risposta. Non si salvano con la chat.
+	 */
+	messaggiInAttesa = $state.raw<MessaggioInAttesa[]>([]);
+	/**
+	 * Che cosa farebbe la CLI di adesso con un messaggio scritto in questo momento (#396): lo dice il processo vivo, e finché non c'è la ricetta. Il campo ne scrive l'invito
+	 * («Claude lo legge appena finisce questo passo»).
+	 */
+	modoMentreLavora = $state<MidTurnMode>('after-turn');
 	copiedId = $state('');
 	readingId = $state('');
 	/** La cartella scelta per la chat: un progetto della persona, una nuova, o una che c'è già (#194). */
@@ -323,6 +369,14 @@ export class Turno {
 	#interrompiPerLaDomanda = false;
 	/** Il turno è finito su una domanda: il registro lo dice con le sue parole. */
 	#haChiesto = false;
+	/** L'id del messaggio con cui è cominciato il turno di adesso: i messaggi in attesa stanno sotto di lui (#396). */
+	#domandaDelTurno: string | undefined;
+	/** «Ferma e manda ora» ha scelto questo messaggio: appena il turno è fermato parte lui (#396). */
+	#mandaOra: string | undefined;
+	/** Gli eventi arrivati mentre il turno nuovo di un messaggio in attesa non è ancora in vista (#396): si applicano dopo, nell'ordine. */
+	#trattieni = false;
+	/** I messaggi che l'AI ha letto in questo giro: l'annuncio è uno solo (#396, voce 12). */
+	#presiDaDire: MessaggioInAttesa[] = [];
 	/** La notifica del sistema per questo turno è già partita: una per evento (#355). */
 	#avvisatoAlSistema = false;
 	// la scelta del turno in corso e il modello che la CLI ha detto di usare (#350): vanno sulla risposta
@@ -1346,6 +1400,7 @@ export class Turno {
 		this.streaming = false;
 		this.paused = false;
 		this.#buffer = [];
+		this.messaggiInAttesa = [];
 		this.#persisti();
 		// la risposta lasciata a metà l'ha scritta l'AI che lavorava: tornando a lei non è «ciò che è successo intanto» (lo si dice solo di un'AI che ha già la sua sessione:
 		// una che non è ancora partita la registra l'invio, quando torna)
@@ -1364,7 +1419,7 @@ export class Turno {
 	#handleEvent(e: AgentEvent): void {
 		if (this.#lastSessionId && e.sessionId !== this.#lastSessionId) return;
 		this.#ultimaNotizia = Date.now();
-		if (this.paused) {
+		if (this.paused || this.#trattieni) {
 			this.#buffer.push(e);
 			return;
 		}
@@ -1606,7 +1661,8 @@ export class Turno {
 			e.type !== 'done' &&
 			e.type !== 'usage' &&
 			e.type !== 'model' &&
-			e.type !== 'rate_limits'
+			e.type !== 'rate_limits' &&
+			e.type !== 'message'
 		)
 			return;
 		switch (e.type) {
@@ -1741,12 +1797,17 @@ export class Turno {
 				break;
 			case 'status':
 				break;
+			case 'message':
+				this.#laCliDiceDelMessaggio(e);
+				break;
 			case 'model':
 				// arriva all'inizio del turno, prima della risposta: la si ricorda e la si mette sulla risposta
 				this.#modelloTurno = e.model;
 				this.modelloInUso = startupState.nomeDalleCli(e.model) ?? nomeDelModello(e.model);
 				this.#modelloDi = this.#chiaveSessione;
 				if (this.#turnAssistantIdx >= 0) this.messages[this.#turnAssistantIdx]!.modello = e.model;
+				// `system/init` ha detto che cosa la CLI sa fare con la sua fila (#396): l'invito del campo lo sa
+				this.#aggiornaModo();
 				break;
 			case 'done': {
 				if (this.#interrupting) this.turnStatus = m.chat_turno_interrotto();
@@ -1886,6 +1947,8 @@ export class Turno {
 		if (punto && risposta && ripristino.siPuo(cartella))
 			void this.#ricordaIlPunto(risposta, cartella, punto);
 		this.#dopoIlTurno();
+		// ciò che la persona ha scritto mentre l'AI lavorava e non è stato preso: parte, o torna nel campo (#396)
+		this.#sistemaLeAttese();
 	}
 	/**
 	 * Finito il turno (#345): l'AI che ha risposto ha visto la chat fin qui (la sua risposta compresa); il file della chat, se c'è, si
@@ -2171,9 +2234,11 @@ export class Turno {
 			/** Le parti della pagina indicate con «Indica una parte» (D4): i nomi si vedono nella domanda; il contesto
 			 *  (i selettori, il testo) e le foto delle parti vanno solo all'AI, davanti alla domanda: le foto non entrano
 			 *  nel turno (sono quasi trasparenti: nel turno erano un quadrato vuoto, c P2). */
-			parti?: { nomi: string[]; contesto: string; immagini?: ImageAttachment[] };
+			parti?: { nomi: string[]; contesto: string; immagini?: ImageAttachment[]; ricordo?: unknown };
 		}
 	): Promise<void> => {
+		// mentre l'AI lavora il campo resta aperto (#396): il messaggio aspetta, o entra nel lavoro, secondo la CLI
+		if (this.streaming) return this.#mentreLavora(prompt, images, docs, opts);
 		const p = this.#p;
 		const messages = this.messages;
 		// il passaggio a un'altra AI che sta scrivendo il file (di solito è un attimo): la richiesta parte quando la chat è pronta (#345)
@@ -2236,8 +2301,9 @@ export class Turno {
 		const comeDice = cambia
 			? this.#rigaDel({ a: this.selectedModelId, ritorno: false, file: false, at: 0 })
 			: null;
+		const idDomanda = this.#nid();
 		messages.push({
-			id: this.#nid(),
+			id: idDomanda,
 			role: 'user',
 			blocks,
 			at: Date.now(),
@@ -2262,6 +2328,7 @@ export class Turno {
 			...this.#livelloDelTurno()
 		});
 		this.passaggio = null;
+		this.#domandaDelTurno = idDomanda;
 		const indiceDomanda = messages.length - 1;
 		// il nome scelto per una cartella nuova vale per la chat e per la cartella; in una cartella che c'è già la chat si
 		// chiama dal suo primo messaggio: col nome del progetto, tutte le chat del progetto si chiamavano uguali
@@ -2288,6 +2355,7 @@ export class Turno {
 		this.#buffer = [];
 		this.paused = false;
 		this.streaming = true;
+		this.#aggiornaModo(); // l'invito del campo dice che cosa farà la CLI di un messaggio scritto adesso (#396)
 		turnoInizia(); // il motore audio si sveglia adesso, dentro il gesto dell'invio, per il suono di fine
 		this.inizioTurno = Date.now();
 		this.version++;
@@ -2448,6 +2516,8 @@ export class Turno {
 			});
 			inInvio = false;
 			this.#avvioInCorso = false;
+			// il turno è partito: ciò che la persona ha scritto intanto si dà alla CLI che lo sa prendere (#396)
+			this.#consegnaLeAttese();
 			// cambiata chat mentre partiva: il processo c'è adesso, e si spegne come quello di ogni chat lasciata (#382)
 			if (this.#lasciata) {
 				this.#registraSessione(chiave, this.#lastSessionId, indiceDomanda);
@@ -2527,6 +2597,472 @@ export class Turno {
 		}
 	};
 
+	// ---------- Scrivere mentre l'AI lavora (#396) ----------
+
+	/** Quanto aspetta il messaggio che la CLI dovrebbe far partire da sola, prima che la chat lo ritiri e lo mandi lei. */
+	static readonly ATTESA_PARTENZA = 5000;
+
+	/** Che cosa farà la CLI di un messaggio scritto adesso, dal processo vivo se c'è; se no dalla ricetta. */
+	#calcolaModo(): MidTurnMode {
+		const vivo = this.#lastSessionId && !this.#avvioInCorso;
+		if (vivo) return this.#p.adapter.midTurn?.(this.#lastSessionId) ?? 'after-turn';
+		const cli = cliDellaScelta(this.selezione);
+		return cli ? (ricetta(cli).midTurn ?? 'after-turn') : 'after-turn';
+	}
+	#aggiornaModo(): void {
+		this.modoMentreLavora = this.#calcolaModo();
+	}
+
+	/** Il messaggio in attesa con questo id (la lista è `$state.raw`: si cambia sostituendola, mai toccando un messaggio). */
+	#trova(id: string): MessaggioInAttesa | undefined {
+		return this.messaggiInAttesa.find((x) => x.id === id);
+	}
+	#cambia(id: string, patch: Partial<MessaggioInAttesa>): MessaggioInAttesa | undefined {
+		let nuovo: MessaggioInAttesa | undefined;
+		this.messaggiInAttesa = this.messaggiInAttesa.map((x) =>
+			x.id === id ? (nuovo = { ...x, ...patch }) : x
+		);
+		return nuovo;
+	}
+	#togli(id: string): void {
+		this.messaggiInAttesa = this.messaggiInAttesa.filter((x) => x.id !== id);
+	}
+
+	/** I blocchi che un messaggio della persona porta nella storia: il testo, le immagini e i file allegati. */
+	#blocchiDelMessaggio(
+		testo: string,
+		immagini: readonly ImageAttachment[],
+		documenti: readonly DocAttachment[]
+	): UiBlock[] {
+		const blocks: UiBlock[] = [];
+		if (testo)
+			blocks.push({ kind: 'text', id: this.#nid(), role: 'user', sentences: [testo], draft: '' });
+		if (immagini.length > 0)
+			blocks.push({ kind: 'image', id: this.#nid(), images: immagini.slice() });
+		if (documenti.length > 0)
+			blocks.push({
+				kind: 'file',
+				id: this.#nid(),
+				files: documenti.map((d) => ({ name: d.name, mediaType: d.mediaType, size: d.size }))
+			});
+		return blocks;
+	}
+
+	/** Ciò che arriva all'AI di un messaggio scritto mentre lavora: il contesto delle parti indicate, il testo e i file di testo. */
+	#perLAi(a: MessaggioInAttesa) {
+		const prompt = foldTextDocuments(
+			a.parti?.contesto ? `${a.parti.contesto}${a.testo}` : a.testo,
+			a.documenti
+		);
+		const immagini = [...(a.parti?.immagini ?? []), ...a.immagini];
+		const pdf = a.documenti
+			.filter((d): d is Extract<DocAttachment, { kind: 'pdf' }> => d.kind === 'pdf')
+			.map(pdfToDocumentAttachment);
+		return { prompt, immagini, pdf };
+	}
+
+	/**
+	 * La persona ha scritto mentre l'AI lavora (`invia` con un turno in corso, #396). Che cosa succede lo dice la CLI (`modoMentreLavora`): Claude Code
+	 * lo legge appena finisce il passo in corso (nel frattempo sta in attesa e si può ritirare); Codex lo legge subito; le altre aspettano la fine del turno
+	 * (la chat lo tiene). Dopo «Ferma», mentre il turno si chiude, il messaggio non è da restituire: parte appena il turno è chiuso.
+	 */
+	async #mentreLavora(
+		prompt: string,
+		immagini: ImageAttachment[],
+		documenti: DocAttachment[],
+		opts?: {
+			dettato?: boolean;
+			parti?: { nomi: string[]; contesto: string; immagini?: ImageAttachment[]; ricordo?: unknown };
+		}
+	): Promise<void> {
+		const a: MessaggioInAttesa = {
+			id: crypto.randomUUID(),
+			testo: prompt,
+			immagini,
+			documenti,
+			...(opts?.parti ? { parti: opts.parti } : {}),
+			at: Date.now(),
+			dettato: opts?.dettato ?? false,
+			chi: 'chat',
+			stato: 'attesa',
+			turno: this.#domandaDelTurno ?? '',
+			...(this.#interrupting ? { dopoFerma: true as const } : {})
+		};
+		// il processo non c'è ancora (il turno sta partendo) o il turno si sta chiudendo: lo tiene la chat; appena il turno è partito si vede se la CLI lo può prendere
+		const modo = this.#interrupting || this.#avvioInCorso ? 'after-turn' : this.#calcolaModo();
+		if (modo === 'immediate') return this.#subito(a);
+		if (modo === 'next-step') a.chi = 'cli';
+		this.messaggiInAttesa = [...this.messaggiInAttesa, a];
+		this.#annunciaInAttesa();
+		this.version++;
+		if (a.chi === 'cli') await this.#allaCli(a);
+	}
+
+	/** «In attesa. Claude lo legge appena finisce il passo in corso.» (voce 11), con il numero da due in su. */
+	#annunciaInAttesa(): void {
+		const nome = this.ai.nome;
+		const n = this.messaggiInAttesa.length;
+		const base =
+			this.modoMentreLavora === 'after-turn' || this.modoMentreLavora === 'immediate'
+				? m.chat_attesa_annuncio_fine_lavoro({ nome })
+				: m.chat_attesa_annuncio_fine_passo({ nome });
+		this.annuncia(
+			this.modoMentreLavora === 'next-step' && n > 1
+				? `${base} ${m.chat_attesa_annuncio_conteggio({ n })}`
+				: base
+		);
+	}
+
+	/** Il messaggio va a Claude Code: la CLI lo tiene in fila e dirà con i suoi eventi quando lo legge. */
+	async #allaCli(a: MessaggioInAttesa): Promise<void> {
+		const sessione = this.#lastSessionId;
+		if (!sessione) return;
+		const { prompt, immagini, pdf } = this.#perLAi(a);
+		try {
+			const esito = await this.#p.adapter.steer?.({
+				sessionId: sessione,
+				messageId: a.id,
+				prompt,
+				...(immagini.length ? { images: immagini } : {}),
+				...(pdf.length ? { documents: pdf } : {}),
+				...(this.#currentProjectDir ? { cwd: this.#currentProjectDir } : {})
+			});
+			if (esito === 'queued') return;
+			// la CLI non lo prende: il turno è appena finito, o la CLI non ha la sua fila. Aspetta il turno nuovo come quelli delle altre CLI
+			if (this.#trova(a.id)) this.#cambia(a.id, { chi: 'chat' });
+			if (!this.streaming) this.#sistemaLeAttese();
+		} catch (e) {
+			// la riga non è arrivata alla CLI: il messaggio torna nel campo, come se la persona lo avesse ritirato
+			registraErrore(this.#origine, m.chat_turno_non_partito({ nome: this.ai.nome }), String(e));
+			const viva = this.#trova(a.id);
+			if (viva) this.#tornaNelCampo([viva], 'ritira');
+		}
+	}
+
+	/** Codex: il messaggio entra subito nel turno in corso; non c'è niente da aspettare né da ritirare (voce 13). */
+	async #subito(a: MessaggioInAttesa): Promise<void> {
+		const sessione = this.#lastSessionId;
+		const { prompt, immagini, pdf } = this.#perLAi(a);
+		let esito: Awaited<ReturnType<NonNullable<Adapter['steer']>>> | undefined;
+		try {
+			esito = sessione
+				? await this.#p.adapter.steer?.({
+						sessionId: sessione,
+						messageId: a.id,
+						prompt,
+						...(immagini.length ? { images: immagini } : {}),
+						...(pdf.length ? { documents: pdf } : {}),
+						...(this.#currentProjectDir ? { cwd: this.#currentProjectDir } : {})
+					})
+				: undefined;
+		} catch (e) {
+			registraErrore(this.#origine, m.chat_turno_non_partito({ nome: this.ai.nome }), String(e));
+			composerDraft.set(a.testo, a.immagini, a.documenti, { prima: true });
+			return;
+		}
+		if (esito === 'taken') return this.#preso(a, true);
+		// il turno era appena finito: il messaggio parte come un turno nuovo; se no aspetta la fine, come per le altre CLI
+		if (!this.streaming) {
+			void this.invia(a.testo, a.immagini, a.documenti, {
+				dettato: a.dettato,
+				...(a.parti ? { parti: a.parti } : {})
+			});
+			return;
+		}
+		this.messaggiInAttesa = [...this.messaggiInAttesa, { ...a, chi: 'chat' }];
+		this.#annunciaInAttesa();
+		this.version++;
+	}
+
+	/**
+	 * L'AI ha letto il messaggio (voce 12): sale nella risposta, nel punto in cui è entrato, e da lì è un messaggio come gli altri. Gli allegati che portava sono i
+	 * blocchi che lo seguono. `subito`: Codex lo ha letto senza aspettare (la riga «letto subito» sta lì per poco).
+	 */
+	#preso(a: MessaggioInAttesa, subito = false): void {
+		this.#togli(a.id);
+		const risposta = this.#ensureAssistant();
+		risposta.blocks.push({
+			kind: 'preso',
+			id: this.#nid(),
+			testo: a.testo,
+			at: a.at,
+			...(a.parti?.nomi.length ? { parti: a.parti.nomi } : {}),
+			...(subito ? { subito: true as const } : {})
+		});
+		for (const b of this.#blocchiDelMessaggio('', a.immagini, a.documenti)) risposta.blocks.push(b);
+		this.#persisti();
+		this.version++;
+		if (subito) {
+			this.annuncia(m.chat_attesa_annuncio_letto_subito({ nome: this.ai.nome }));
+			return;
+		}
+		// l'annuncio è uno solo per i messaggi letti insieme (stesso passo)
+		if (!this.#presiDaDire.length) {
+			queueMicrotask(() => {
+				const n = this.#presiDaDire.length;
+				this.#presiDaDire = [];
+				const nome = this.ai.nome;
+				if (n)
+					this.annuncia(
+						n === 1
+							? m.chat_attesa_annuncio_letto({ nome })
+							: m.chat_attesa_annuncio_letti({ nome, n })
+					);
+			});
+		}
+		this.#presiDaDire.push(a);
+	}
+
+	/** Ciò che Claude Code dice di un messaggio che teneva in fila (`message`): lo ha preso, è tolto dalla fila, o lo ha cominciato da sola. */
+	#laCliDiceDelMessaggio(e: MessageEvent): void {
+		const a = this.#trova(e.messageId);
+		if (!a || a.chi !== 'cli') return;
+		if (e.state === 'started') {
+			if (this.streaming) this.#preso(a);
+			else void this.#adotta(a); // il turno era finito: la CLI ha cominciato da sola quello del messaggio
+		} else if (e.state === 'cancelled' && !this.#interrupting) {
+			// tolto dalla fila senza che la persona l'abbia chiesto: non parte più, e tornerebbe a aspettare per sempre
+			this.#tornaNelCampo([a], 'ritira');
+		}
+	}
+
+	/** «Ritira» (voce 7): il messaggio torna nel campo, con gli allegati e le parti indicate; Claude Code lo toglie dalla sua fila. */
+	ritira = (id: string): void => {
+		const a = this.#trova(id);
+		if (!a || a.stato !== 'attesa') return;
+		const sessione = this.#lastSessionId;
+		if (a.chi === 'cli' && sessione) {
+			void this.#p.adapter.withdraw?.(sessione, a.id).then((tolto) => {
+				// la CLI lo aveva già letto un attimo prima: non si può più togliere. La storia dice il vero: l'AI l'ha letto, e sta nella risposta
+				if (!tolto && this.streaming) this.#preso(a);
+			});
+		}
+		this.#tornaNelCampo([a], 'ritira');
+	};
+
+	/**
+	 * «Ferma e manda ora» (voce 7): ferma il passo in corso e manda questo messaggio appena il turno è fermato. Con Claude Code la fila si svuota (`ferma`) e il
+	 * messaggio parte come turno nuovo; gli altri messaggi in attesa aspettano nel turno nuovo.
+	 */
+	mandaOra = async (id: string): Promise<void> => {
+		const a = this.#trova(id);
+		if (!a || a.stato !== 'attesa') return;
+		this.#cambia(id, { stato: 'parte' });
+		this.#mandaOra = id;
+		await this.ferma();
+	};
+
+	/** I messaggi tornano nel campo, prima di ciò che c'è già, con gli allegati e le parti (voci 9, 10, 14). `ritira` non ha un avviso sotto il campo. */
+	#tornaNelCampo(lista: MessaggioInAttesa[], perche: 'ritira' | 'ferma' | 'errore'): void {
+		if (!lista.length) return;
+		const ids = new Set(lista.map((x) => x.id));
+		this.messaggiInAttesa = this.messaggiInAttesa.filter((x) => !ids.has(x.id));
+		const nome = this.ai.nome;
+		const tornato =
+			lista.length === 1
+				? m.chat_attesa_tornato_nel_campo()
+				: m.chat_attesa_tornati_nel_campo({ n: lista.length });
+		const avviso =
+			perche === 'ritira'
+				? ''
+				: `${perche === 'errore' ? m.chat_attesa_errore({ nome }) : m.chat_attesa_hai_fermato({ nome })} ${tornato}`;
+		composerDraft.set(
+			lista
+				.map((x) => x.testo)
+				.filter(Boolean)
+				.join('\n\n'),
+			lista.flatMap((x) => x.immagini),
+			lista.flatMap((x) => x.documenti),
+			{ prima: true, avviso }
+		);
+		const ricordi = lista.flatMap((x) => (x.parti?.ricordo !== undefined ? [x.parti.ricordo] : []));
+		if (ricordi.length) this.#agganci.rimettiLeParti?.(ricordi);
+		// l'annuncio: dopo «Ferma» l'esito dice già che si è fermato (voce 17), dopo un errore si dice per intero (voce 10)
+		this.annuncia(
+			perche === 'ritira'
+				? m.chat_attesa_annuncio_ritirato()
+				: perche === 'errore'
+					? avviso
+					: tornato
+		);
+		this.version++;
+	}
+
+	/** «Il tuo messaggio in attesa parte ora.» / «Il primo dei 3 messaggi in attesa parte ora.» (voce 15); `n` conta anche quello che parte. */
+	#annunciaCheParte(n: number): void {
+		this.annuncia(
+			n > 1 ? m.chat_attesa_annuncio_parte_primo({ n }) : m.chat_attesa_annuncio_parte_uno()
+		);
+	}
+
+	/** Un messaggio che la CLI ha cominciato da sola (era in fila e il turno è finito): diventa il turno di adesso, senza che la chat mandi niente. */
+	async #adotta(a: MessaggioInAttesa): Promise<void> {
+		this.#annunciaCheParte(this.messaggiInAttesa.length);
+		this.#togli(a.id);
+		await this.#apriIlTurnoDi(a);
+	}
+
+	/**
+	 * Il turno nasce da un messaggio che era in attesa: la domanda, e da lì tutto come per `invia` (lo stato del turno, le frasi d'attesa, il punto di ripristino).
+	 * Aspetta che l'esito del turno finito sia arrivato (`dopoLEsito`): gli eventi che intanto arrivano si tengono e si applicano dopo, nell'ordine.
+	 */
+	async #apriIlTurnoDi(a: MessaggioInAttesa): Promise<void> {
+		this.#trattieni = true;
+		try {
+			await this.#agganci.dopoLEsito?.();
+		} finally {
+			this.#trattieni = false;
+		}
+		this.#turnoDettato = a.dettato;
+		this.#agganci.turnoParte?.();
+		const id = this.#nid();
+		this.messages.push({
+			id,
+			role: 'user',
+			blocks: this.#blocchiDelMessaggio(a.testo, a.immagini, a.documenti),
+			at: Date.now(),
+			...(a.parti?.nomi.length ? { parti: a.parti.nomi } : {}),
+			...(this.#sceltaTurno ? { scelta: this.#sceltaTurno } : {}),
+			...this.#livelloDelTurno()
+		});
+		this.#domandaDelTurno = id;
+		this.#turnAssistantIdx = -1;
+		this.#turnHadError = false;
+		this.#aspettaLaRisposta = false;
+		this.#interrompiPerLaDomanda = false;
+		this.#haChiesto = false;
+		this.#avvisatoAlSistema = false;
+		this.turnStatus = '';
+		this.#interrupting = false;
+		this.#streamBlocks.clear();
+		this.#annunciate = {};
+		this.#urlVisti.clear();
+		this.paused = false;
+		this.streaming = true;
+		turnoInizia();
+		this.inizioTurno = Date.now();
+		this.#startPhrases();
+		if (preferences.verbosity === 'interval') this.#startInterval();
+		this.#persisti();
+		this.#aggiornaModo();
+		// gli altri messaggi in attesa aspettano questo turno: stanno sotto di lui
+		this.messaggiInAttesa = this.messaggiInAttesa.map((x) => ({ ...x, turno: id }));
+		// il punto di ripristino: la CLI ha già cominciato, ma i file di adesso sono i più vicini a com'erano prima del turno
+		const cwd = this.#currentProjectDir;
+		void this.#puntoPrimaDelTurno(cwd).then((punto) => {
+			if (this.#domandaDelTurno !== id || !this.streaming) return;
+			this.#puntoTurno = punto;
+			this.puntoInCorso = punto;
+		});
+		// gli eventi tenuti, nell'ordine
+		const tenuti = this.#buffer;
+		this.#buffer = [];
+		for (const e of tenuti) this.#apply(e);
+		this.version++;
+	}
+
+	/**
+	 * Il turno è partito, e i messaggi che aspettavano nella chat (scritti mentre partiva, o dopo «Ferma e manda ora») si danno alla CLI che li sa prendere (voce 3):
+	 * gli altri restano nella chat finché il turno non finisce.
+	 */
+	#consegnaLeAttese(): void {
+		const modo = this.#calcolaModo();
+		this.modoMentreLavora = modo;
+		const id = this.#domandaDelTurno ?? '';
+		this.messaggiInAttesa = this.messaggiInAttesa.map((x) => ({ ...x, turno: id }));
+		if (modo === 'after-turn') return;
+		const daDare = this.messaggiInAttesa.filter(
+			(a) => a.chi === 'chat' && !a.dopoFerma && a.stato === 'attesa'
+		);
+		for (const vecchio of daDare) {
+			// il messaggio tornato dalla fila svuotata di Claude Code ha un id che la CLI ha già visto: ne serve uno nuovo
+			const nuovoId = crypto.randomUUID();
+			if (modo === 'immediate') {
+				this.#togli(vecchio.id);
+				void this.#subito({ ...vecchio, id: nuovoId });
+			} else {
+				const a = { ...vecchio, id: nuovoId, chi: 'cli' as const };
+				this.messaggiInAttesa = this.messaggiInAttesa.map((x) => (x.id === vecchio.id ? a : x));
+				void this.#allaCli(a);
+			}
+		}
+	}
+
+	/** Un messaggio che parte come turno nuovo, con gli altri che aspettano dietro di lui (voce 15: da solo; voce 16: «Ferma e manda ora»). */
+	async #faiPartire(a: MessaggioInAttesa, altri: MessaggioInAttesa[]): Promise<void> {
+		const dietro = new Set(altri.map((x) => x.id));
+		// gli altri aspettano il turno nuovo come messaggi della chat: `#consegnaLeAttese` li dà alla CLI che li sa prendere, quando il turno è partito
+		this.messaggiInAttesa = this.messaggiInAttesa
+			.filter((x) => x.id !== a.id)
+			.map((x) => {
+				if (!dietro.has(x.id)) return x;
+				const { dopoFerma: _tolto, ...resto } = x;
+				return { ...resto, chi: 'chat' as const, stato: 'attesa' as const };
+			});
+		await this.#agganci.dopoLEsito?.();
+		void this.invia(a.testo, a.immagini, a.documenti, {
+			dettato: a.dettato,
+			...(a.parti ? { parti: a.parti } : {})
+		});
+	}
+
+	/**
+	 * Il turno è finito (o fermato, o è finito con un errore): che ne è dei messaggi in attesa (#396).
+	 * - «Ferma» o un errore: niente parte da solo, tutti tornano nel campo (voci 9 e 10); salvo quello di «Ferma e manda ora», che parte come turno nuovo (voce 16), con gli altri
+	 *   che aspettano dietro di lui; e quelli scritti dopo «Ferma», che partono come messaggi normali.
+	 * - Finito bene: il primo parte da solo (voce 15) e gli altri aspettano il turno nuovo. Con Claude Code è la CLI a cominciare quel turno (lo dicono gli eventi `message`); se non lo
+	 *   fa entro `ATTESA_PARTENZA`, la chat ritira il messaggio e lo manda lei.
+	 */
+	#sistemaLeAttese(): void {
+		if (!this.messaggiInAttesa.length) return;
+		if (this.#lasciata) {
+			this.messaggiInAttesa = [];
+			return;
+		}
+		const tutte = this.messaggiInAttesa.slice();
+		const dopoFerma = tutte.filter((a) => a.dopoFerma);
+		const resto = tutte.filter((a) => !a.dopoFerma);
+		const scelto = this.#mandaOra ? resto.find((a) => a.id === this.#mandaOra) : undefined;
+		this.#mandaOra = undefined;
+		const fermato = this.#interrupting || this.#turnHadError;
+		if (fermato) {
+			// la fila di Claude Code è già stata svuotata da «Ferma»; dopo un errore si chiede qui, perché nessun messaggio parta da solo
+			if (!this.#interrupting && resto.some((a) => a.chi === 'cli') && this.#lastSessionId)
+				void this.#p.adapter.interrupt(this.#lastSessionId, { dropQueued: true }).catch(() => {});
+			if (scelto) {
+				this.annuncia(m.chat_attesa_annuncio_manda_ora());
+				void this.#faiPartire(scelto, [...resto.filter((a) => a !== scelto), ...dopoFerma]);
+				return;
+			}
+			this.#tornaNelCampo(resto, this.#interrupting ? 'ferma' : 'errore');
+			const [primo, ...altri] = dopoFerma;
+			if (primo) void this.#faiPartire(primo, altri);
+			return;
+		}
+		const [primo, ...altri] = resto;
+		if (!primo) return;
+		if (primo.chi === 'chat') {
+			this.#annunciaCheParte(resto.length);
+			void this.#faiPartire(primo, altri);
+			return;
+		}
+		// Claude Code lo comincia da sola: lo dirà con `message` `started`. Se non succede, lo si ritira e lo si manda
+		const sessione = this.#lastSessionId;
+		setTimeout(() => {
+			if (!this.#trova(primo.id) || this.streaming) return;
+			void (sessione ? this.#p.adapter.withdraw?.(sessione, primo.id) : Promise.resolve(false))
+				?.then((tolto) => {
+					const ancora = this.#trova(primo.id);
+					if (tolto && ancora)
+						void this.#faiPartire(
+							ancora,
+							this.messaggiInAttesa.filter((x) => x.id !== primo.id)
+						);
+				})
+				.catch(() => {});
+		}, Turno.ATTESA_PARTENZA);
+	}
+
 	pausa = (): void => {
 		this.paused = !this.paused;
 		if (!this.paused) {
@@ -2557,7 +3093,10 @@ export class Turno {
 		const queued = this.#buffer;
 		this.#buffer = [];
 		for (const e of queued) this.#apply(e);
-		await this.#p.adapter.interrupt(this.#lastSessionId);
+		// «Ferma» ferma anche i messaggi che Claude Code tiene in fila: nessuno parte da solo, tornano nel campo (#396)
+		await this.#p.adapter.interrupt(this.#lastSessionId, {
+			dropQueued: this.messaggiInAttesa.some((a) => a.chi === 'cli')
+		});
 		clearTimeout(this.#interruptFallback);
 		this.#interruptFallback = setTimeout(() => {
 			if (this.streaming && this.#interrupting) {

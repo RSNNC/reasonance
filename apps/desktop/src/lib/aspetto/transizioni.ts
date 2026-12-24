@@ -234,3 +234,72 @@ export function passoVia(
 		css: (p) => `opacity: ${c(p)};`
 	};
 }
+
+// ---------- Scrivere mentre l'AI lavora (#396, `percorso-v1.8.47`) ----------
+
+/**
+ * Come `saleMedio`, con il tempo che si dice: il messaggio che sale al suo posto sopra il passo, quando l'AI lo ha letto, lo fa in `--t-breve` (200 ms: la
+ * presa misurata dal disegno è 399 ms in tutto, e questa è la metà che entra). Stessa curva d'entrata, e l'altezza che cresce con lui perché nulla salti.
+ */
+export function saleIn(
+	nodo: Element,
+	{ tempo = '--t-medio' }: { tempo?: string } = {}
+): TransitionConfig {
+	const t = durata(tempo, nodo);
+	const su = spostamento('--spostamento-entrata', nodo);
+	const c = curva('--curva-entrata', nodo);
+	const via = curva('--curva-sfuma-via', nodo);
+	const alto = nodo.getBoundingClientRect().height;
+	const spazio = spazioFraGliElementi(nodo);
+	return {
+		duration: t,
+		css: (p) => {
+			const v = c(p);
+			const h = 1 - via(1 - p);
+			const y = (1 - v) * su;
+			return (
+				`opacity: ${v}; overflow: hidden; flex-shrink: 0; height: ${alto * h}px; margin-top: ${-spazio * (1 - h)}px;` +
+				(y ? ` transform: translateY(${y}px);` : '')
+			);
+		}
+	};
+}
+
+/**
+ * Come `esceInAltezza`, con il tempo che si dice: il messaggio in attesa che l'AI ha letto (si chiude in `--t-rapido`, mentre quello che sale sopra il passo
+ * entra) o che la persona ha ritirato (`--t-breve`). Sfuma e chiude il suo posto insieme, senza spostarsi.
+ */
+export function esceInAltezzaIn(
+	nodo: Element,
+	{ tempo = '--t-uscita' }: { tempo?: string } = {}
+): TransitionConfig {
+	const t = durata(tempo, nodo);
+	const c = curva('--curva-sfuma-via', nodo);
+	const el = nodo as HTMLElement;
+	const alto = el.getBoundingClientRect().height;
+	const stile = getComputedStyle(el);
+	const margine = [parseFloat(stile.marginTop) || 0, parseFloat(stile.marginBottom) || 0];
+	const riempimento = [parseFloat(stile.paddingTop) || 0, parseFloat(stile.paddingBottom) || 0];
+	const spazio = spazioFraGliElementi(nodo);
+	return {
+		duration: t,
+		css: (p) => {
+			const v = c(p);
+			return (
+				`overflow: hidden; flex-shrink: 0; opacity: ${v}; height: ${alto * v}px; ` +
+				`margin-top: ${margine[0]! * v - spazio * (1 - v)}px; margin-bottom: ${margine[1]! * v}px; ` +
+				`padding-top: ${riempimento[0]! * v}px; padding-bottom: ${riempimento[1]! * v}px;`
+			);
+		}
+	};
+}
+
+/**
+ * Un comando che compare in un posto che c'era già («Ferma» nel campo quando comincia un turno, `segnaVivo` del percorso): sfuma in `--t-dissolvenza` con
+ * `--curva-dissolvenza`, senza spostarsi. Esce con `sfumaVia`.
+ */
+export function dissolviIn(nodo: Element): TransitionConfig {
+	const t = durata('--t-dissolvenza', nodo);
+	const c = curva('--curva-dissolvenza', nodo);
+	return { duration: t, css: (p) => `opacity: ${c(p)};` };
+}

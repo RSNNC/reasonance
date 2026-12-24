@@ -9,12 +9,14 @@
 -->
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import type { ImageAttachment } from '@reasonance/transport-contract';
+	import type { ImageAttachment, MidTurnMode } from '@reasonance/transport-contract';
 	import Icona from '../../aspetto/Icona.svelte';
 	import { avvisiSopra } from '../../avvisi.svelte';
 	import { inTauri } from '../../transport/cli';
 	import { attachmentAccept, type DocAttachment } from '../../chat/attachments';
 	import { Campo } from '../../chat/campo.svelte';
+	import { durata, ridotto, token } from '../../aspetto/movimento';
+	import { dissolviIn, sfumaVia } from '../../aspetto/transizioni';
 	import { m } from '../../paraglide/messages.js';
 
 	let {
@@ -22,6 +24,8 @@
 		soloCartella = false,
 		attesa = '',
 		lavora = false,
+		modo = 'after-turn',
+		nomeAi = '',
 		rispondeA = '',
 		canAttach = true,
 		canAttachPdf = false,
@@ -29,6 +33,7 @@
 		parti = [],
 		onTogliParte,
 		onInvia,
+		onFerma,
 		onBozza
 	}: {
 		inCasa?: boolean;
@@ -37,6 +42,13 @@
 		/** La sonda dell'AI scelta non ha ancora risposto (#351): «Controllo Claude…», e Invia aspetta. */
 		attesa?: string;
 		lavora?: boolean;
+		/**
+		 * Mentre l'AI lavora il campo resta aperto, con «Invia» e «Ferma» insieme (#396). Che cosa farà la CLI di ciò che si scrive adesso lo dice l'invito:
+		 * `next-step` «Claude lo legge appena finisce questo passo», `immediate` «Codex lo legge subito, mentre lavora», `after-turn` «Parte quando opencode ha finito».
+		 */
+		modo?: MidTurnMode;
+		/** Il nome dell'AI che lavora, per l'invito. */
+		nomeAi?: string;
 		/** L'AI ha fatto una domanda e aspetta (#356): il nome di chi chiede. Il campo diventa «Rispondi a Claude». */
 		rispondeA?: string;
 		canAttach?: boolean;
@@ -51,6 +63,8 @@
 			documenti: DocAttachment[],
 			opts?: { dettato?: boolean }
 		) => void;
+		/** «Ferma» sta nel campo, accanto a «Invia», finché un turno è in corso (#396). */
+		onFerma?: (() => void) | undefined;
 		onBozza?: (testo: string) => void;
 	} = $props();
 
@@ -83,11 +97,17 @@
 				},
 				{
 					fuoco: () => testo?.focus(),
-					fuocoInFondo: () => {
+					fuocoInFondo: (opzioni) => {
 						testo?.focus();
 						requestAnimationFrame(() =>
 							testo?.setSelectionRange(domanda.valore.length, domanda.valore.length)
 						);
+						// un messaggio in attesa che torna nel campo (#396) arriva sfumando, non compare di colpo
+						if (opzioni?.sfuma && testo && !ridotto())
+							testo.animate([{ opacity: 0 }, { opacity: 1 }], {
+								duration: durata('--t-breve', testo),
+								easing: token('--curva-dissolvenza', testo)
+							});
 					}
 				}
 			)
@@ -151,11 +171,18 @@
 					? m.campo_segnaposto_una_parte()
 					: parti.length > 1
 						? m.campo_segnaposto_parti({ n: parti.length })
-						: inCasa
-							? m.campo_segnaposto_casa()
-							: soloCartella
-								? m.campo_segnaposto_chat_cartella()
-								: m.campo_segnaposto_chat()
+						: lavora && nomeAi
+							? // mentre l'AI lavora l'invito dice che cosa farà di ciò che si scrive adesso (#396); tornato il campo di prima quando il turno finisce
+								modo === 'next-step'
+								? m.campo_segnaposto_fine_passo({ nome: nomeAi })
+								: modo === 'immediate'
+									? m.campo_segnaposto_subito({ nome: nomeAi })
+									: m.chat_attesa_fine_lavoro({ nome: nomeAi })
+							: inCasa
+								? m.campo_segnaposto_casa()
+								: soloCartella
+									? m.campo_segnaposto_chat_cartella()
+									: m.campo_segnaposto_chat()
 	);
 	const allegati = $derived(domanda.immagini.length + domanda.documenti.length);
 	/** Le immagini allegate che il motore non sa disegnare. */
@@ -251,6 +278,7 @@
 			rows="2"
 			placeholder={segnaposto}
 			onkeydown={tasti}
+			oninput={domanda.togliAvvisoRitorno}
 			onpaste={domanda.incolla}></textarea>
 		<div class="campo__riga">
 			<input
@@ -268,7 +296,6 @@
 				class="comando comando--discreto comando--icona"
 				aria-label={m.campo_allega_aria()}
 				title={m.campo_allega()}
-				disabled={lavora}
 				onclick={() => scelta?.click()}><Icona nome="graffetta" /></button
 			>
 			<button
@@ -290,17 +317,41 @@
 				{:else}
 					<span class="campo__nota solo-computer">{m.campo_invio_per_mandare()}</span>
 				{/if}
+				{#if lavora}
+					<!-- «Ferma» sta nel campo, accanto a «Invia», finché un turno è in corso (#396): un comando normale, non il primario. Dove la riga è
+					     stretta (il telefono col testo grande) tiene il solo segno e il nome resta in `aria-label`. -->
+					<button
+						type="button"
+						class="comando campo__ferma"
+						aria-label={m.conversazione_turno_ferma()}
+						onclick={onFerma}
+						in:dissolviIn
+						out:sfumaVia
+						onoutrostart={() => {
+							// se il fuoco era lì, il campo lo riprende: «Ferma» se ne va e il fuoco non cade sulla pagina
+							if (document.activeElement === document.activeElement?.closest('.campo__ferma'))
+								testo?.focus({ preventScroll: true });
+						}}
+						><Icona nome="ferma" /><span class="campo__ferma-nome"
+							>{m.conversazione_turno_ferma()}</span
+						></button
+					>
+				{/if}
 				<button
 					type="submit"
 					class="comando comando--primario comando--icona"
 					aria-label={m.campo_invia()}
 					title={m.campo_invia()}
-					disabled={!domanda.pieno || !!attesa || lavora}><Icona nome="invia" /></button
+					disabled={!domanda.pieno || !!attesa}><Icona nome="invia" /></button
 				>
 			</span>
 		</div>
 	</form>
 	<p class="campo__avviso" role="status" hidden={!domanda.stato}>{domanda.stato}</p>
+	<!-- perché i messaggi in attesa sono tornati nel campo (#396): lo dicono gli annunci della conversazione, una volta; qui resta scritto finché non si scrive -->
+	<p class="campo__avviso" data-ritorno hidden={!domanda.avvisoRitorno || !!domanda.stato}>
+		{domanda.avvisoRitorno}
+	</p>
 </section>
 
 {#if domanda.sopra}

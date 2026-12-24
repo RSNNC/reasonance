@@ -42,7 +42,7 @@ test('Ferma: interrompe il turno (aria-busy torna false, la domanda è di nuovo 
 	await expect.element(screen.getByRole('button', { name: 'Invia' })).toBeInTheDocument();
 });
 
-test('Pausa e Ferma solo mentre l’agente risponde, nel passo in corso; prima c’è la scelta dell’AI nella frase', async () => {
+test('Pausa nel passo in corso e Ferma nel campo, solo mentre l’agente risponde; prima c’è la scelta dell’AI nella frase', async () => {
 	const { adapter, rilascia } = inCoda();
 	const screen = await render(Conversazione, { adapter });
 
@@ -56,10 +56,12 @@ test('Pausa e Ferma solo mentre l’agente risponde, nel passo in corso; prima c
 	await invia(screen, 'ciao');
 	await expect.element(screen.getByRole('button', { name: 'Ferma' })).toBeInTheDocument();
 	await expect.element(screen.getByRole('button', { name: 'Pausa' })).toBeInTheDocument();
-	// Ferma e Pausa stanno nel turno in corso, sotto la domanda
-	expect(document.querySelector('.turno[data-vivo] .passo__comandi')?.textContent).toMatch(
-		/Ferma.*Pausa/
+	// Pausa sta nel turno in corso, sotto la domanda; «Ferma» sta nel campo, accanto a «Invia» (#396, percorso-v1.8.46: due «Ferma» uguali erano troppi)
+	expect(document.querySelector('.turno[data-vivo] .passo__comandi')?.textContent).toMatch(/Pausa/);
+	expect(document.querySelector('.turno[data-vivo] .passo__comandi')?.textContent).not.toMatch(
+		/Ferma/
 	);
+	expect(document.querySelector('.campo__riga .campo__ferma')).not.toBeNull();
 
 	await rilascia();
 	await expect.element(screen.getByRole('button', { name: 'Ferma' })).not.toBeInTheDocument();

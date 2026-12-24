@@ -80,6 +80,9 @@ export function fileDellaChat(messaggi: readonly UiMessage[], opz: OpzioniFileCh
 			const azioni = righeDelleAzioni(msg);
 			const corpo = [testoDi(msg), azioni.join('\n')].filter(Boolean).join('\n\n');
 			parti.push(testa(msg.at, opz.chi(msg)), corpo || '…');
+			// ciò che la persona ha scritto mentre l'AI lavorava e l'AI ha letto (#396): dopo la risposta, con l'ora in cui l'ha scritto
+			for (const b of msg.blocks)
+				if (b.kind === 'preso') parti.push(testa(b.at, m.chat_file_tu()), b.testo || '…');
 		}
 	}
 	return `${parti.join('\n\n')}\n`;

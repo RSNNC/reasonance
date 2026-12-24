@@ -213,6 +213,16 @@ export function notaDelPassaggio(messaggi: readonly UiMessage[], opz: OpzioniPas
 					idx === ultimeAzioni?.idx ? 3 : 5,
 					`[Historical actions in the reply by ${opz.chi(m)}]\n${azioni}`
 				);
+			// ciò che la persona ha scritto mentre l'AI lavorava e l'AI ha letto (#396): un messaggio dell'utente, dopo la risposta in cui è entrato
+			if (!opz.senzaTesto)
+				for (const b of m.blocks)
+					if (b.kind === 'preso' && b.testo.trim())
+						aggiungi(
+							idx,
+							1.5,
+							5,
+							`[Historical user message, written while the reply above was in progress]\n${accorcia(b.testo, TESTO_MASSIMO)}`
+						);
 		}
 		for (const r of ritorniDelMessaggio(messaggi, idx))
 			aggiungi(idx, 2, 4, `[Historical restore] ${r}`);

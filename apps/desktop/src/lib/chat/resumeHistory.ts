@@ -16,8 +16,17 @@ import type { UiMessage } from './types';
  */
 export function flattenHistory(messages: readonly UiMessage[]): HistoryEntry[] {
 	const out: HistoryEntry[] = [];
+	const metti = (role: HistoryEntry['role'], text: string) => {
+		if (!text) return;
+		const last = out[out.length - 1];
+		if (last && last.role === role) {
+			out[out.length - 1] = { role, text: `${last.text}\n\n${text}` };
+		} else {
+			out.push({ role, text });
+		}
+	};
 	for (const m of messages) {
-		const parts: string[] = [];
+		let parts: string[] = [];
 		for (const b of m.blocks) {
 			if (b.kind === 'text') {
 				const t = [...b.sentences, b.draft].join(' ').trim();
@@ -27,16 +36,14 @@ export function flattenHistory(messages: readonly UiMessage[]): HistoryEntry[] {
 			} else if (b.kind === 'question' && b.domande.length) {
 				// la domanda fatta con lo strumento delle domande è parte di ciò che l'AI ha detto
 				parts.push(b.domande.join('\n'));
+			} else if (b.kind === 'preso') {
+				// il messaggio che la persona ha scritto mentre l'AI lavorava (#396): è dell'utente, nel punto in cui l'AI l'ha letto
+				metti(m.role, parts.join('\n\n').trim());
+				parts = [];
+				metti('user', b.testo.trim());
 			}
 		}
-		const text = parts.join('\n\n').trim();
-		if (!text) continue;
-		const last = out[out.length - 1];
-		if (last && last.role === m.role) {
-			out[out.length - 1] = { role: m.role, text: `${last.text}\n\n${text}` };
-		} else {
-			out.push({ role: m.role, text });
-		}
+		metti(m.role, parts.join('\n\n').trim());
 	}
 	while (out.length > 0 && out[out.length - 1]!.role === 'user') out.pop();
 	return out;

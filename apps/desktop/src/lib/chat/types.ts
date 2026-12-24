@@ -111,6 +111,24 @@ export interface FileUiBlock {
 	files: { name: string; mediaType: string; size: number }[];
 }
 
+/**
+ * Un messaggio che la persona ha scritto mentre l'AI lavorava e che l'AI ha preso (#396). Sta nella risposta, nel punto in cui è entrato
+ * (dopo ciò che l'AI aveva già fatto, prima di ciò che ha fatto dopo): nella chat si vede come una domanda sotto la domanda del turno
+ * (il disegno, `.attesa--presa`), per la storia, il file della chat e l'AI di dopo è un messaggio dell'utente nel suo posto. Gli allegati
+ * che portava sono blocchi `image` e `file` subito dopo (l'archivio sa già portare fuori le immagini).
+ */
+export interface PresoUiBlock {
+	kind: 'preso';
+	id: string;
+	testo: string;
+	/** Quando la persona lo ha scritto (ms epoch). */
+	at: number;
+	/** Le parti della pagina indicate, in parole (come sulla domanda). */
+	parti?: string[];
+	/** Codex lo ha letto subito, senza aspettare niente: la riga «letto subito» sta qui per pochi secondi (`--t-avviso`). */
+	subito?: true;
+}
+
 export type UiBlock =
 	| TextUiBlock
 	| ThinkingUiBlock
@@ -121,7 +139,8 @@ export type UiBlock =
 	| PermissionUiBlock
 	| QuestionUiBlock
 	| ImageUiBlock
-	| FileUiBlock;
+	| FileUiBlock
+	| PresoUiBlock;
 
 /**
  * Ciò che la riga «Da qui risponde …» dice, salvato sulla domanda che porta la chat a un'altra AI o a un altro account (#345): così

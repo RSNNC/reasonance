@@ -22,10 +22,14 @@ class TrasportoFinto implements Adapter {
 	}
 	async interrupt(): Promise<void> {}
 	async stop(): Promise<void> {}
-	onEvent(_l: AgentEventListener) {
-		return () => {};
+	#ascolto: AgentEventListener | undefined;
+	onEvent(l: AgentEventListener) {
+		this.#ascolto = l;
+		return () => (this.#ascolto = undefined);
 	}
-	manda(_e: AgentEvent): void {}
+	manda(e: AgentEvent): void {
+		this.#ascolto?.(e);
+	}
 }
 
 const CINQUE = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -128,6 +132,8 @@ test('il livello scelto parte col turno, si salva con la chat, e Automatico va a
 	expect(salvati).toEqual(['xhigh']);
 	await turno.invia('Pensa bene');
 	expect(trasporto.inviati.at(-1)!.effort).toBe('xhigh');
+	// il turno finisce: scrivere mentre l'AI lavora non apre un turno nuovo (#396)
+	trasporto.manda({ type: 'done', id: 'fine-1', sessionId: 'sess-1', status: 'ok' });
 	turno.scegliLivello('default');
 	await turno.invia('Adesso decidi tu');
 	expect(trasporto.inviati.at(-1)!.effort).toBe('default');

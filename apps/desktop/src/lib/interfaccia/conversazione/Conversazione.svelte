@@ -70,6 +70,7 @@
 	import { m } from '../../paraglide/messages.js';
 	import { SEGNI, SEGNO, dividi, pezzi } from '../Frase.svelte';
 	import ConfermaAnnullo from './ConfermaAnnullo.svelte';
+	import MessaggioInAttesa from './MessaggioInAttesa.svelte';
 	import RigaCambio from './RigaCambio.svelte';
 
 	let {
@@ -145,9 +146,15 @@
 		onTogliParte?: ((i: number) => void) | undefined;
 		/** Al momento dell'invio: le parti indicate (i nomi e il contesto per l'AI, le immagini), e il campo si svuota. */
 		prendiParti?:
-			(() => { nomi: string[]; contesto: string; immagini: ImageAttachment[] } | null) | undefined;
+			| (() => {
+					nomi: string[];
+					contesto: string;
+					immagini: ImageAttachment[];
+					ricordo?: unknown;
+			  } | null)
+			| undefined;
 		/** La richiesta con cui la chat passava a un'altra AI non è partita (#345): le parti indicate con lei tornano segnate. */
-		rimettiParti?: (() => void) | undefined;
+		rimettiParti?: ((ricordi?: readonly unknown[]) => void) | undefined;
 		/** C'è un'anteprima pronta da guardare. */
 		anteprima?: boolean;
 		/** Una sessione di un'AI della chat è partita o ha visto di più (#345): la chat la ricorda per chiave d'AI. */
@@ -247,7 +254,12 @@
 						chiestoDa = document.activeElement?.closest('#palco') ? 'storia' : 'chat';
 					},
 					fuocoDopo: (id, quale) => void fuocoDopo(id, quale),
-					rimettiLeParti: () => rimettiParti?.()
+					rimettiLeParti: (ricordi) => rimettiParti?.(ricordi),
+					// il messaggio in attesa che parte da solo aspetta che l'esito del turno finito sia arrivato (#396, `--t-uscita` + `--t-entrata`, come nel percorso)
+					dopoLEsito: () =>
+						new Promise<void>((ok) =>
+							setTimeout(ok, ridotto() ? 0 : durata('--t-uscita') + durata('--t-entrata'))
+						)
 				}
 			)
 	);
@@ -977,7 +989,17 @@
 		// quasi trasparente (revisione estetica, c P2)
 		void turno.invia(testo, immagini, documenti, {
 			...opts,
-			...(p ? { parti: { nomi: p.nomi, contesto: p.contesto, immagini: p.immagini } } : {})
+			...(p
+				? {
+						parti: {
+							nomi: p.nomi,
+							contesto: p.contesto,
+							immagini: p.immagini,
+							// ciò che serve a rimetterle segnate se il messaggio torna nel campo (#396)
+							ricordo: p.ricordo
+						}
+					}
+				: {})
 		});
 	}
 
@@ -1087,7 +1109,11 @@
 					chiaveAi(selTurno) !== chiaveAi(turno.selezione)}
 				onContinua={continuaConUnAltraAi}
 				onAnnuncia={turno.annuncia}
-				onFerma={turno.ferma}
+				attese={turno.messaggiInAttesa.filter((a) => a.chi === 'cli' && a.turno === t.domanda?.id)}
+				tuttiInAttesa={turno.messaggiInAttesa.length}
+				ultimaInAttesa={turno.messaggiInAttesa.at(-1)?.id}
+				onRitira={turno.ritira}
+				onMandaOra={turno.mandaOra}
 				onPausa={turno.pausa}
 				{onFile}
 				{onAnteprima}
@@ -1122,6 +1148,18 @@
 		{:else}
 			{@render rigaFallita(el.f)}
 		{/if}
+	{/each}
+	<!-- i messaggi scritti mentre l'AI lavora con una CLI di un messaggio per volta (#396): aspettano dopo il turno in corso, e partono quando ha finito -->
+	{#each turno.messaggiInAttesa.filter((a) => a.chi === 'chat') as a (a.id)}
+		<MessaggioInAttesa
+			messaggio={a}
+			fila
+			nomeAi={turno.ai.nome}
+			tutti={turno.messaggiInAttesa.length}
+			ultima={a.id === turno.messaggiInAttesa.at(-1)?.id}
+			onRitira={turno.ritira}
+			onMandaOra={turno.mandaOra}
+		/>
 	{/each}
 	<!-- gli avvisi dentro la conversazione (design system, `percorso-v1.2`, #ritirata-chat e #chat-quasi-piena): dopo
 	     l'ultimo turno, una carta neutra, perché non sono errori; restano, perché dicono com'è la chat da lì in poi.
@@ -1313,6 +1351,9 @@
 		soloCartella={statoProgetto === 'documenti'}
 		attesa={turno.attesa}
 		lavora={turno.streaming}
+		modo={turno.modoMentreLavora}
+		nomeAi={turno.ai.nome}
+		onFerma={turno.ferma}
 		rispondeA={turno.domandaInSospeso ? turno.ai.nome : ''}
 		canAttach={turno.canAttach}
 		canAttachPdf={turno.canAttachPdf}

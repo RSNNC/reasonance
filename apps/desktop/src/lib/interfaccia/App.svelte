@@ -200,17 +200,27 @@
 		if (!previewStore.selected.length) return null;
 		const req = previewStore.buildRequest();
 		const nomi = previewStore.selected.map(nomeDellaParte);
-		partiPartite = previewStore.selected.slice();
+		const ricordo = previewStore.selected.slice();
+		partiPartite = ricordo;
 		previewStore.segnati = previewStore.selected.map((s) => s.selector);
 		previewStore.clear();
 		previewStore.mode = 'browse';
-		return { nomi, contesto: req.text, immagini: req.images };
+		// `ricordo`: le parti di questo messaggio, per rimetterle se torna nel campo (#396: un messaggio in attesa ritirato, o fermato con «Ferma»)
+		return { nomi, contesto: req.text, immagini: req.images, ricordo };
 	}
 	/** Le parti partite con l'ultima richiesta, per rimetterle se la richiesta non parte (#345: l'AI nuova non è partita, la domanda torna nel campo con tutto ciò che portava). */
 	let partiPartite: typeof previewStore.selected = [];
-	function rimettiParti() {
-		if (!partiPartite.length) return;
-		previewStore.selected = partiPartite;
+	/**
+	 * Con i `ricordi` dei messaggi che tornano nel campo (#396) tornano segnate le parti di tutti, in ordine e senza ripeterne una; senza, quelle dell'ultima richiesta.
+	 */
+	function rimettiParti(ricordi?: readonly unknown[]) {
+		const daRimettere = ricordi?.length
+			? (ricordi as (typeof previewStore.selected)[])
+					.flat()
+					.filter((p, i, tutte) => tutte.findIndex((q) => q.selector === p.selector) === i)
+			: partiPartite;
+		if (!daRimettere.length) return;
+		previewStore.selected = daRimettere;
 		partiPartite = [];
 		previewStore.segnati = [];
 	}

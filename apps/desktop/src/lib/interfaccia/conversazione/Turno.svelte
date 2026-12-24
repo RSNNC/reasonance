@@ -50,6 +50,9 @@
 	import Testo from '../Testo.svelte';
 	import Immagine from '../Immagine.svelte';
 	import SchedaErrore from './SchedaErrore.svelte';
+	import MessaggioInAttesa from './MessaggioInAttesa.svelte';
+	import MessaggioPreso from './MessaggioPreso.svelte';
+	import type { MessaggioInAttesa as InAttesaDelTurno } from '../../chat/turno.svelte';
 	import { m } from '../../paraglide/messages.js';
 	import { SEGNO, dividi } from '../Frase.svelte';
 
@@ -77,7 +80,11 @@
 		accountAccesso,
 		nomeAccount,
 		onAnnuncia,
-		onFerma,
+		attese = [],
+		tuttiInAttesa = 0,
+		ultimaInAttesa,
+		onRitira,
+		onMandaOra,
 		onPausa,
 		onFile,
 		onAnteprima,
@@ -138,7 +145,17 @@
 		/** Il nome dell'account, solo se l'AI ne ha più d'uno: gli errori lo nominano (C29). */
 		nomeAccount?: string | undefined;
 		onAnnuncia?: ((testo: string) => void) | undefined;
-		onFerma?: (() => void) | undefined;
+		/**
+		 * I messaggi che la persona ha scritto mentre l'AI lavora e che Claude Code tiene in fila (#396): stanno qui sotto il passo, «in attesa», finché
+		 * l'AI non li legge. Quelli delle CLI di un messaggio per volta stanno in un turno loro (`Conversazione`).
+		 */
+		attese?: readonly InAttesaDelTurno[];
+		/** Quanti messaggi aspettano in tutta la chat: da due in su i comandi dicono di quale messaggio sono. */
+		tuttiInAttesa?: number;
+		/** L'ultimo mandato di tutti: i suoi comandi si vedono sempre. */
+		ultimaInAttesa?: string | undefined;
+		onRitira?: ((id: string) => void) | undefined;
+		onMandaOra?: ((id: string) => void) | undefined;
 		onPausa?: (() => void) | undefined;
 		onFile?: ((percorso: string, riga?: number) => void) | undefined;
 		onAnteprima?: (() => void) | undefined;
@@ -179,6 +196,26 @@
 	const lista = $derived(passiDi(blocchi));
 	const ultimoPasso = $derived(lista.at(-1));
 	const ragiona = $derived(inCorso && blocchi.at(-1)?.kind === 'thinking');
+	/**
+	 * I messaggi che la persona ha scritto mentre l'AI lavorava e l'AI ha letto (#396): stanno sotto la domanda del turno, con gli allegati che portavano (i blocchi
+	 * `image` e `file` che li seguono nella risposta). Nella storia hanno il posto in cui sono entrati; qui stanno insieme, come nel disegno.
+	 */
+	const presi = $derived(
+		blocchi.flatMap((b, i) => {
+			if (b.kind !== 'preso') return [];
+			const allegati: UiBlock[] = [];
+			for (const x of blocchi.slice(i + 1)) {
+				if (x.kind !== 'image' && x.kind !== 'file') break;
+				allegati.push(x);
+			}
+			return [{ blocco: b, allegati }];
+		})
+	);
+	/** Gli ultimi presi sono nati mentre si guardava (salgono); quelli di una chat riaperta c'erano già. */
+	let presiAlMontaggio = $state<Set<string> | null>(null);
+	$effect(() => {
+		if (presiAlMontaggio === null) presiAlMontaggio = new Set(presi.map((p) => p.blocco.id));
+	});
 	const errori = $derived(
 		blocchi.filter((b): b is Extract<UiBlock, { kind: 'error' }> => b.kind === 'error')
 	);
@@ -473,6 +510,15 @@
 		{/if}
 	{/if}
 
+	{#each presi as p (p.blocco.id)}
+		<MessaggioPreso
+			blocco={p.blocco}
+			allegati={p.allegati}
+			vivo={inCorso}
+			arriva={vistoLavorare && !presiAlMontaggio?.has(p.blocco.id)}
+		/>
+	{/each}
+
 	{#if inCorso}
 		<div
 			class="passo"
@@ -488,9 +534,6 @@
 				)}
 			</p>
 			<div class="passo__comandi">
-				<button type="button" class="comando" onclick={onFerma}
-					><Icona nome="ferma" />{m.conversazione_turno_ferma()}</button
-				>
 				<button
 					type="button"
 					class="comando comando--discreto"
@@ -503,6 +546,17 @@
 			</div>
 		</div>
 	{/if}
+
+	{#each attese as a (a.id)}
+		<MessaggioInAttesa
+			messaggio={a}
+			{nomeAi}
+			tutti={tuttiInAttesa}
+			ultima={a.id === ultimaInAttesa}
+			onRitira={(id) => onRitira?.(id)}
+			onMandaOra={(id) => onMandaOra?.(id)}
+		/>
+	{/each}
 
 	{#each blocchi as b (b.id)}
 		{#if b.kind === 'text' && b.role === 'assistant'}

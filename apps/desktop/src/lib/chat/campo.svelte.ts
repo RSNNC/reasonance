@@ -37,6 +37,7 @@ import { m } from '../paraglide/messages.js';
 export interface PropsCampo {
 	/** La sonda dell'AI scelta non ha ancora risposto (#351): Invia aspetta. */
 	attesa?: string | undefined;
+	/** L'AI sta lavorando (#396): il campo resta aperto, e ciò che si manda aspetta o entra nel lavoro. Qui non cambia ciò che si può mandare. */
 	lavora?: boolean | undefined;
 	canAttach?: boolean | undefined;
 	canAttachPdf?: boolean | undefined;
@@ -55,8 +56,8 @@ export interface PropsCampo {
 export interface AgganciCampo {
 	/** Il fuoco nel campo. */
 	fuoco?: () => void;
-	/** Il fuoco nel campo con il cursore in fondo (dopo che la bozza si è riempita da fuori). */
-	fuocoInFondo?: () => void;
+	/** Il fuoco nel campo con il cursore in fondo (dopo che la bozza si è riempita da fuori). `sfuma`: il testo arriva sfumando (i messaggi in attesa che tornano, #396). */
+	fuocoInFondo?: (opzioni?: { sfuma?: boolean }) => void;
 }
 
 /** Ciò che il lato Rust legge da un percorso (`read_attachment_path`). */
@@ -90,6 +91,11 @@ export class Campo {
 	);
 	/** Ciò che si dice a chi non vede: la voce prima, poi gli allegati. */
 	stato = $derived(this.statoVoce || this.statoAllegati);
+	/**
+	 * Perché ciò che c'è nel campo è tornato lì (#396: «Hai fermato Claude. I 2 messaggi in attesa sono tornati nel campo.»). Sta sotto il campo finché la
+	 * persona non scrive o manda; **non** è una regione viva: lo dicono, una volta, gli annunci della conversazione (`Turno.annuncia`).
+	 */
+	avvisoRitorno = $state('');
 
 	#timerAllegati: ReturnType<typeof setTimeout> | undefined;
 	#timerVoce: ReturnType<typeof setTimeout> | undefined;
@@ -116,7 +122,14 @@ export class Campo {
 			const docs = composerDraft.documenti;
 			if (!testo && img.length === 0 && docs.length === 0) return;
 			untrack(() => {
-				if (testo) this.valore = this.valore ? this.valore + '\n\n' + testo : testo;
+				// i messaggi in attesa che tornano (#396) stanno prima di ciò che la persona ha già cominciato a scrivere; il resto si accoda
+				if (testo)
+					this.valore = !this.valore
+						? testo
+						: composerDraft.prima
+							? testo + '\n\n' + this.valore
+							: this.valore + '\n\n' + testo;
+				if (composerDraft.avviso) this.avvisoRitorno = composerDraft.avviso;
 				if (img.length > 0 && !this.#p.canAttach)
 					this.#avvisoAllegati(
 						m.chat_campo_modello_non_legge_immagini({ elenco: chiLeggeLeImmagini() })
@@ -125,8 +138,9 @@ export class Campo {
 				// i documenti di una richiesta che non è partita (#345) tornano allegati
 				for (const d of docs) this.#aggiungiDocumento(d);
 			});
+			const tornato = composerDraft.prima;
 			composerDraft.set('', []);
-			this.#agganci.fuocoInFondo?.();
+			this.#agganci.fuocoInFondo?.(tornato ? { sfuma: true } : undefined);
 		});
 		// Le Impostazioni sono una finestra sopra la domanda, che non rinasce: chiudendole si rilegge se il pacchetto voce
 		// c'è (scaricato o eliminato lì), o il microfono continuerebbe a dire «serve la voce».
@@ -450,11 +464,8 @@ export class Campo {
 	// ---------- Invio ----------
 	invia = (dettato = false): void => {
 		const testo = this.valore.trim();
-		if (
-			(!testo && this.immagini.length === 0 && this.documenti.length === 0) ||
-			this.#p.lavora ||
-			this.#p.attesa
-		)
+		// mentre l'AI lavora si scrive e si manda lo stesso (#396): il messaggio aspetta o entra nel lavoro, secondo la CLI (`Turno.invia`)
+		if ((!testo && this.immagini.length === 0 && this.documenti.length === 0) || this.#p.attesa)
 			return;
 		this.#p.onInvia(testo, this.immagini.slice(), this.documenti.slice(), { dettato });
 		this.valore = '';
@@ -468,5 +479,10 @@ export class Campo {
 		}
 		clearTimeout(this.#timerAllegati);
 		this.statoAllegati = '';
+		this.avvisoRitorno = '';
+	};
+	/** La persona ha scritto qualcosa: ciò che il campo diceva sul ritorno dei messaggi in attesa ha fatto il suo (#396). */
+	togliAvvisoRitorno = (): void => {
+		this.avvisoRitorno = '';
 	};
 }
