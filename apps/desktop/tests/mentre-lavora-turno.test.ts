@@ -1097,3 +1097,77 @@ test('seconda revisione, 9 · il testo che torna nel campo è già nella bozza d
 	// la bozza della chat l'ha ricevuta subito (stesso passo del ritorno), senza aspettare il movimento del campo
 	expect(bozze).toEqual([['Ci ripenso.']]);
 });
+
+// ── Quarto giro (terza revisione, 63bac54) ──
+
+test('terza revisione, 1 · «Ferma» con due messaggi in attesa: la CLI li toglie uno per uno e il campo prende il primo prima che arrivi il secondo: tornano insieme, nell’ordine, e la frase li conta', async () => {
+	const { turno, trasporto } = await allavoro();
+	await turno.invia('Primo.');
+	await turno.invia('Secondo.');
+	const [a, b] = turno.messaggiInAttesa.map((x) => x.id);
+	trasporto.coda = []; // l'interruzione non dice niente: gli eventi li mandiamo noi, uno alla volta
+	await turno.ferma();
+	trasporto.manda(ev('message', { messageId: a!, state: 'cancelled' }));
+	// il campo (il suo effetto) prende ciò che c'è prima che arrivi la riga del secondo
+	composerDraft.set('');
+	trasporto.manda(ev('message', { messageId: b!, state: 'cancelled' }));
+	expect(composerDraft.text).toBe('Primo.\n\nSecondo.');
+	expect(composerDraft.avviso).toBe(
+		'Hai fermato Claude. I 2 messaggi in attesa sono tornati nel campo.'
+	);
+});
+
+test('terza revisione, 2 · la CLI comincia da sola un messaggio in fila e mentre il movimento non è finito la persona manda un altro: non apre un secondo turno, va in fila', async () => {
+	let sfumato: (() => void) | undefined;
+	const { turno, trasporto } = await allavoro('next-step', {
+		dopoLEsito: () => new Promise<void>((ok) => (sfumato = ok))
+	});
+	await turno.invia('Già in fila.');
+	const id = idDi({ turno, trasporto });
+	trasporto.manda(fine());
+	trasporto.manda(preso(id)); // la CLI lo comincia da sola
+	await attesa();
+	expect(sfumato).toBeDefined();
+	await turno.invia('Scritto durante il movimento.');
+	// nessun turno nuovo accanto a quello della CLI: il messaggio è andato in fila, con il suo id
+	expect(trasporto.inviati).toHaveLength(1);
+	expect(trasporto.steers.map((x) => x.prompt)).toContain('Scritto durante il movimento.');
+	sfumato?.();
+	await attesa();
+	await attesa();
+	expect(turno.messages.filter((m) => m.role === 'user')).toHaveLength(2);
+	expect(turno.messaggiInAttesa.map((a) => a.testo)).toEqual(['Scritto durante il movimento.']);
+});
+
+test('terza revisione, 3 · «Ferma» durante il passaggio di «Ferma e manda ora»: ferma davvero, il turno che sta per aprirsi si apre e si ferma', async () => {
+	let sfumato: (() => void) | undefined;
+	const { turno, trasporto } = await allavoro('next-step', {
+		dopoIlPassaggio: () => new Promise<void>((ok) => (sfumato = ok))
+	});
+	await turno.invia('Cambia piano.');
+	await turno.mandaOra(idDi({ turno, trasporto }));
+	expect(turno.inPassaggio).toBe(true);
+	expect(turno.streaming).toBe(false);
+	// il campo mostra «Ferma» (il passaggio non è finito): premerlo vuol dire fermare
+	const prima = trasporto.interruzioni.length;
+	await turno.ferma();
+	expect(trasporto.interruzioni.length).toBeGreaterThan(prima);
+	expect(trasporto.interruzioni.at(-1)).toMatchObject({ dropQueued: true });
+	sfumato?.();
+	await attesa();
+	await attesa();
+	// la CLI lo aveva già cominciato: il turno si è aperto, e si è fermato subito
+	expect(trasporto.interruzioni.length).toBeGreaterThan(prima + 1);
+	expect(turno.inPassaggio).toBe(false);
+});
+
+test('terza revisione, 5 · la CLI ha ancora messaggi in fila a turno finito e la persona manda un altro: va in fila anche lui, non apre un turno normale accanto', async () => {
+	const { turno, trasporto } = await allavoro();
+	await turno.invia('X, in fila.');
+	trasporto.manda(fine());
+	expect(turno.streaming).toBe(false);
+	await turno.invia('Y, subito dopo.');
+	expect(trasporto.inviati, 'nessun turno nuovo mentre X è in fila').toHaveLength(1);
+	expect(trasporto.steers.map((x) => x.prompt)).toEqual(['X, in fila.', 'Y, subito dopo.']);
+	expect(turno.messaggiInAttesa.map((a) => a.testo)).toEqual(['X, in fila.', 'Y, subito dopo.']);
+});

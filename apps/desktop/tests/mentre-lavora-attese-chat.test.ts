@@ -1,5 +1,6 @@
 import { test, expect, beforeEach } from 'vitest';
 import { ChatStore } from '../src/lib/chat/chatStore.svelte';
+import { ArchivioFinto, Disco } from './aiuti/archivio-finto';
 
 // #396, giudizio dell'app 2 e 3: i messaggi che la persona ha scritto mentre l'AI lavora restano della loro chat. Si salvano con lei finché aspettano; lasciata la chat, o chiusa
 // l'app, la CLI si è fermata e non c'è niente che li possa prendere: tornano nella bozza della chat, prima di ciò che c'è già, e la chat si ricorda quanti per dirlo una volta.
@@ -71,4 +72,46 @@ test('eliminata la chat corrente, la vicina che aveva messaggi in attesa li ritr
 	expect(s.currentId).toBe(a.id);
 	expect(s.current?.draft).toBe('Dalla prima.');
 	expect(s.current?.attesaTornata).toBe(1);
+});
+
+test('terza revisione, 4 · l’app si riapre con un messaggio che aspettava: a ogni scrittura sul disco il testo c’è (nelle attese del file della chat, o nella bozza), e alla fine è nella bozza una volta sola', async () => {
+	const disco = new Disco();
+	const prima = new ChatStore({ archivio: new ArchivioFinto(disco), chats: [] });
+	const c = prima.newChat();
+	prima.setAttese(c.id, ['Aspettavo.']);
+	await prima.inPari();
+	// l'app è morta: si riapre sullo stesso disco
+	const coperto = () =>
+		(disco.chats.get(c.id)?.attese ?? []).includes('Aspettavo.') ||
+		(disco.bozze[c.id] ?? '').split('\n\n').includes('Aspettavo.');
+	const letti: boolean[] = [];
+	disco.dopoScrittura = () => letti.push(coperto());
+	const dopo = new ChatStore({ archivio: new ArchivioFinto(disco), chats: disco.leggi() });
+	await dopo.inPari();
+	expect(letti.length, 'ha scritto qualcosa').toBeGreaterThan(0);
+	expect(letti.every(Boolean), 'a nessuna scrittura il testo è da nessuna parte').toBe(true);
+	expect(dopo.chats[0]?.draft).toBe('Aspettavo.');
+	expect(disco.chats.get(c.id)?.attese).toBeUndefined();
+	expect(disco.bozze[c.id]).toBe('Aspettavo.');
+});
+
+test('terza revisione, 4 · un messaggio tornato nel campo dal vivo: la bozza è sul disco prima che il file della chat tolga le attese', async () => {
+	const disco = new Disco();
+	const store = new ChatStore({ archivio: new ArchivioFinto(disco), chats: [] });
+	const c = store.newChat();
+	store.setAttese(c.id, ['Torno.']);
+	await store.inPari();
+	const letti: boolean[] = [];
+	disco.dopoScrittura = () =>
+		letti.push(
+			(disco.chats.get(c.id)?.attese ?? []).includes('Torno.') ||
+				(disco.bozze[c.id] ?? '').split('\n\n').includes('Torno.')
+		);
+	store.rimettiNellaBozza(c.id, ['Torno.']);
+	store.setAttese(c.id, []);
+	await store.inPari();
+	expect(letti.length).toBeGreaterThan(0);
+	expect(letti.every(Boolean)).toBe(true);
+	expect(disco.bozze[c.id]).toBe('Torno.');
+	expect(disco.chats.get(c.id)?.attese).toBeUndefined();
 });
