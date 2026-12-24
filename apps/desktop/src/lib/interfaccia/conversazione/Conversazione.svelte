@@ -317,12 +317,19 @@
 				? m.chat_attesa_tornato_nel_campo()
 				: m.chat_attesa_tornati_nel_campo({ n: attesaTornata })
 	);
-	if (fraseTornati) {
-		// il testo è nel campo da quando il campo è nato (la bozza della chat), e la frase sta sotto finché la persona non scrive o manda: gli arrivano con le sue proprietà,
-		// non dalla bozza condivisa (la schermata che sta uscendo, o la casa che arriva, potrebbe prenderla per prima)
-		turno.annuncia(fraseTornati);
-		untrack(() => onAttesaTornataDetta?.());
-	}
+	// Il testo è nel campo da quando il campo è nato (la bozza della chat), e la frase sta sotto finché la persona non scrive o manda: gli arrivano con le sue proprietà, non
+	// dalla bozza condivisa (la schermata che sta uscendo, o la casa che arriva, potrebbe prenderla per prima). La chat la dice, e si dà per detta, solo quando la persona la può
+	// vedere: aperta con `reasonance <cartella>` la chat di prima nasce mentre la finestra ancora non si disegna, e un attimo dopo la cartella chiesta la sostituisce con una chat
+	// nuova: dirla lì la brucerebbe, e quando la persona aprisse la chat di prima il testo sarebbe nel campo senza una parola.
+	let tornatiDetti = false;
+	$effect(() => {
+		if (!fraseTornati || avvioInCorso || tornatiDetti) return;
+		tornatiDetti = true;
+		untrack(() => {
+			turno.annuncia(fraseTornati);
+			onAttesaTornataDetta?.();
+		});
+	});
 	$effect(() => {
 		const testi = turno.messaggiInAttesa
 			.filter((a) => a.stato !== 'presa' && a.stato !== 'presa-via')

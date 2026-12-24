@@ -545,6 +545,50 @@ test('chiudere l’app con un messaggio in attesa: alla riapertura è nel campo 
 	await expect(page.locator('.campo__avviso[data-ritorno]')).toHaveCount(0);
 });
 
+test('chiudere l’app con un messaggio in attesa e riaprirla dal terminale in una cartella: la frase aspetta la chat di prima, e la persona la legge quando la apre, non prima', async ({
+	page
+}) => {
+	await apri(page);
+	await manda(page, 'Fammi una pagina per il mio ristorante', true);
+	await alLavoro(page);
+	await manda(page, 'Già che ci sei, metti anche il numero di telefono in alto.');
+	await expect(inAttesa(page)).toHaveCount(1);
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const a = JSON.parse(localStorage.getItem('finto.archivio') ?? '{"chats":{}}') as {
+					chats: Record<string, { attese?: string[] }>;
+				};
+				return Object.values(a.chats).flatMap((c) => c.attese ?? []);
+			})
+		)
+		.toEqual(['Già che ci sei, metti anche il numero di telefono in alto.']);
+	// la riapertura vera, come con `reasonance .` dal terminale dentro un progetto: la chat di prima è la corrente per un istante (la finestra non si vede ancora), poi arriva la
+	// cartella chiesta e la finestra si apre su una chat nuova di quella cartella. La frase non può essere detta a una chat che nessuno ha visto
+	await computer(page, {
+		...CLAUDE,
+		apertaDa: { cartella: '/home/prova/progetti/sito-del-ristorante' },
+		daFuoriRitardoMs: 600
+	});
+	await page.reload();
+	await expect(page.getByRole('heading', { level: 1, name: 'Nuova chat' })).toBeVisible({
+		timeout: 15_000
+	});
+	await expect(campo(page)).toHaveValue('');
+	// la persona apre la chat di prima: il messaggio è nel campo e la frase c'è, sotto e al lettore di schermo
+	await colonna(page);
+	await rigaChat(page, 'Pagina per il mio ristorante').click();
+	await expect(campo(page)).toHaveValue(
+		'Già che ci sei, metti anche il numero di telefono in alto.'
+	);
+	await expect(page.locator('.campo__avviso[data-ritorno]')).toHaveText(
+		'Il messaggio in attesa è tornato nel campo.'
+	);
+	await expect(page.locator('.annunci')).toContainText('Il messaggio in attesa è tornato nel campo.');
+	await expect(inAttesa(page)).toHaveCount(0);
+	await expect(presi(page)).toHaveCount(0);
+});
+
 test.describe('al telefono col testo al 200% (360×640)', () => {
 	test.use({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true });
 
