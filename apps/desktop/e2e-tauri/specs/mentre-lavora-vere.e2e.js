@@ -80,7 +80,8 @@ async function scatta(nome) {
 
 // ── i gesti, come li farebbe una persona ──
 const turni = async () => (await $$('#turni > li.turno:not(.attesa)')).length;
-const SEL_ATTESA = '#turni .attesa:not(.attesa--presa)';
+// i messaggi nascosti (Codex, finché l'app-server non ha risposto allo steer) non si vedono: non sono un'attesa da mostrare
+const SEL_ATTESA = '#turni .attesa:not(.attesa--presa):not([hidden])';
 const inAttesa = () => $$(SEL_ATTESA);
 const presi = () => $$('#turni .attesa--presa');
 const occupata = async () => (await log().getAttribute('aria-busy')) === 'true';
