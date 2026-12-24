@@ -24,16 +24,49 @@ class ComposerDraft {
 	soloAvviso = $state(false);
 	/** Il fuoco resta dov'è: l'avviso dice che cosa è successo, ma non porta la persona nel campo (#396: il limite d'uso, dove il fuoco è sulla scheda). */
 	senzaFuoco = $state(false);
+	/**
+	 * I messaggi in attesa che tornano (#396, quarto giro): quanti sono in questo ritorno, di che gruppo (il motivo: «Ferma», un errore…) e come si dice quanti sono in tutto. Il campo li
+	 * accoda dopo quelli dello stesso gruppo che sono tornati un momento fa e sono ancora in testa al suo testo, e dice il totale.
+	 */
+	n = $state(0);
+	gruppo = $state('');
+	avvisoDi = $state.raw<((n: number) => string) | undefined>(undefined);
 
 	set(
 		text: string,
 		images: ImageAttachment[] = [],
 		documenti: DocAttachment[] = [],
-		opzioni: { prima?: boolean; avviso?: string; senzaFuoco?: boolean } = {}
+		opzioni: {
+			prima?: boolean;
+			avviso?: string;
+			senzaFuoco?: boolean;
+			n?: number;
+			gruppo?: string;
+			avvisoDi?: (n: number) => string;
+		} = {}
 	): void {
-		this.text = text;
-		this.images = images;
-		this.documenti = documenti;
+		// il campo non ha ancora preso un ritorno di un momento fa: i due si uniscono, nessuno cancella l'altro (due `set` nello stesso istante). Dello stesso gruppo («Ferma»…) il nuovo va
+		// dopo, nell'ordine in cui erano stati scritti; di un altro gruppo va prima, come ogni ritorno
+		const pendente = !!(this.text || this.images.length || this.documenti.length);
+		if (pendente && opzioni.prima && this.prima) {
+			const stesso = !!opzioni.gruppo && this.gruppo === opzioni.gruppo;
+			this.text = (stesso ? [this.text, text] : [text, this.text]).filter(Boolean).join('\n\n');
+			this.images = [...this.images, ...images];
+			this.documenti = [...this.documenti, ...documenti];
+			// di gruppi diversi la frase dice il totale con le parole dell'ultimo (il Campo non li accoda a quelli di prima: sono già insieme)
+			this.n = this.n + (opzioni.n ?? 0);
+			this.gruppo = stesso ? this.gruppo : '';
+			this.avvisoDi = opzioni.avvisoDi;
+			if (!stesso && opzioni.avvisoDi && opzioni.avviso)
+				opzioni = { ...opzioni, avviso: opzioni.avvisoDi(this.n) };
+		} else {
+			this.text = text;
+			this.images = images;
+			this.documenti = documenti;
+			this.n = opzioni.n ?? 0;
+			this.gruppo = opzioni.gruppo ?? '';
+			this.avvisoDi = opzioni.avvisoDi;
+		}
 		this.prima = opzioni.prima ?? false;
 		this.avviso = opzioni.avviso ?? '';
 		this.soloAvviso = false;

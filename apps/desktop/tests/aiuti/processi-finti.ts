@@ -31,6 +31,12 @@ export class ProcessoClaude implements TauriBridge {
 	esecuzioni = new Map<string, number>();
 	/** Le scritture sullo stdin di un turno nuovo (senza id) dopo che la schermata è stata lasciata. */
 	turniNuovi: string[] = [];
+	/** Il testo del messaggio con cui è cominciato il turno che la CLI sta facendo: la sua risposta è «risposta a …», e chi la riceve deve averla attribuita a quel turno. */
+	turnoDi = '';
+	/** Quante volte l'app ha chiesto di interrompere (al momento della richiesta, non della lettura). */
+	chiamateInterrupt = 0;
+	/** I turni nuovi che l'app ha scritto mentre la CLI aveva già un turno o dei messaggi in fila: due turni aperti insieme, o un messaggio che entra nel turno sbagliato. */
+	turniInsieme: string[] = [];
 	#onLine: ((l: AgentLine) => void) | undefined;
 	#testi = new Map<string, string>();
 
@@ -54,6 +60,7 @@ export class ProcessoClaude implements TauriBridge {
 		this.uscita = [];
 		this.stdin = [];
 		this.#conta(args.prompt);
+		this.turnoDi = args.prompt;
 		this.turniNuovi.push(args.prompt);
 	}
 	send(_sid: string, text: string, _i?: unknown, _d?: unknown, messageId?: string): Promise<void> {
@@ -66,16 +73,19 @@ export class ProcessoClaude implements TauriBridge {
 				if (this.turnoInCorso) this.coda.push({ id: messageId, testo: text });
 				else this.#cominciaDa({ id: messageId, testo: text });
 			} else {
+				if (this.turnoInCorso || this.coda.length) this.turniInsieme.push(text);
 				if (this.turnoInCorso) this.coda.push({ id: '', testo: text });
 				else {
 					this.turnoInCorso = true;
 					this.nelTurno = [];
+					this.turnoDi = text;
 					this.#conta(text);
 				}
 			}
 		});
 	}
 	interrupt(_sid: string, dropQueued?: boolean, sendNow?: string): Promise<void> {
+		this.chiamateInterrupt++;
 		return this.#scrivi(() => {
 			if (dropQueued) {
 				for (const q of this.coda) if (q.id) this.#ciclo(q.id, 'cancelled');
@@ -137,6 +147,7 @@ export class ProcessoClaude implements TauriBridge {
 		if (q.id) this.#ciclo(q.id, 'started');
 		this.turnoInCorso = true;
 		this.nelTurno = q.id ? [q.id] : [];
+		this.turnoDi = q.testo;
 		this.#conta(q.testo);
 	}
 
@@ -171,6 +182,10 @@ export class ProcessoClaude implements TauriBridge {
 	/** Il turno finisce; se la CLI ha un messaggio in fila lo comincia da sola. */
 	fine(): boolean {
 		if (!this.turnoInCorso) return false;
+		this.#stdout({
+			type: 'assistant',
+			message: { content: [{ type: 'text', text: `risposta a ${this.turnoDi}` }] }
+		});
 		this.#stdout({ type: 'result', subtype: 'success', is_error: false, usage: {} });
 		for (const id of this.nelTurno) this.#ciclo(id, 'completed');
 		this.nelTurno = [];
@@ -221,6 +236,8 @@ export class ProcessoCodex implements Adapter {
 	turnoInCorso = false;
 	esecuzioni = new Map<string, number>();
 	turniNuovi: string[] = [];
+	chiamateInterrupt = 0;
+	turniInsieme: string[] = [];
 	#ascolto: AgentEventListener | undefined;
 	#sessione = 'codex-1';
 	uscita: AgentEvent[] = [];
@@ -234,12 +251,14 @@ export class ProcessoCodex implements Adapter {
 	async send(o: SendOptions): Promise<string> {
 		// un turno dopo che il processo è morto lo fa ripartire
 		this.vivo = true;
+		if (this.turnoInCorso) this.turniInsieme.push(o.prompt);
 		this.turnoInCorso = true;
 		this.turniNuovi.push(o.prompt);
 		this.#conta(o.prompt);
 		return this.#sessione;
 	}
 	async interrupt(): Promise<void> {
+		this.chiamateInterrupt++;
 		if (!this.turnoInCorso) return;
 		this.turnoInCorso = false;
 		this.uscita.push({

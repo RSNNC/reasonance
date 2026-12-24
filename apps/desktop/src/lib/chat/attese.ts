@@ -156,10 +156,11 @@ export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttes
 								: [])
 						]
 					};
-				// la CLI lo ha cominciato da sola dopo la fine del turno (o dopo «Ferma e manda ora»): è il turno di adesso. Se la persona aveva già chiesto di fermare, si ferma subito
+				// la CLI lo ha cominciato da sola dopo la fine del turno (o dopo «Ferma e manda ora»): è il turno di adesso. Se la persona aveva già chiesto di fermare (anche con
+				// «Ferma» premuto durante il passaggio di «Ferma e manda ora»), si ferma subito
 				return esce([
 					{ a: 'adotta' },
-					...(m.stato === 'ritiro' && m.ritiroPerche !== 'ritira'
+					...((m.stato === 'ritiro' || m.stato === 'parte') && m.ritiroPerche && m.ritiroPerche !== 'ritira'
 						? ([{ a: 'ferma-subito' }] as Azione[])
 						: [])
 				]);
@@ -206,6 +207,13 @@ export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttes
 		}
 
 		case 'interruzione': {
+			// «Ferma e manda ora» già chiesto e adesso «Ferma»: nessun messaggio comincia dopo «Ferma», nemmeno quello. Lo tiene la CLI: la sua interruzione lo toglie (se lo ha già
+			// cominciato, il turno si apre e si ferma subito); lo tiene la chat: non parte, torna nel campo
+			if (m.stato === 'parte')
+				return m.chi === 'cli'
+					? { stato: 'parte', ritiroPerche: ev.perche, azioni: [] }
+					: // lo tiene la chat: non parte più, e a fine turno torna nel campo con gli altri (si raccolgono insieme)
+						{ stato: 'attesa', azioni: [{ a: 'chiudi-passaggio' }] };
 			// quello che la CLI tiene in fila (o sta per tenere: la riga è in volo) sarà tolto dalla sua interruzione: torna nel campo quando lo dice. Quello della chat torna a fine turno
 			if (m.stato === 'attesa' && m.chi === 'cli')
 				return { stato: 'ritiro', ritiroPerche: ev.perche, azioni: [] };

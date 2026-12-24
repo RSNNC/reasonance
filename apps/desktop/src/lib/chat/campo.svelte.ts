@@ -109,6 +109,8 @@ export class Campo {
 	 */
 	avvisoRitorno = $state('');
 
+	/** Il blocco dei messaggi tornati nel campo un momento fa (#396): i prossimi dello stesso gruppo vanno dopo di lui, finché è ancora in testa al testo. */
+	#tornati: { gruppo: string; blocco: string; n: number } | undefined;
 	#timerAllegati: ReturnType<typeof setTimeout> | undefined;
 	#timerAvviso: ReturnType<typeof setTimeout> | undefined;
 	#timerVoce: ReturnType<typeof setTimeout> | undefined;
@@ -138,8 +140,11 @@ export class Campo {
 			if (!testo && img.length === 0 && docs.length === 0 && !(soloAvviso && composerDraft.avviso))
 				return;
 			const prima = composerDraft.prima;
-			const avviso = composerDraft.avviso;
+			let avviso = composerDraft.avviso;
 			const senzaFuoco = composerDraft.senzaFuoco;
+			const gruppo = composerDraft.gruppo;
+			const n = composerDraft.n;
+			const avvisoDi = composerDraft.avvisoDi;
 			const tornato = prima;
 			composerDraft.set('', []);
 			if (soloAvviso) {
@@ -156,8 +161,19 @@ export class Campo {
 			// Il testo, gli allegati e la frase entrano nel campo **subito** (#396, terzo giro): chi li ha rimessi li ha già messi anche nella bozza della chat, e lo stesso passo li porta qui.
 			// Il movimento (il fuoco che torna nel campo dopo che la riga se n'è andata) viene dopo e non porta dati
 			untrack(() => {
-				// i messaggi in attesa che tornano (#396) stanno prima di ciò che la persona ha già cominciato a scrivere; il resto si accoda
-				if (testo)
+				// i messaggi in attesa che tornano (#396) stanno prima di ciò che la persona ha già cominciato a scrivere; il resto si accoda. Quelli dello stesso gruppo («Ferma», un
+				// errore) che tornano un momento dopo quelli di prima, finché questi sono ancora in testa al campo, si mettono dopo di loro: nell'ordine in cui erano stati scritti, e la
+				// frase li conta tutti (quarto giro)
+				if (testo && prima && gruppo) {
+					const t = this.#tornati;
+					const intatto = t !== undefined && t.gruppo === gruppo && this.valore.startsWith(t.blocco);
+					const blocco = intatto ? `${t.blocco}\n\n${testo}` : testo;
+					const resto = intatto ? this.valore.slice(t.blocco.length).replace(/^\n\n/, '') : this.valore;
+					const totale = (intatto ? t.n : 0) + n;
+					this.valore = [blocco, resto].filter(Boolean).join('\n\n');
+					this.#tornati = { gruppo, blocco, n: totale };
+					if (avvisoDi) avviso = avvisoDi(totale);
+				} else if (testo)
 					this.valore = !this.valore
 						? testo
 						: prima

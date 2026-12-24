@@ -338,13 +338,12 @@
 		});
 	});
 	$effect(() => {
-		const testi = turno.messaggiInAttesa
-			.filter((a) => a.stato !== 'presa' && a.stato !== 'presa-via')
-			.map((a) => a.testo);
-		// la chat lasciata ha già tolto la lista: i messaggi restano salvati, e tornano nel campo quando la chat si riapre
-		untrack(() => {
-			if (!turno.lasciata) onAttese?.(testi);
-		});
+		// la lista, i messaggi in transito e la chat: quando uno cambia, i messaggi che aspettano si salvano con la chat (la chat lasciata ha già tolto la lista: restano salvati, e
+		// tornano nel campo quando la chat si riapre)
+		void turno.messaggiInAttesa;
+		void turno.inTransito;
+		void turno.messages.length;
+		untrack(() => turno.salvaLeAttese());
 	});
 	// la domanda di «Annulla il ritorno» aperta dentro la riga (la conversazione ha i nomi; la leggono la sua riga e quella della storia, #392)
 	$effect(() => {

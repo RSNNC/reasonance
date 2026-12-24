@@ -364,7 +364,12 @@ export class TauriAdapter implements Adapter {
 	/** Un messaggio scritto mentre l'AI lavora (#396): lo scrive sullo stdin con il suo id, e la CLI lo tiene in fila. Non apre un turno. */
 	async steer(message: MidTurnMessage): Promise<MidTurnOutcome> {
 		const state = this.sessions.get(message.sessionId);
-		if (!state || !state.inFlight || this.midTurn(message.sessionId) !== 'next-step')
+		// la CLI che ha messaggi in fila ne comincerà uno da sola appena finisce: un messaggio nuovo si mette in fila dietro di loro, non apre un turno accanto (#396, quarto giro)
+		if (
+			!state ||
+			!(state.inFlight || state.infila.size > 0) ||
+			this.midTurn(message.sessionId) !== 'next-step'
+		)
 			return 'no-turn';
 		state.infila.add(message.messageId);
 		try {

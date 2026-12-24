@@ -148,6 +148,12 @@ export class ChatStore {
 	/** Per chat: ciò che i messaggi in attesa tornati nel campo hanno messo in testa alla bozza (#396), per mettere il prossimo dopo di loro. Non si salva. */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna
 	private readonly rimessi = new Map<string, string>();
+	/**
+	 * Per chat: i testi passati da «in attesa» alla bozza, finché la bozza non è sul disco (#396, quarto giro). Il file della chat continua a portarli fra le sue `attese`, e si tolgono
+	 * solo quando la bozza è stata scritta: l'app che muore in mezzo non lascia il testo da nessuna parte.
+	 */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna
+	private readonly attesePerLaBozza = new Map<string, string[]>();
 
 	/** Senza argomenti: `localStorage`. Con l'archivio: le chat già caricate da lì. */
 	constructor(opzioni?: { archivio: ArchivioChat; chats: Chat[]; attesaMs?: AttesaTentativi }) {
@@ -215,10 +221,16 @@ export class ChatStore {
 	/** La chat da scrivere: i messaggi dalla copia già fatta, se c'è; si copia solo il resto, che è piccolo. */
 	private daSalvare(c: Chat): Chat {
 		const copia = this.copie.get(c.id);
-		if (!copia) return $state.snapshot(c);
-		// eslint-disable-next-line @typescript-eslint/no-unused-vars -- si toglie per non copiarlo
-		const { messages, ...resto } = c;
-		return { ...$state.snapshot(resto), messages: copia };
+		let fuori: Chat;
+		if (!copia) fuori = $state.snapshot(c);
+		else {
+			// eslint-disable-next-line @typescript-eslint/no-unused-vars -- si toglie per non copiarlo
+			const { messages, ...resto } = c;
+			fuori = { ...$state.snapshot(resto), messages: copia };
+		}
+		const inSospeso = this.attesePerLaBozza.get(c.id);
+		if (inSospeso?.length) fuori.attese = [...(fuori.attese ?? []), ...inSospeso];
+		return fuori;
 	}
 
 	/** Mette un lavoro sul disco in coda per la chat `id`; se fallisce, l'errore è di quella chat e si riprova con `riprova`. */
@@ -266,12 +278,18 @@ export class ChatStore {
 		if (!archivio) return Promise.resolve();
 		const bozze: Record<string, string> = {};
 		for (const c of this.chats) if (c.draft) bozze[c.id] = c.draft;
+		const daTogliere = [...this.attesePerLaBozza.keys()];
 		this.codaBozze = this.codaBozze
 			.then(() => archivio.salvaBozze(bozze))
 			.then(
 				() => {
 					this.erroreBozze = null;
 					this.riuscito('bozze');
+					// la bozza è sul disco: adesso i testi non servono più fra le attese del file della chat
+					for (const id of daTogliere) {
+						this.attesePerLaBozza.delete(id);
+						this.save(id);
+					}
 				},
 				(e: unknown) => {
 					this.erroreBozze = e instanceof Error ? e.message : String(e);
@@ -329,11 +347,14 @@ export class ChatStore {
 		const c = this.chats.find((x) => x.id === id);
 		const n = c?.attese?.length ?? 0;
 		if (!c || !n) return 0;
-		c.draft = [...(c.attese ?? []), c.draft ?? ''].filter(Boolean).join('\n\n');
+		// un testo che è già nella bozza (l'app è morta dopo aver scritto la bozza e prima di togliere le attese) non si mette una seconda volta
+		const gia = new Set((c.draft ?? '').split('\n\n'));
+		const tornati = (c.attese ?? []).filter((t) => !gia.has(t));
+		c.draft = [...tornati, c.draft ?? ''].filter(Boolean).join('\n\n');
+		const tolte = c.attese ?? [];
 		delete c.attese;
 		c.attesaTornata = n;
-		this.programmaBozze();
-		this.save(id);
+		this.passaAllaBozza(id, tolte);
 		return n;
 	}
 
@@ -471,8 +492,21 @@ export class ChatStore {
 		const blocco = [intatto ? gia : '', ...nuovi].filter(Boolean).join('\n\n');
 		this.rimessi.set(id, blocco);
 		c.draft = [blocco, resto].filter(Boolean).join('\n\n');
-		this.programmaBozze();
+		this.passaAllaBozza(id, nuovi);
+	}
+
+	/**
+	 * Dei testi sono passati da «in attesa» alla bozza di `id` (#396, quarto giro): la bozza si scrive subito (non fra `RITARDO_BOZZE_MS`), e il file della chat li tiene fra le sue
+	 * `attese` finché la bozza non è sul disco. Una scrittura prima dell'altra, senza un momento in mezzo in cui il testo non sia da nessuna parte.
+	 */
+	private passaAllaBozza(id: string, testi: readonly string[]): void {
+		if (!this.archivio) {
+			this.saveLocale();
+			return;
+		}
+		this.attesePerLaBozza.set(id, [...(this.attesePerLaBozza.get(id) ?? []), ...testi]);
 		this.save(id);
+		void this.salvaBozzeOra();
 	}
 
 	/** Registra il sessionId della CLI per la chat (per il `--resume`): la chat di una AI sola, come prima del #345. */
