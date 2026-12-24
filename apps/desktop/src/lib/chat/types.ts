@@ -127,6 +127,8 @@ export interface PresoUiBlock {
 	parti?: string[];
 	/** Codex lo ha letto subito, senza aspettare niente: la riga «letto subito» sta qui per pochi secondi (`--t-avviso`). */
 	subito?: true;
+	/** L'id del messaggio in attesa da cui nasce (#396): un messaggio è letto una volta sola, qualunque cosa arrivi dopo (un `started` e l'esito di un ritiro si incrociano). */
+	daId?: string;
 }
 
 export type UiBlock =

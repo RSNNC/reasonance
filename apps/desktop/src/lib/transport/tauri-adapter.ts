@@ -10,7 +10,8 @@ import {
 	type MidTurnMode,
 	type MidTurnOutcome,
 	type SendOptions,
-	type Unsubscribe
+	type Unsubscribe,
+	type WithdrawOutcome
 } from '@reasonance/transport-contract';
 import type { CliId } from './cli';
 import { dice, eventiAccessoPerso, segniDi, testoDaControllare } from './accesso-perso';
@@ -182,8 +183,10 @@ interface SessionState {
 	accessoPerso: boolean;
 	/** I messaggi scritti a metà turno che la CLI tiene in fila e non ha ancora preso (#396): se ne parte uno dopo la fine di un turno è un turno nuovo. */
 	readonly infila: Set<string>;
-	/** Chi aspetta di sapere se un messaggio è stato tolto dalla fila: si scioglie con `cancelled` (sì) o `started` (era già stato preso). */
-	readonly ritiri: Map<string, (tolto: boolean) => void>;
+	/** Chi aspetta di sapere se un messaggio è stato tolto dalla fila: si scioglie con `cancelled` (tolto), `started` (era già stato preso), il tempo scaduto o il processo che si chiude. */
+	readonly ritiri: Map<string, (esito: WithdrawOutcome) => void>;
+	/** I messaggi che la CLI ha tolto dalla fila (`cancelled`): un ritiro chiesto dopo lo sa (non è «già letto»: manca dalla fila perché è stato tolto). */
+	readonly tolti: Set<string>;
 }
 
 /** Automatico si scrive in due modi: niente modello o `'default'`. */
@@ -263,7 +266,8 @@ export class TauriAdapter implements Adapter {
 			riuscita: false,
 			accessoPerso: false,
 			infila: new Set(),
-			ritiri: new Map()
+			ritiri: new Map(),
+			tolti: new Set()
 		};
 		// Un processo vecchio sulla stessa sessione (cambio di modello per riavvio) lo sostituisce il lato
 		// Rust; le sue ultime righe non arrivano più a questo stato (`onLine` guarda chi è il vivo).
@@ -375,26 +379,31 @@ export class TauriAdapter implements Adapter {
 	}
 
 	/**
-	 * Toglie dalla fila un messaggio non ancora letto (#396). La CLI risponde con `cancelled` se l'ha tolto, con `started` se lo aveva già
-	 * preso (nel qual caso non si ritira più): si aspetta uno dei due. Senza risposta in `ATTESA_RITIRO`, non è tolto.
+	 * Toglie dalla fila un messaggio non ancora letto (#396). Dice com'è andata, e sono quattro cose diverse (`WithdrawOutcome`): la CLI lo ha tolto (`cancelled`), lo aveva già
+	 * preso (`started`: non si ritira più), non ha risposto in `ATTESA_RITIRO` (non si sa), o il processo non c'è più. Solo la seconda vuol dire «già letto».
 	 */
-	async withdraw(sessionId: string, messageId: string): Promise<boolean> {
+	async withdraw(sessionId: string, messageId: string): Promise<WithdrawOutcome> {
 		const state = this.sessions.get(sessionId);
-		if (!state || !state.infila.has(messageId)) return false;
-		const esito = new Promise<boolean>((ok) => {
+		if (!state) return 'closed';
+		// la CLI lo ha già tolto (lo ha detto lei): non è una lettura
+		if (state.tolti.has(messageId)) return 'removed';
+		// non è più in fila e nessuno lo ha tolto: lo ha cominciato
+		if (!state.infila.has(messageId)) return 'taken';
+		const esito = new Promise<WithdrawOutcome>((ok) => {
 			state.ritiri.set(messageId, ok);
-			setTimeout(() => ok(false), ATTESA_RITIRO);
+			setTimeout(() => ok('no-answer'), ATTESA_RITIRO);
 		});
 		let mandato = false;
 		try {
 			mandato = (await this.bridge.cancelMessage?.(sessionId, messageId)) ?? false;
 		} finally {
-			if (!mandato) state.ritiri.get(messageId)?.(false);
+			// non c'è un processo a cui chiedere
+			if (!mandato) state.ritiri.get(messageId)?.('closed');
 		}
-		const tolto = await esito;
+		const risposta = await esito;
 		state.ritiri.delete(messageId);
-		if (tolto) state.infila.delete(messageId);
-		return tolto;
+		if (risposta === 'removed') state.infila.delete(messageId);
+		return risposta;
 	}
 
 	async stop(sessionId: string): Promise<void> {
@@ -450,6 +459,8 @@ export class TauriAdapter implements Adapter {
 					});
 				}
 			}
+			// il processo non c'è più: chi aspettava la risposta a un ritiro la ha (non leggerà mai quel messaggio)
+			for (const ok of state.ritiri.values()) ok('closed');
 			this.sessions.delete(sessionId);
 		}
 	}
@@ -461,15 +472,16 @@ export class TauriAdapter implements Adapter {
 	private laFila(state: SessionState, e: Extract<AgentEvent, { type: 'message' }>): void {
 		if (!state.infila.has(e.messageId)) return;
 		if (e.state === 'started') {
-			state.ritiri.get(e.messageId)?.(false); // lo aveva già preso: non si ritira più
+			state.ritiri.get(e.messageId)?.('taken'); // lo aveva già preso: non si ritira più
 			state.infila.delete(e.messageId);
 			if (!state.inFlight) {
 				state.inFlight = true;
 				state.interrupted = false;
 			}
 		} else if (e.state === 'cancelled') {
-			state.ritiri.get(e.messageId)?.(true);
+			state.ritiri.get(e.messageId)?.('removed');
 			state.infila.delete(e.messageId);
+			state.tolti.add(e.messageId);
 		}
 	}
 

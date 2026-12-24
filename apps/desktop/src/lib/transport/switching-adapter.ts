@@ -5,7 +5,8 @@ import type {
 	MidTurnMode,
 	MidTurnOutcome,
 	SendOptions,
-	Unsubscribe
+	Unsubscribe,
+	WithdrawOutcome
 } from '@reasonance/transport-contract';
 import { m } from '../paraglide/messages.js';
 
@@ -73,9 +74,9 @@ export class SwitchingAdapter implements Adapter {
 		return target?.steer ? target.steer(message) : 'no-turn';
 	}
 
-	async withdraw(sessionId: string, messageId: string): Promise<boolean> {
+	async withdraw(sessionId: string, messageId: string): Promise<WithdrawOutcome> {
 		const target = this.routes.get(sessionId);
-		return target?.withdraw ? target.withdraw(sessionId, messageId) : false;
+		return target?.withdraw ? target.withdraw(sessionId, messageId) : 'closed';
 	}
 
 	async stop(sessionId: string): Promise<void> {

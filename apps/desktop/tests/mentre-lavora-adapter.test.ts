@@ -1,4 +1,4 @@
-import { test, expect } from 'vitest';
+import { test, expect, vi } from 'vitest';
 import type { AgentEvent, MessageEvent } from '@reasonance/transport-contract';
 import { TauriAdapter, type AgentLine, type TauriBridge } from '../src/lib/transport/tauri-adapter';
 import { CodexCliAdapter } from '../src/lib/transport/codex-adapter';
@@ -61,7 +61,9 @@ function claude(opts: { dichiara?: string[] | null; midTurn?: 'next-step' | 'aft
 	});
 	adapter.onEvent((e) => events.push(e));
 	const stdout = (line: string) => onLine?.({ kind: 'stdout', line });
+	const exit = (code: number | null) => onLine?.({ kind: 'exit', code });
 	return {
+		exit,
 		adapter,
 		calls,
 		events,
@@ -137,19 +139,52 @@ test('Claude: gli eventi della fila arrivano a chi ascolta, e il messaggio preso
 	);
 });
 
-test('Claude, «Ritira»: tolto dalla fila se la CLI risponde cancelled; non tolto se lo aveva già preso', async () => {
+test('Claude, «Ritira»: tolto dalla fila se la CLI risponde cancelled; già letto se risponde started; un messaggio già tolto resta tolto', async () => {
 	const c = claude();
 	await c.avvia();
 	await c.adapter.steer({ sessionId: 'sess-1', messageId: U2, prompt: 'a' });
 	await c.adapter.steer({ sessionId: 'sess-1', messageId: U3, prompt: 'b' });
 	c.alRitiro((id) => ciclo(id, id === U2 ? 'cancelled' : 'started'));
-	expect(await c.adapter.withdraw('sess-1', U2)).toBe(true);
+	expect(await c.adapter.withdraw('sess-1', U2)).toBe('removed');
 	expect(c.calls.cancels).toEqual([['sess-1', U2]]);
-	// U3: la CLI lo ha preso un attimo prima del ritiro → non è tolto
-	expect(await c.adapter.withdraw('sess-1', U3)).toBe(false);
-	// un messaggio che non è in fila (o è già stato ritirato) non si chiede alla CLI
-	expect(await c.adapter.withdraw('sess-1', U2)).toBe(false);
+	// U3: la CLI lo ha preso un attimo prima del ritiro → non è tolto: è letto
+	expect(await c.adapter.withdraw('sess-1', U3)).toBe('taken');
+	// un messaggio già tolto non si chiede un'altra volta alla CLI, e non diventa «già letto» perché non è più in fila
+	expect(await c.adapter.withdraw('sess-1', U2)).toBe('removed');
 	expect(c.calls.cancels).toHaveLength(2);
+});
+
+test('Claude, «Ritira» senza risposta entro il tempo: «non si sa», non «già letto» (#396, revisione)', async () => {
+	vi.useFakeTimers();
+	try {
+		const c = claude();
+		await c.avvia();
+		await c.adapter.steer({ sessionId: 'sess-1', messageId: U2, prompt: 'a' });
+		// la CLI non risponde a `cancel_async_message`
+		const esito = c.adapter.withdraw('sess-1', U2);
+		await vi.advanceTimersByTimeAsync(4500);
+		expect(await esito).toBe('no-answer');
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+test('Claude, «Ritira» con il processo che si chiude: «chiuso», subito, senza aspettare i 4 secondi; senza processo, «chiuso»', async () => {
+	vi.useFakeTimers();
+	try {
+		const c = claude();
+		await c.avvia();
+		await c.adapter.steer({ sessionId: 'sess-1', messageId: U2, prompt: 'a' });
+		const esito = c.adapter.withdraw('sess-1', U2);
+		await vi.advanceTimersByTimeAsync(10);
+		c.exit(0); // il processo esce
+		expect(await esito).toBe('closed');
+		// una sessione che non c'è
+		expect(await c.adapter.withdraw('sess-1', U3)).toBe('closed');
+		expect(await c.adapter.withdraw('mai-vista', U3)).toBe('closed');
+	} finally {
+		vi.useRealTimers();
+	}
 });
 
 test('Claude, «Ferma»: con `dropQueued` ferma anche la fila; senza, la lascia (serve a «Ferma e manda ora»)', async () => {
@@ -262,7 +297,7 @@ test('lo SwitchingAdapter manda ogni messaggio al trasporto dove è nata la sess
 	expect(await switching.steer({ sessionId: 'mai-vista', messageId: U3, prompt: 'x' })).toBe(
 		'no-turn'
 	);
-	expect(await switching.withdraw('mai-vista', U3)).toBe(false);
+	expect(await switching.withdraw('mai-vista', U3)).toBe('closed');
 });
 
 test('la ricetta di Claude parte come la coda dei messaggi la vuole: stdin vivo, righe di stato e di controllo (`controlla-coda-claude.mjs` lo prova sulla CLI vera)', () => {

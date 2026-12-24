@@ -255,6 +255,10 @@
 					},
 					get onNuovaChat() {
 						return onNuovaChat;
+					},
+					// i messaggi in attesa che stanno per partire quando la schermata si smonta restano salvati con la chat (#396)
+					get onAttese() {
+						return onAttese;
 					}
 				},
 				{

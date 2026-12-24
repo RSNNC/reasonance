@@ -152,8 +152,21 @@ test('«Ritira» dopo che la CLI ha già letto il messaggio: non si ritira, il m
 	await manda(page, 'Già che ci sei, metti anche il numero di telefono in alto.');
 	await expect(inAttesa(page)).toHaveCount(1);
 	await inAttesa(page).getByRole('button', { name: 'Ritira', exact: true }).click();
-	// il messaggio è letto: sta nella risposta, una volta sola
+	// il messaggio è letto: sta nella risposta, una volta sola (e ancora una volta sola dopo che tutto si è assestato, e nel file della chat)
 	await expect(presi(page)).toHaveCount(1);
+	await page.waitForTimeout(1200);
+	await expect(presi(page)).toHaveCount(1);
+	const nelFile = await page.evaluate(() => {
+		const a = JSON.parse(localStorage.getItem('finto.archivio') ?? '{"chats":{}}') as {
+			chats: Record<string, { messages: { blocks: { kind: string; testo?: string }[] }[] }>;
+		};
+		return Object.values(a.chats).flatMap((c) =>
+			c.messages.flatMap((m) => m.blocks.filter((b) => b.kind === 'preso').map((b) => b.testo))
+		);
+	});
+	expect(nelFile, 'una sola copia anche nel file della chat').toEqual([
+		'Già che ci sei, metti anche il numero di telefono in alto.'
+	]);
 	await expect(inAttesa(page)).toHaveCount(0);
 	await expect(presi(page).locator('.turno__domanda')).toHaveText(
 		'Già che ci sei, metti anche il numero di telefono in alto.'

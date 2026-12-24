@@ -91,6 +91,15 @@ export interface MidTurnMessage {
  */
 export type MidTurnOutcome = 'queued' | 'taken' | 'no-turn';
 
+/**
+ * Com'è andato il ritiro di un messaggio dalla fila della CLI (#396). Quattro cose diverse, che chi chiama non deve confondere:
+ * - `taken`: la CLI lo aveva già letto (`started`): non si può togliere, il messaggio è nel lavoro;
+ * - `removed`: la CLI lo ha tolto dalla fila (`cancelled`): non partirà;
+ * - `no-answer`: la CLI non ha risposto in tempo: non si sa se lo ha letto, tolto o ancora in fila;
+ * - `closed`: il processo non c'è più (o non c'era un processo a cui chiedere): la CLI non lo leggerà mai.
+ */
+export type WithdrawOutcome = 'taken' | 'removed' | 'no-answer' | 'closed';
+
 export type AgentEventListener = (event: AgentEvent) => void;
 export type Unsubscribe = () => void;
 
@@ -120,10 +129,10 @@ export interface Adapter {
 	 */
 	steer?(message: MidTurnMessage): Promise<MidTurnOutcome>;
 	/**
-	 * Toglie dalla fila un messaggio che la CLI non ha ancora letto (#396, `next-step`). `true` = è tolto e non partirà; `false` = la CLI
-	 * lo aveva già preso (o non c'è più): chi chiama lo vede dagli eventi `message`.
+	 * Toglie dalla fila un messaggio che la CLI non ha ancora letto (#396, `next-step`). Dice com'è andata (`WithdrawOutcome`): solo `taken` vuol dire che la CLI lo ha
+	 * letto; `no-answer` e `closed` non si leggono come «già letto».
 	 */
-	withdraw?(sessionId: string, messageId: string): Promise<boolean>;
+	withdraw?(sessionId: string, messageId: string): Promise<WithdrawOutcome>;
 	/**
 	 * Teardown della sessione: ne termina il processo/turno e la dimentica (cambio
 	 * chat, chiusura). Non è pensato per continuare la conversazione.

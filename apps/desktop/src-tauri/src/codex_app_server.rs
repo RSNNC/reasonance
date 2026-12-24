@@ -952,12 +952,15 @@ impl Attore {
 			Scopo::Esterna(tx),
 		);
 		tokio::spawn(async move {
-			let esito = match rx.await {
-				Ok(Ok(_)) => Ok(EsitoSteer::Preso),
+			// un app-server che si blocca sullo steer non fa aspettare la pagina per sempre (come le richieste interne, `pompa`): scaduto il tempo il messaggio non è dato per preso,
+			// e la pagina lo rimette nel campo
+			let esito = match tokio::time::timeout(ATTESA_RICHIESTA, rx).await {
+				Ok(Ok(Ok(_))) => Ok(EsitoSteer::Preso),
 				// «no active turn to steer», «expected active turn id … but found …»: il turno è finito, o non è più quello
-				Ok(Err(e)) if e.contains("no active turn") || e.contains("expected active turn id") => Ok(EsitoSteer::NessunTurno),
-				Ok(Err(e)) => Err(e),
-				Err(_) => Err("l'app-server è uscito".to_string()),
+				Ok(Ok(Err(e))) if e.contains("no active turn") || e.contains("expected active turn id") => Ok(EsitoSteer::NessunTurno),
+				Ok(Ok(Err(e))) => Err(e),
+				Ok(Err(_)) => Err("l'app-server è uscito".to_string()),
+				Err(_) => Err("turn/steer: l'app-server non ha risposto in tempo".to_string()),
 			};
 			let _ = risposta.send(esito);
 		});
@@ -1072,7 +1075,7 @@ impl Attore {
 				};
 				self.manda(risposta);
 				let params = msg.get("params");
-				if let Some(t) = self.turno.as_ref().filter(|t| t.partito && !estraneo_al_turno(params, t.id.as_deref())) {
+				if let Some(t) = self.turno.as_ref().filter(|t| t.partito && !estraneo_al_turno(params, t.id.as_deref(), &self.finiti)) {
 					(t.ascolto)(AgentLine::Stdout { line: riga });
 				}
 			}
@@ -1103,7 +1106,7 @@ impl Attore {
 		let ascolto = t.ascolto.clone();
 		// gli eventi si attribuiscono per `turnId` (#396): dopo `turn/interrupt` il comando in corso finisce comunque e il suo `item/completed`
 		// arriva col `turnId` del turno di prima, quando «Ferma e manda ora» ha già aperto il nuovo. Solo nel log
-		if estraneo_al_turno(params, t.id.as_deref()) {
+		if estraneo_al_turno(params, t.id.as_deref(), &self.finiti) {
 			eprintln!("[codex app-server] {metodo} di un altro turno ({:?}): solo nel log", turno_della_notifica(params));
 			return;
 		}
@@ -1152,10 +1155,14 @@ fn turno_della_notifica(params: Option<&Value>) -> Option<&str> {
 }
 
 /// La notifica è di un turno che non è quello di adesso (#396)? Solo se porta un `turnId` e il turno di adesso ha già il suo: finché
-/// l'id non si sa, la riga passa come prima.
-fn estraneo_al_turno(params: Option<&Value>, turno_di_adesso: Option<&str>) -> bool {
+/// l'id non si sa, la riga passa come prima, tranne se è di un turno già finito.
+///
+/// Prima che il turno di adesso abbia il suo id (fra `turn/start` e la risposta che lo porta) una notifica che porta il `turnId` di un turno già finito (`finiti`: lo ha
+/// chiuso `turn/completed`) è comunque estranea: è l'`item/completed` del comando fermato che arriva tardi (#396).
+fn estraneo_al_turno(params: Option<&Value>, turno_di_adesso: Option<&str>, finiti: &HashSet<String>) -> bool {
 	match (turno_della_notifica(params), turno_di_adesso) {
 		(Some(suo), Some(adesso)) => suo != adesso,
+		(Some(suo), None) => finiti.contains(suo),
 		_ => false,
 	}
 }

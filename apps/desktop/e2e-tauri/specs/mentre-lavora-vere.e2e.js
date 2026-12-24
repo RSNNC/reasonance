@@ -1,5 +1,5 @@
 import { $, $$, browser, expect } from '@wdio/globals';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
 	campo,
@@ -528,6 +528,81 @@ function motivoDelSalto() {
 			// il messaggio non ha aperto un turno
 			expect(await turni()).toBe(1);
 			await scatta('10-claude-lascia-la-chat-e-torna');
+		});
+
+		// ── Chiudere l'app (giudizio dell'app 3, ricontrollo: la riapertura vera) ──
+
+		it('8 · Claude: chiudendo l’app con un messaggio in attesa, riaperta il testo è nel campo della sua chat e l’annuncio lo dice', async function () {
+			this.timeout(480_000);
+			await nuovaChat();
+			await browser.pause(1500);
+			await campo();
+			if (!(await aiDellaTestata()).startsWith('Claude')) await passaA('sub', 'Claude');
+			await modelloPiccolo('Claude', 'Haiku');
+			await scrivi(
+				'Nella cartella del progetto crea tre file, uno alla volta, ciascuno con la sua chiamata separata a Bash: `sleep 7; echo N > gN.txt` per N da 1 a 3. Non farli insieme. Poi rispondi con una riga.'
+			);
+			await browser.waitUntil(async () => dalDisco('g1.txt'), {
+				timeout: 120_000,
+				interval: 500,
+				timeoutMsg: 'il primo file non è comparso: l’AI non sta lavorando'
+			});
+			await browser.waitUntil(occupata, { timeout: 5000 });
+			const MESSAGGIO = 'Alla fine del riepilogo scrivi la parola TIGRE.';
+			await scrivi(MESSAGGIO, { cartella: false });
+			if (!(await aspettaConto(SEL_ATTESA, 1, 8000)))
+				throw new Error('il messaggio non è comparso «in attesa»');
+			// il titolo della chat, per riaprirla
+			await colonna();
+			const titolo = String(
+				await (
+					await $('aside.elenco [aria-current="page"] .elenco__nome')
+				).getProperty('textContent')
+			).trim();
+			await browser.keys('Escape');
+			// il file della chat, su disco, ha il messaggio (si scrive in coda: chiudere un attimo prima lo perderebbe)
+			const nelFile = () => {
+				const base = process.env.REASONANCE_ARCHIVIO_DIR;
+				if (!base || !existsSync(base)) return [];
+				return readdirSync(base).flatMap((d) => {
+					try {
+						const c = JSON.parse(readFileSync(join(base, d, 'chat.json'), 'utf8'));
+						return c.attese ?? [];
+					} catch {
+						return [];
+					}
+				});
+			};
+			await browser.waitUntil(async () => nelFile().includes(MESSAGGIO), {
+				timeout: 15_000,
+				timeoutMsg: 'il file della chat non ha il messaggio in attesa'
+			});
+			// la chiusura: il processo si chiude con la sua CLI, e se ne apre uno nuovo con le stesse chat su disco
+			await browser.reloadSession();
+			await campo();
+			await apriChat(titolo);
+			await browser.waitUntil(async () => (await (await campo()).getValue()).includes(MESSAGGIO), {
+				timeout: 30_000,
+				interval: 500,
+				timeoutMsg: 'il messaggio non è nel campo della chat riaperta'
+			});
+			const avviso = String(
+				await (await $('.campo__avviso[data-ritorno]')).getProperty('textContent')
+			).trim();
+			const annunci = String(await (await $('.annunci')).getProperty('textContent'));
+			registra('claude', {
+				riapertura: {
+					avviso,
+					annunci: annunci.slice(0, 160),
+					campo: await (await campo()).getValue()
+				}
+			});
+			expect(avviso).toBe('Il messaggio in attesa è tornato nel campo.');
+			expect(annunci).toContain('Il messaggio in attesa è tornato nel campo.');
+			// non è in attesa e non è nella storia: la CLI si è fermata con l'app
+			expect((await inAttesa()).length).toBe(0);
+			expect((await presi()).length).toBe(0);
+			await scatta('11-claude-chiude-l-app-e-riapre');
 		});
 	}
 );

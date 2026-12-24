@@ -16,7 +16,7 @@
  *   Il modo è il testo intero del messaggio, confrontato esatto («COMPLETO-ERRORE» non è «ERRORE»).
  * - `turn/steer` (#396): con un turno in volo lo prende (`result.turnId`, e il messaggio entra come `userMessage`); senza turno risponde
  *   `-32600` «no active turn to steer», con un id che non è quello del turno «expected active turn id … but found …», come la 0.180.0.
- *   `FINTO_STEER=<file>` ci scrive i parametri di ogni `turn/steer` ricevuto.
+ *   `FINTO_STEER=<file>` ci scrive i parametri di ogni `turn/steer` ricevuto. Un messaggio che contiene «NON-RISPONDE» non riceve risposta (l'app-server bloccato).
  * - «LENTO-COMANDO» (#396): come «LENTO», ma il turno ha un comando in corso (`item/started`); `turn/interrupt` chiude il turno
  *   «interrupted» subito e il comando finisce comunque dopo 300 ms: il suo `item/completed` arriva col `turnId` VECCHIO, quando il
  *   turno nuovo è già partito (la forma vera di «Ferma e manda ora», provata sulla 0.180.0).
@@ -193,6 +193,8 @@ createInterface({ input: process.stdin }).on('line', (riga) => {
 		case 'turn/steer': {
 			if (process.env.FINTO_STEER)
 				appendFileSync(process.env.FINTO_STEER, JSON.stringify(p) + '\n');
+			// «NON-RISPONDE»: l'app-server si blocca sullo steer, e non risponde mai (#396)
+			if (JSON.stringify(p.input).includes('NON-RISPONDE')) return;
 			const v = inVolo.get(p.threadId);
 			if (!v)
 				return scrivi({ id: m.id, error: { code: -32600, message: 'no active turn to steer' } });

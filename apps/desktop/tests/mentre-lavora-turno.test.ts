@@ -6,7 +6,8 @@ import type {
 	MidTurnMessage,
 	MidTurnMode,
 	MidTurnOutcome,
-	SendOptions
+	SendOptions,
+	WithdrawOutcome
 } from '@reasonance/transport-contract';
 import { Turno } from '../src/lib/chat/turno.svelte';
 import { composerDraft } from '../src/lib/chat/composerDraft.svelte';
@@ -40,16 +41,25 @@ class Trasporto implements Adapter {
 		this.interruzioni.push({ dropQueued: o?.dropQueued });
 	}
 	async stop(): Promise<void> {}
+	/** La CLI ha dichiarato la sua fila (`system/init`): finché no, `midTurn` dice `after-turn` come l'adattatore vero. */
+	fila = true;
 	midTurn(): MidTurnMode {
-		return this.modo;
+		return this.fila ? this.modo : 'after-turn';
 	}
+	/** Se c'è, `steer` aspetta questa promessa prima di rispondere (la riga è in volo verso la CLI), e se `steerErrore` lo rifiuta (l'app-server non ha risposto). */
+	steerAttende: Promise<void> | undefined;
+	steerErrore: Error | undefined;
 	async steer(m: MidTurnMessage): Promise<MidTurnOutcome> {
 		this.steers.push(m);
+		if (this.steerAttende) await this.steerAttende;
+		if (this.steerErrore) throw this.steerErrore;
 		return this.esito;
 	}
-	async withdraw(_sid: string, id: string): Promise<boolean> {
+	/** Se non è `undefined`, risponde sempre questo (il tempo scaduto, il processo chiuso). */
+	esitoRitiro: WithdrawOutcome | undefined;
+	async withdraw(_sid: string, id: string): Promise<WithdrawOutcome> {
 		this.ritirati.push(id);
-		return this.togliDallaFila;
+		return this.esitoRitiro ?? (this.togliDallaFila ? 'removed' : 'taken');
 	}
 	onEvent(l: AgentEventListener) {
 		this.#ascolto = l;
@@ -252,7 +262,7 @@ test('«Ritira» con la CLI che risponde: finché non risponde il messaggio sta 
 	const id = idDi({ turno, trasporto });
 	turno.ritira(id);
 	// la richiesta alla CLI è partita; il messaggio non è ancora tornato nel campo
-	expect(turno.messaggiInAttesa.find((a) => a.id === id)?.stato).toBe('ritira');
+	expect(turno.messaggiInAttesa.find((a) => a.id === id)?.stato).toBe('ritiro');
 	expect(composerDraft.text).toBe('');
 	await attesa();
 	expect(trasporto.ritirati).toEqual([id]);
@@ -664,4 +674,280 @@ test('il messaggio preso sta nella storia nel punto in cui è entrato: cronologi
 		'[Historical user message, written while the reply above was in progress]\nMetti il numero di telefono.'
 	);
 	expect(nota).not.toContain('[Historical reply by Claude]\nMetti il numero');
+});
+
+// ── Il secondo giro di correzioni (#396, ricontrollo del giudice e revisione del codice): le corse fra la fila, la CLI e i gesti ──
+// Ogni prova nasce da un incrocio che la revisione ha trovato leggendo il codice; tutte cadono su `39cd413`.
+
+test('A · «Ritira» e la lettura si incrociano: un messaggio, una sola copia nella risposta, in tutti e due gli ordini', async () => {
+	// la CLI dice `started` e poi il ritiro torna «già letto»
+	const x = await allavoro();
+	await x.turno.invia('Una volta sola.');
+	x.trasporto.esitoRitiro = 'taken';
+	x.turno.ritira(idDi(x));
+	x.trasporto.manda(preso(idDi(x)));
+	await attesa();
+	await attesa();
+	expect(blocchiPresi(x.turno).map((b) => b.testo)).toEqual(['Una volta sola.']);
+	expect(x.turno.messaggiInAttesa).toHaveLength(0);
+	// e nell'ordine inverso: l'esito del ritiro arriva, poi `started`
+	const y = await allavoro();
+	await y.turno.invia('Anche questa una volta sola.');
+	y.trasporto.esitoRitiro = 'taken';
+	const id = idDi(y);
+	y.turno.ritira(id);
+	await attesa();
+	y.trasporto.manda(preso(id));
+	await attesa();
+	await attesa();
+	expect(blocchiPresi(y.turno).map((b) => b.testo)).toEqual(['Anche questa una volta sola.']);
+	// e se `started` arriva due volte (o dopo che il messaggio è salito), niente cambia
+	y.trasporto.manda(preso(id));
+	await attesa();
+	expect(blocchiPresi(y.turno)).toHaveLength(1);
+});
+
+test('B · «Ritira» e il processo si è chiuso: il messaggio non si dà per letto, torna nel campo con la frase di un errore', async () => {
+	const { turno, trasporto } = await allavoro();
+	await turno.invia('Il processo è uscito.');
+	trasporto.esitoRitiro = 'closed';
+	turno.ritira(idDi({ turno, trasporto }));
+	await attesa();
+	await attesa();
+	expect(blocchiPresi(turno)).toHaveLength(0);
+	expect(turno.messaggiInAttesa).toHaveLength(0);
+	expect(composerDraft.text).toBe('Il processo è uscito.');
+	expect(composerDraft.avviso).toBe(
+		'Un errore ha fermato Claude. Il messaggio in attesa è tornato nel campo.'
+	);
+	expect(annunci(turno).join(' ')).not.toContain('già letto');
+});
+
+test('B · «Ritira» senza risposta entro il tempo: il messaggio resta in attesa (non letto, non tolto); a turno finito non resta lì per sempre', async () => {
+	vi.useFakeTimers();
+	const { turno, trasporto } = await allavoro();
+	await turno.invia('Nessuna risposta.');
+	trasporto.esitoRitiro = 'no-answer';
+	const id = idDi({ turno, trasporto });
+	turno.ritira(id);
+	await vi.advanceTimersByTimeAsync(5);
+	// non è letto e non è tolto: sta com'era, coi comandi di nuovo accesi
+	expect(blocchiPresi(turno)).toHaveLength(0);
+	expect(turno.messaggiInAttesa.map((a) => [a.id, a.stato])).toEqual([[id, 'attesa']]);
+	expect(composerDraft.text).toBe('');
+	expect(composerDraft.avviso).toBe('');
+	// il turno finisce senza che la CLI dica niente di lui: dopo l'attesa si chiede di nuovo, e senza risposta non resta «in attesa» per sempre
+	trasporto.manda(fine());
+	await vi.advanceTimersByTimeAsync(Turno.ATTESA_PARTENZA + 50);
+	expect(turno.messaggiInAttesa).toHaveLength(0);
+	expect(composerDraft.text).toBe('Nessuna risposta.');
+	expect(composerDraft.avviso).toContain('Il messaggio in attesa è tornato nel campo.');
+});
+
+test('C · «Ferma e manda ora» a turno finito: il messaggio parte come turno nuovo, niente passaggio che blocca, e la fila resta usabile', async () => {
+	let finito: (() => void) | undefined;
+	// dopo la fine del turno il primo messaggio aspetta l'esito (800 ms in cui la schermata lo tiene)
+	const { turno, trasporto } = await allavoro('after-turn', {
+		dopoLEsito: () => new Promise<void>((ok) => (finito = ok))
+	});
+	await turno.invia('Primo.');
+	await turno.invia('Secondo.');
+	trasporto.manda(fine());
+	await attesa();
+	expect(turno.streaming).toBe(false);
+	// i pulsanti sono ancora accesi: «Ferma e manda ora» sul secondo
+	const secondo = turno.messaggiInAttesa.find((a) => a.testo === 'Secondo.')!;
+	await turno.mandaOra(secondo.id);
+	await attesa();
+	await attesa();
+	// niente da fermare: nessuna interruzione, nessun passaggio, e il secondo è il turno nuovo
+	expect(trasporto.interruzioni).toEqual([]);
+	expect(turno.inPassaggio).toBe(false);
+	expect(trasporto.inviati.at(-1)?.prompt).toBe('Secondo.');
+	expect(turno.streaming).toBe(true);
+	// il primo, che aspettava l'esito, parte dopo di lui come messaggio di un turno già in corso: non si perde e non è nascosto
+	finito?.();
+	await attesa();
+	await attesa();
+	const nascosti = turno.messaggiInAttesa.filter((a) => a.nascosto);
+	expect(nascosti).toEqual([]);
+	expect([
+		...turno.messaggiInAttesa.map((a) => a.testo),
+		...trasporto.inviati.map((i) => i.prompt)
+	]).toContain('Primo.');
+	// la fila resta usabile: un messaggio scritto adesso entra come un altro
+	await turno.invia('Terzo.');
+	expect(turno.messaggiInAttesa.map((a) => a.testo)).toContain('Terzo.');
+});
+
+test('D · «Ferma e manda ora» su un messaggio che la CLI aveva già letto: niente blocco, vale come il ritiro tardivo, e ciò che si scrive dopo non si perde', async () => {
+	const { turno, trasporto } = await allavoro();
+	await turno.invia('Già letto.');
+	const id = idDi({ turno, trasporto });
+	await turno.mandaOra(id);
+	expect(turno.inPassaggio).toBe(true);
+	// nel passaggio la persona scrive altro: aspetta il turno nuovo, e non si vede
+	await turno.invia('Scritto nel passaggio.');
+	expect(turno.messaggiInAttesa.find((a) => a.testo === 'Scritto nel passaggio.')?.nascosto).toBe(
+		true
+	);
+	// ma la CLI aveva già letto il messaggio (`started` prima dell'interruzione): niente turno nuovo, il campo non resta «al lavoro»
+	trasporto.manda(preso(id));
+	expect(turno.inPassaggio).toBe(false);
+	expect(composerDraft.avviso).toBe('Claude ha già letto il tuo messaggio.');
+	expect(annunci(turno)).toContain('Claude ha già letto il tuo messaggio. Resta nella chat.');
+	await attesa();
+	// il turno si chiude fermato: ciò che si era scritto non si perde, parte come dopo «Ferma»
+	trasporto.manda(fine('cancelled'));
+	await attesa();
+	await attesa();
+	expect(blocchiPresi(turno).map((b) => b.testo)).toEqual(['Già letto.']);
+	expect(turno.messaggiInAttesa.filter((a) => a.nascosto)).toEqual([]);
+	expect(trasporto.inviati.at(-1)?.prompt).toBe('Scritto nel passaggio.');
+});
+
+test('D · «Ferma e manda ora» e il messaggio scelto non c’è più in attesa a fine turno: il passaggio si chiude e ciò che si è scritto parte', async () => {
+	const { turno, trasporto } = await allavoro();
+	await turno.invia('Scelto.');
+	await turno.mandaOra(idDi({ turno, trasporto }));
+	await turno.invia('Dopo.');
+	// la persona ritira il messaggio scelto (o la CLI lo toglie): non c'è più niente da mandare
+	turno.ritira(idDi({ turno, trasporto }, 0));
+	await attesa();
+	trasporto.manda(fine('cancelled'));
+	await attesa();
+	await attesa();
+	expect(turno.inPassaggio).toBe(false);
+	expect(turno.messaggiInAttesa.filter((a) => a.nascosto)).toEqual([]);
+});
+
+test('E · «Ferma» prima di `system/init`: i messaggi che la chat teneva non vanno più alla fila di Claude, e tornano nel campo', async () => {
+	const x = nuovo();
+	x.trasporto.fila = false;
+	await x.turno.invia('Prima domanda.');
+	// la CLI non ha ancora detto che cosa sa fare: i messaggi li tiene la chat
+	await x.turno.invia('Secondo messaggio.');
+	expect(x.turno.messaggiInAttesa.map((a) => a.chi)).toEqual(['chat']);
+	await x.turno.ferma();
+	// adesso arriva `system/init`: niente deve andare sullo stdin di Claude
+	x.trasporto.fila = true;
+	x.trasporto.manda(ev('model', { model: 'claude-haiku-5' }));
+	await attesa();
+	expect(x.trasporto.steers, 'nessun messaggio alla fila dopo «Ferma»').toEqual([]);
+	x.trasporto.manda(fine('cancelled'));
+	await attesa();
+	expect(x.turno.messaggiInAttesa).toHaveLength(0);
+	expect(composerDraft.text).toBe('Secondo messaggio.');
+	expect(composerDraft.avviso).toBe(
+		'Hai fermato Claude. Il messaggio in attesa è tornato nel campo.'
+	);
+});
+
+test('E · «Ferma» mentre la riga è ancora in volo verso Claude: non si dice «tornato nel campo» finché la CLI non lo ha davvero tolto', async () => {
+	let arrivata: (() => void) | undefined;
+	const { turno, trasporto } = await allavoro();
+	trasporto.steerAttende = new Promise<void>((ok) => (arrivata = ok));
+	void turno.invia('In volo.');
+	await attesa();
+	expect(turno.messaggiInAttesa[0]).toMatchObject({ chi: 'cli', inVolo: true });
+	await turno.ferma();
+	trasporto.manda(fine('cancelled'));
+	await attesa();
+	// la riga non è ancora arrivata: il messaggio non è tornato (potrebbe essere già in fila)
+	expect(composerDraft.text).toBe('');
+	expect(annunci(turno).join(' ')).not.toContain('tornato nel campo');
+	// la riga arriva: la CLI lo ha in fila, e si toglie davvero prima di dirlo tornato
+	arrivata?.();
+	await attesa();
+	await attesa();
+	expect(trasporto.ritirati).toEqual([
+		turno.messaggiInAttesa[0]?.id ?? trasporto.steers[0]!.messageId
+	]);
+	expect(turno.messaggiInAttesa).toHaveLength(0);
+	expect(composerDraft.text).toBe('In volo.');
+	expect(composerDraft.avviso).toBe(
+		'Hai fermato Claude. Il messaggio in attesa è tornato nel campo.'
+	);
+});
+
+test('E · «Ferma» e Claude lo aveva già letto mentre la riga era in volo: è letto, non «tornato nel campo»', async () => {
+	let arrivata: (() => void) | undefined;
+	const { turno, trasporto } = await allavoro();
+	trasporto.steerAttende = new Promise<void>((ok) => (arrivata = ok));
+	void turno.invia('Già arrivato.');
+	await attesa();
+	const id = turno.messaggiInAttesa[0]!.id;
+	await turno.ferma();
+	trasporto.manda(fine('cancelled'));
+	await attesa();
+	trasporto.togliDallaFila = false; // il ritiro trova che la CLI lo ha già cominciato
+	arrivata?.();
+	await attesa();
+	await attesa();
+	expect(composerDraft.text, 'non torna nel campo').toBe('');
+	expect(annunci(turno).join(' ')).not.toContain('tornato nel campo');
+	expect(composerDraft.avviso).toBe('Claude ha già letto il tuo messaggio.');
+	expect(trasporto.ritirati).toEqual([id]);
+});
+
+test('F · Codex: lo steer che non risponde (errore o tempo scaduto) non dà il messaggio per preso: torna nel campo con la frase di un errore', async () => {
+	const { turno, trasporto } = await allavoro('immediate');
+	trasporto.steerErrore = new Error('turn/steer: l’app-server non ha risposto in tempo');
+	await turno.invia('Senza risposta.');
+	await attesa();
+	expect(blocchiPresi(turno)).toHaveLength(0);
+	expect(turno.messaggiInAttesa).toHaveLength(0);
+	expect(composerDraft.text).toBe('Senza risposta.');
+	expect(composerDraft.avviso).toBe(
+		'Un errore ha fermato Codex. Il messaggio in attesa è tornato nel campo.'.replace(
+			'Codex',
+			turno.ai.nome
+		)
+	);
+});
+
+test('G · la schermata si smonta mentre un messaggio sta per partire (dopo la fine del turno): non parte, e resta salvato con la chat', async () => {
+	let finito: (() => void) | undefined;
+	const salvati: string[][] = [];
+	const trasporto = new Trasporto();
+	trasporto.modo = 'after-turn';
+	const turno = new Turno(
+		{
+			adapter: trasporto,
+			chatKey: 'ab12cd34-0000-4000-8000-000000000002',
+			modelSel: { channel: 'subscription', model: 'opus' },
+			projectDir: '/progetti/officina',
+			onAttese: (t) => salvati.push(t)
+		},
+		{ dopoLEsito: () => new Promise<void>((ok) => (finito = ok)) }
+	);
+	const smonta = turno.ascolta();
+	await turno.invia('Fai una pagina.');
+	trasporto.manda(ev('model', { model: 'claude-haiku-5' }));
+	await turno.invia('Quello in fila.');
+	trasporto.manda(fine());
+	await attesa();
+	// il messaggio sta per partire: la schermata aspetta l'esito
+	expect(finito).toBeDefined();
+	smonta();
+	finito?.();
+	await attesa();
+	await attesa();
+	expect(trasporto.inviati.map((i) => i.prompt)).toEqual(['Fai una pagina.']);
+	expect(turno.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+	// il testo resta salvato con la chat (tornerà nel campo quando la si riapre)
+	expect(salvati.at(-1)).toEqual(['Quello in fila.']);
+});
+
+test('G · la schermata si smonta nei 5 secondi in cui Claude dovrebbe cominciare da sé il messaggio in fila: niente parte da qui', async () => {
+	vi.useFakeTimers();
+	const x = await allavoro();
+	await x.turno.invia('In fila.');
+	x.trasporto.manda(fine());
+	await vi.advanceTimersByTimeAsync(10);
+	stacca?.();
+	stacca = undefined;
+	await vi.advanceTimersByTimeAsync(Turno.ATTESA_PARTENZA + 100);
+	expect(x.trasporto.ritirati, 'nessun ritiro né invio dopo lo smontaggio').toEqual([]);
+	expect(x.trasporto.inviati).toHaveLength(1);
 });

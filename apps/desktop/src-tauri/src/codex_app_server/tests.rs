@@ -1180,12 +1180,47 @@ async fn l_evento_tardivo_del_turno_fermato_non_finisce_nel_turno_nuovo() {
 
 #[test]
 fn una_notifica_di_un_altro_turno_si_riconosce_dal_suo_turn_id() {
+	let nessuno = HashSet::new();
 	let p = json!({ "threadId": "t", "turnId": "vecchio" });
-	assert!(estraneo_al_turno(Some(&p), Some("nuovo")));
-	assert!(!estraneo_al_turno(Some(&p), Some("vecchio")));
+	assert!(estraneo_al_turno(Some(&p), Some("nuovo"), &nessuno));
+	assert!(!estraneo_al_turno(Some(&p), Some("vecchio"), &nessuno));
 	// finché l'id del turno di adesso non si sa, la riga passa come prima
-	assert!(!estraneo_al_turno(Some(&p), None));
+	assert!(!estraneo_al_turno(Some(&p), None, &nessuno));
 	// senza `turnId` (thread/started, turn/started: l'id è dentro `turn`) non c'è niente da confrontare
-	assert!(!estraneo_al_turno(Some(&json!({ "threadId": "t", "turn": { "id": "x" } })), Some("nuovo")));
-	assert!(!estraneo_al_turno(None, Some("nuovo")));
+	assert!(!estraneo_al_turno(Some(&json!({ "threadId": "t", "turn": { "id": "x" } })), Some("nuovo"), &nessuno));
+	assert!(!estraneo_al_turno(None, Some("nuovo"), &nessuno));
+}
+
+/// Fra `turn/start` del turno nuovo e la risposta che ne porta l'id il turno di adesso non ha un id: la notifica di un turno già finito (`finiti`) è comunque
+/// estranea, e non entra nel turno nuovo (#396, rilievo a mano della revisione).
+#[test]
+fn prima_che_il_turno_nuovo_abbia_il_suo_id_si_scartano_le_notifiche_dei_turni_finiti() {
+	let finiti: HashSet<String> = ["vecchio".to_string()].into_iter().collect();
+	let del_vecchio = json!({ "threadId": "t", "turnId": "vecchio" });
+	let sconosciuto = json!({ "threadId": "t", "turnId": "altro" });
+	assert!(estraneo_al_turno(Some(&del_vecchio), None, &finiti), "il turno finito, senza l'id del nuovo");
+	// uno che non si sa se è finito passa come prima (potrebbe essere del turno nuovo)
+	assert!(!estraneo_al_turno(Some(&sconosciuto), None, &finiti));
+	// col turno nuovo che ha il suo id vale il confronto di prima
+	assert!(estraneo_al_turno(Some(&del_vecchio), Some("nuovo"), &finiti));
+}
+
+/// `turn/steer` senza risposta dell'app-server: dopo il tempo massimo è un errore, e la pagina rimette il messaggio nel campo invece di aspettare per sempre (#396).
+#[cfg(unix)]
+#[tokio::test]
+async fn un_turn_steer_senza_risposta_scade_e_non_si_da_per_preso() {
+	let dir = cartella("steer-muto");
+	let registro = dir.join("steer.jsonl");
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(messaggio_al_finto("steer-muto", "LENTO", Some(&registro)), a).await.unwrap();
+	let prima = std::time::Instant::now();
+	let esito = s.steer("steer-muto", steer_di("NON-RISPONDE")).await;
+	assert!(esito.is_err(), "nessuna risposta: errore, non «preso»: {esito:?}");
+	assert!(prima.elapsed() < Duration::from_secs(10), "il tempo massimo c'è: {:?}", prima.elapsed());
+	// il turno intanto non è stato toccato
+	assert!(uscite(&r).is_empty(), "il turno continua: {:?}", r.lock().unwrap());
+	assert!(s.ferma("steer-muto"));
+	fino_all_uscita(&r).await;
+	s.chiudi_e_attendi("steer-muto").await;
 }
