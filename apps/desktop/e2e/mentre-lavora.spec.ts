@@ -505,6 +505,26 @@ test('lasciare la chat con un messaggio in attesa: resta della sua chat, e torna
 	).toEqual(invii.filter((i) => i.args!.messageId));
 });
 
+test('«Ritira» e subito un’altra chat, prima che il campo si muova: il testo non si perde, è già nella bozza della sua chat (terzo giro, rilievo 9)', async ({
+	page
+}) => {
+	await apri(page);
+	await manda(page, 'Fammi una pagina per il mio ristorante', true);
+	await alLavoro(page);
+	await manda(page, 'Già che ci sei, metti anche il numero di telefono in alto.');
+	await expect(inAttesa(page)).toHaveCount(1);
+	await inAttesa(page).getByRole('button', { name: 'Ritira', exact: true }).click();
+	// il testo è tornato; il campo si muove dopo la dissolvenza della riga (`--t-rapido`): la persona cambia chat prima
+	await page.waitForTimeout(30);
+	await page.keyboard.press('Control+n');
+	await expect(page.getByRole('heading', { level: 1, name: 'Nuova chat' })).toBeVisible();
+	await colonna(page);
+	await rigaChat(page, 'Pagina per il mio ristorante').click();
+	await expect(campo(page)).toHaveValue(
+		'Già che ci sei, metti anche il numero di telefono in alto.'
+	);
+});
+
 test('chiudere l’app con un messaggio in attesa: alla riapertura è nel campo della sua chat, con la sua frase', async ({
 	page
 }) => {

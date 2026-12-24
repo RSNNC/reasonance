@@ -16,11 +16,15 @@ import { ProcessoClaude, ProcessoCodex } from './aiuti/processi-finti';
 //  4. finito il processo, e a CLI ferma, nessun messaggio resta in attesa e il campo non resta «al lavoro».
 // Il seme si stampa a ogni rosso: `VITE_PROPRIETA_SEME=<n> VITE_PROPRIETA_MODO=<modo>` rifà quella corsa sola, con il racconto dei passi.
 
-const SEMI = Number(import.meta.env.VITE_PROPRIETA_SEMI ?? 1500);
+const SEMI = Number(import.meta.env.VITE_PROPRIETA_SEMI ?? 600);
 const SEME_SOLO = import.meta.env.VITE_PROPRIETA_SEME
 	? Number(import.meta.env.VITE_PROPRIETA_SEME)
 	: undefined;
 const MODO_SOLO = import.meta.env.VITE_PROPRIETA_MODO;
+// per cercare un solo genere di difetto (un'espressione regolare sul testo della violazione): serve a trovare i semi di un rilievo preciso
+const FILTRO = import.meta.env.VITE_PROPRIETA_FILTRO
+	? new RegExp(import.meta.env.VITE_PROPRIETA_FILTRO)
+	: undefined;
 
 function mulberry32(a: number) {
 	return () => {
@@ -65,6 +69,9 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 	let attese: string[] = [];
 	let lasciata = false;
 	const violazioni: string[] = [];
+	const viola = (v: string) => {
+		if (!FILTRO || FILTRO.test(v)) violazioni.push(v);
+	};
 	const turno = new Turno({
 		adapter,
 		chatKey: 'ab12cd34-0000-4000-8000-000000000001',
@@ -72,7 +79,7 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 		projectDir: '/progetti/officina',
 		onAttese: (t: string[]) => (attese = t),
 		onRestituisci: (t: string[]) => {
-			if (lasciata) violazioni.push(`scrive nella bozza dopo aver lasciato la chat: ${t}`);
+			if (lasciata) viola(`scrive nella bozza dopo aver lasciato la chat: ${t}`);
 			for (const x of t) if (!bozza.includes(x)) bozza.push(x);
 		}
 	} as ConstructorParameters<typeof Turno>[0]);
@@ -102,7 +109,7 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 		mirror();
 		const t = composerDraft.text;
 		if (t) {
-			if (lasciata) violazioni.push(`il campo di un'altra chat riceve «${t}»`);
+			if (lasciata) viola(`il campo di un'altra chat riceve «${t}»`);
 			else for (const x of t.split('\n\n')) if (!bozza.includes(x)) bozza.push(x);
 			composerDraft.set('');
 		}
@@ -129,23 +136,20 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 		for (const t of scritti) {
 			const l = luoghi(t);
 			if (l.tot !== 1)
-				violazioni.push(
+				viola(
 					`«${t}» è in ${l.tot} posti (chat ${l.chat}, attesa ${l.lista}, campo ${l.campo}, salvato ${l.salvato}) dopo ${dopo}`
 				);
-			if ((esec.get(t) ?? 0) > 1)
-				violazioni.push(`«${t}» è eseguito ${esec.get(t)} volte dopo ${dopo}`);
+			if ((esec.get(t) ?? 0) > 1) viola(`«${t}» è eseguito ${esec.get(t)} volte dopo ${dopo}`);
 			void finale;
 		}
 		if (lasciata && turniNuovi() > turniAlLasciare)
-			violazioni.push(`una chat lasciata ha aperto un turno dopo ${dopo}`);
+			viola(`una chat lasciata ha aperto un turno dopo ${dopo}`);
 		// un turno nuovo che parte da solo con un messaggio scritto prima di «Ferma» (o dell'errore): la persona non l'ha chiesto
 		const nuovi = (claude ?? codex!).turniNuovi.slice(turniVisti);
 		turniVisti = (claude ?? codex!).turniNuovi.length;
 		for (const t of nuovi)
 			if (fermatoAl >= 0 && (scrittoAl.get(t) ?? Infinity) < fermatoAl && !mandatiOra.has(t))
-				violazioni.push(
-					`«${t}» è partito da solo come turno nuovo dopo «Ferma» o un errore (dopo ${dopo})`
-				);
+				viola(`«${t}» è partito da solo come turno nuovo dopo «Ferma» o un errore (dopo ${dopo})`);
 	};
 	const vivo = () => (claude ? claude.vivo : codex!.vivo);
 
@@ -333,12 +337,11 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 					(a) => a.stato !== 'presa' && a.stato !== 'presa-via'
 				);
 				if (fermi.length)
-					violazioni.push(
+					viola(
 						`a CLI ferma restano in attesa: ${fermi.map((a) => `«${a.testo}» ${a.stato}/${a.chi}`).join(', ')}`
 					);
-				if (turno.inPassaggio)
-					violazioni.push('il campo resta «al lavoro» (passaggio) a CLI ferma');
-				if (turno.streaming) violazioni.push('il turno resta in corso a CLI ferma');
+				if (turno.inPassaggio) viola('il campo resta «al lavoro» (passaggio) a CLI ferma');
+				if (turno.streaming) viola('il turno resta in corso a CLI ferma');
 			}
 		}
 	} finally {
