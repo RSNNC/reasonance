@@ -166,7 +166,6 @@ interface TauriAdapterOptions {
 	readonly midTurn?: MidTurnMode;
 }
 
-
 interface SessionState {
 	readonly parser: StreamJsonParser;
 	/** un turno è in corso finché non arriva `done` (o un exit inatteso). */

@@ -124,7 +124,8 @@ const resta = (m: VistaAttesa, azioni: Azione[] = []): Transizione => ({
 	azioni
 });
 const esce = (azioni: Azione[]): Transizione => ({ stato: null, azioni });
-const passaggio = (m: VistaAttesa): Azione[] => (m.stato === 'parte' ? [{ a: 'chiudi-passaggio' }] : []);
+const passaggio = (m: VistaAttesa): Azione[] =>
+	m.stato === 'parte' ? [{ a: 'chiudi-passaggio' }] : [];
 
 /** Il messaggio che non c'è (già salito nella risposta, o tornato nel campo) può ancora ricevere solo l'esito di un ritiro, e solo per dire «già letto». */
 export function transizioneSenzaMessaggio(ev: EventoAttesa): Azione[] {
@@ -218,7 +219,10 @@ export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttes
 			return {
 				stato: ctx.streaming ? 'presa' : 'ritiro',
 				ritiroPerche: m.ritiroPerche,
-				azioni: [...(ctx.streaming ? ([{ a: 'preso', annuncio: false }] as Azione[]) : []), { a: 'avviso-tardi' }]
+				azioni: [
+					...(ctx.streaming ? ([{ a: 'preso', annuncio: false }] as Azione[]) : []),
+					{ a: 'avviso-tardi' }
+				]
 			};
 		}
 
@@ -236,7 +240,8 @@ export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttes
 					return esce([{ a: 'preso-subito' }, ...passaggio(m)]);
 				case 'no-turn': {
 					// non c'era un turno a cui darlo, e la CLI non lo ha: dopo «Ferma» o un errore torna nel campo (mai un turno nuovo partito da solo), se no è un invio come un altro
-					if (m.stato === 'ritiro') return esce([{ a: 'torna', perche: m.ritiroPerche ?? 'ritira' }]);
+					if (m.stato === 'ritiro')
+						return esce([{ a: 'torna', perche: m.ritiroPerche ?? 'ritira' }]);
 					if (ctx.interrupting || ctx.errore)
 						return esce([{ a: 'torna', perche: ctx.errore ? 'errore' : 'ferma' }, ...passaggio(m)]);
 					// Codex: il turno è appena finito. Se la chat non lo sa ancora (la fine non è arrivata) aspetta come per le altre CLI; se no parte come un invio qualunque
@@ -250,7 +255,9 @@ export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttes
 								stato: 'parte',
 								azioni: [
 									{ a: 'alla-chat' },
-									ctx.streaming ? { a: 'ferma-e-passa' } : { a: 'parte', passaggio: false, subito: true }
+									ctx.streaming
+										? { a: 'ferma-e-passa' }
+										: { a: 'parte', passaggio: false, subito: true }
 								]
 							}
 						: { ...resta(inVolo), azioni: [{ a: 'alla-chat' }] };
@@ -273,7 +280,8 @@ export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttes
 			// fermato o con un errore. Quello che la CLI aveva in fila lo toglie lei (`cancelled`); il messaggio scelto da «Ferma e manda ora» parte; chi sta dietro aspetta il turno nuovo
 			if (m.chi === 'cli' || m.stato === 'ritiro' || ev.ruolo === 'dietro') return resta(m);
 			const perche = ev.fine === 'errore' ? 'errore' : ev.fine === 'domanda' ? 'domanda' : 'ferma';
-			if (ev.ruolo === 'scelto' && m.stato === 'parte') return resta(m, [{ a: 'parte', passaggio: true }]);
+			if (ev.ruolo === 'scelto' && m.stato === 'parte')
+				return resta(m, [{ a: 'parte', passaggio: true }]);
 			if (ev.ruolo === 'dopo-ferma') return resta(m, [{ a: 'parte', passaggio: false }]);
 			return esce([{ a: 'torna', perche }]);
 		}

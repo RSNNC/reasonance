@@ -261,6 +261,10 @@
 					// i messaggi in attesa che stanno per partire quando la schermata si smonta restano salvati con la chat (#396)
 					get onAttese() {
 						return onAttese;
+					},
+					// i messaggi che tornano nel campo entrano subito nella bozza della loro chat (#396)
+					get onRestituisci() {
+						return onRestituisci;
 					}
 				},
 				{

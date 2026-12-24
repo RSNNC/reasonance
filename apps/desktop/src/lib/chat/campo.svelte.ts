@@ -175,7 +175,8 @@ export class Campo {
 			if (!senzaFuoco) {
 				const fuoco = () =>
 					untrack(() => this.#agganci.fuocoInFondo?.(tornato ? { sfuma: true } : undefined));
-				if (tornato && this.#agganci.dopoIlMessaggio) void this.#agganci.dopoIlMessaggio().then(fuoco);
+				if (tornato && this.#agganci.dopoIlMessaggio)
+					void this.#agganci.dopoIlMessaggio().then(fuoco);
 				else fuoco();
 			}
 		});
