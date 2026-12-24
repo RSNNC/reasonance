@@ -425,7 +425,8 @@ fn start_agent_process(
 	Ok(())
 }
 
-/// Invia un turno alla sessione attiva (via writer task).
+/// Invia un turno alla sessione attiva (via writer task). Il comando usa `send_to_con_id`; questa forma corta serve alle prove.
+#[cfg(test)]
 fn send_to(
 	sessions: &SessionMap,
 	session_id: &str,
@@ -475,6 +476,7 @@ fn stop_in(sessions: &SessionMap, session_id: &str) {
 /// di Esc/Ctrl+C in Claude Code, verificato dal vivo su claude 2.1.201). No-op se la sessione
 /// non c'è più (il turno può essere appena terminato). Il protocollo control_request è
 /// non-documentato/versionato: pin di versione e ri-verifica ad ogni upgrade della CLI.
+#[cfg(test)]
 fn interrupt_in(sessions: &SessionMap, session_id: &str) -> Result<(), String> {
 	interrupt_in_con(sessions, session_id, false)
 }

@@ -335,6 +335,7 @@ pub(crate) struct Recipe {
     pub session_server: Option<SessionServer>,
     /// Che cosa fa la CLI con un messaggio scritto mentre lavora (#396): senza, uno per volta.
     #[serde(default)]
+    #[allow(dead_code)] // lo legge la pagina (`midTurn` nella ricetta); da questo lato lo guarda solo la prova «solo_claude_e_codex_leggono_a_meta_turno»
     pub mid_turn: MidTurn,
 }
 
