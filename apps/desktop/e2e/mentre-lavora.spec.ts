@@ -584,7 +584,9 @@ test('chiudere l’app con un messaggio in attesa e riaprirla dal terminale in u
 	await expect(page.locator('.campo__avviso[data-ritorno]')).toHaveText(
 		'Il messaggio in attesa è tornato nel campo.'
 	);
-	await expect(page.locator('.annunci')).toContainText('Il messaggio in attesa è tornato nel campo.');
+	await expect(page.locator('.annunci')).toContainText(
+		'Il messaggio in attesa è tornato nel campo.'
+	);
 	await expect(inAttesa(page)).toHaveCount(0);
 	await expect(presi(page)).toHaveCount(0);
 });
