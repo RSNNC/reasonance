@@ -95,7 +95,31 @@ export function arriva(nodo: HTMLElement, opz: OpzioniArrivo | boolean = true): 
 					duration: t
 				})
 			]
-		: anima(nodo, true, t, o.rapido ? durata('--t-rapido', nodo) : ritardoDi(nodo, o.dopo));
+		: o.rapido
+			? // «Ferma e manda ora»: sale e sfuma nello stesso tempo (`--t-breve`), come `el.animate(sale(), {duration: --t-breve})` del disegno: la dissolvenza minima di `anima` sarebbe il doppio
+				[
+					nodo.animate(
+						[
+							{
+								transform: `translateY(${ridotto() ? 0 : spostamento('--spostamento-entrata', nodo)}px)`
+							},
+							{ transform: 'none' }
+						],
+						{
+							fill: 'backwards',
+							delay: durata('--t-rapido', nodo),
+							easing: token('--curva-entrata', nodo) || 'ease',
+							duration: t
+						}
+					),
+					nodo.animate([{ opacity: 0 }, { opacity: 1 }], {
+						fill: 'backwards',
+						delay: durata('--t-rapido', nodo),
+						easing: token('--curva-dissolvenza', nodo) || 'ease',
+						duration: t
+					})
+				]
+			: anima(nodo, true, t, ritardoDi(nodo, o.dopo));
 	// finché sale, il pezzo ha un `transform`, e un pezzo con un `transform` è il riferimento di chi dentro è `position: absolute`
 	// (i comandi del turno, `.turno__azioni`, stanno in fondo all'esito): nel frattempo andrebbero a finire sotto di lui, e la
 	// conversazione, che sta attaccata in fondo, salirebbe di un'altezza di comandi per poi ridiscendere. `data-arriva` li tiene

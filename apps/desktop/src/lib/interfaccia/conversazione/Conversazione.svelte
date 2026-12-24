@@ -42,7 +42,7 @@
 	} from '../../chat/turno.svelte';
 	import { mettiProgetto } from '../../file/contesto';
 	import { mostraNellaCartella } from '../../file/apri';
-	import { durata, ridotto, tieniInFondo } from '../../aspetto/movimento';
+	import { durata, ridotto, scendiIn, tieniInFondo } from '../../aspetto/movimento';
 	import { annuncia } from '../../annunci.svelte';
 	import { arrivoDellaCasa, primaVolta } from '../../aspetto/arrivo';
 	import {
@@ -256,9 +256,11 @@
 				},
 				{
 					chiediNome,
-					turnoParte: () => {
+					turnoParte: (opzioni) => {
 						agganciatoAlFondo = true;
 						inFondoComunque = true;
+						// il turno di «Ferma e manda ora» porta la chat in fondo nel tempo del gesto (`--t-breve`), non con lo scorrimento morbido del browser
+						scorriNelGesto = !!opzioni?.passaggio;
 					},
 					primaDiChiedere: () => {
 						chiestoDa = document.activeElement?.closest('#palco') ? 'storia' : 'chat';
@@ -520,6 +522,7 @@
 	let inFondoInAttesa = false;
 	// chi invia torna in coda (#276) anche se arriva un evento di scorrimento rimasto indietro
 	let inFondoComunque = false;
+	let scorriNelGesto = false;
 	function tornaInFondo() {
 		if (!lista || !(agganciatoAlFondo || inFondoComunque) || inFondoInAttesa) return;
 		inFondoInAttesa = true;
@@ -533,10 +536,14 @@
 				inFondoComunque &&
 				!ridotto() &&
 				lista.scrollHeight - lista.clientHeight > lista.scrollTop + 1;
-			if (morbido) {
+			if (morbido && scorriNelGesto) {
+				scorrimentoNostroFinoA = performance.now() + 900;
+				scendiIn(lista, durata('--t-breve'));
+			} else if (morbido) {
 				scorrimentoNostroFinoA = performance.now() + 900;
 				lista.scrollTo({ top: lista.scrollHeight, behavior: 'smooth' });
 			} else lista.scrollTop = lista.scrollHeight;
+			scorriNelGesto = false;
 			// anche quando era già in fondo: se poi il browser sposta la chat in giù da sé (l'ancoraggio dello scorrimento,
 			// quando una riga sopra cresce) non è chi legge che sale (porting, passo 5: a 800×600 la fine del turno restava
 			// sotto il campo). Mai 0: con la chat ancora corta il fondo è 0, e chi sale in cima sembrerebbe l'eco (#276)

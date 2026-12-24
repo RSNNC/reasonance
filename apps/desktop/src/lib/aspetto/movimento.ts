@@ -171,3 +171,23 @@ export function tieniInFondo(el: HTMLElement, ms: number): void {
 	};
 	requestAnimationFrame(passo);
 }
+
+/**
+ * La lista scende fino in fondo in `ms` con `--curva-entrata`, seguendo il fondo se cambia (il turno nuovo di «Ferma e manda ora», #396: nel disegno `inFondo(--t-breve)`;
+ * lo scorrimento morbido del browser dura più del gesto). Con meno movimento ci va subito.
+ */
+export function scendiIn(el: HTMLElement, ms: number): void {
+	if (ridotto() || ms <= 0) {
+		el.scrollTop = el.scrollHeight - el.clientHeight;
+		return;
+	}
+	const da = el.scrollTop;
+	const t0 = performance.now();
+	const c = curva('--curva-entrata', el);
+	const passo = () => {
+		const p = Math.min(1, (performance.now() - t0) / ms);
+		el.scrollTop = da + (el.scrollHeight - el.clientHeight - da) * c(p);
+		if (p < 1) requestAnimationFrame(passo);
+	};
+	requestAnimationFrame(passo);
+}

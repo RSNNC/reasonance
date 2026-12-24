@@ -189,7 +189,7 @@ export interface AgganciTurno {
 	/** Il nome della cartella al primo invio: pre-compilato dal messaggio; `null` = annullato, la domanda non parte. */
 	chiediNome?: (prompt: string) => Promise<string | null>;
 	/** Chi invia torna in fondo alla chat (#276), anche se stava rileggendo più su. */
-	turnoParte?: () => void;
+	turnoParte?: (opzioni?: { passaggio?: boolean }) => void;
 	/** Prima di aprire la conferma del ritorno: la schermata si ricorda da dove si è chiesto (la chat o la storia). */
 	primaDiChiedere?: () => void;
 	/** Dopo un ritorno (o il suo annullamento) il pulsante premuto non c'è più: il fuoco va a quello nuovo. */
@@ -2321,7 +2321,7 @@ export class Turno {
 			}
 			chosenFolderName = name;
 		}
-		this.#agganci.turnoParte?.();
+		this.#agganci.turnoParte?.(opts?.passaggio ? { passaggio: true } : undefined);
 		const blocks: UiBlock[] = [];
 		if (prompt)
 			blocks.push({ kind: 'text', id: this.#nid(), role: 'user', sentences: [prompt], draft: '' });
