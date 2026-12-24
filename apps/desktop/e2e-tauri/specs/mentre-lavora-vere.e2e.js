@@ -112,6 +112,9 @@ async function scrivi(frase, { cartella = true } = {}) {
 		c,
 		frase
 	);
+	// il campo cresce con il testo (e «Ferma» che se ne va libera il suo posto): il clic va dove il bottone sta a fine movimento, non dove stava un attimo prima. Una persona
+	// ci mette molto di più; qui bastano i 300 ms del movimento più un fotogramma
+	await browser.pause(450);
 	await (await $('button[aria-label="Invia"]')).click();
 	// il primo invio di una chat nuova può chiedere il nome della cartella (5 s di attesa se non lo chiede): i messaggi scritti mentre l'AI lavora no, e non
 	// possono perderli (la riga «letto subito» e l'attesa durano pochi secondi)
