@@ -452,6 +452,33 @@ test('la chat tiene il messaggio finché il processo non c’è: appena il turno
 	expect(turno.messaggiInAttesa[0]).toMatchObject({ chi: 'cli' });
 });
 
+test('scritto prima che la CLI dica che cosa sa fare (`system/init`): nessuno passa avanti, e tutti vanno alla fila nell’ordine in cui sono stati scritti', async () => {
+	const { turno, trasporto } = nuovo('after-turn');
+	await turno.invia('Fai una pagina.');
+	// il processo c'è, ma non ha ancora dichiarato la sua fila
+	await turno.invia('Uno.');
+	trasporto.modo = 'next-step';
+	await turno.invia('Due.');
+	expect(trasporto.steers, 'nessuno alla CLI finché non si sa').toHaveLength(0);
+	expect(turno.messaggiInAttesa.map((a) => [a.testo, a.chi])).toEqual([
+		['Uno.', 'chat'],
+		['Due.', 'chat']
+	]);
+	// `system/init` dice il modello (e le sue capacità): da qui la fila è della CLI
+	trasporto.manda(ev('model', { model: 'claude-haiku-5' }));
+	await attesa();
+	expect(trasporto.steers.map((s) => s.prompt)).toEqual(['Uno.', 'Due.']);
+	expect(turno.messaggiInAttesa.map((a) => a.chi)).toEqual(['cli', 'cli']);
+	// una CLI che non la dichiara: restano nella chat e partono alla fine
+	const senza = nuovo('after-turn');
+	await senza.turno.invia('Fai una pagina.');
+	await senza.turno.invia('Uno.');
+	senza.trasporto.manda(ev('model', { model: 'claude-haiku-5' }));
+	await attesa();
+	expect(senza.trasporto.steers).toHaveLength(0);
+	expect(senza.turno.messaggiInAttesa[0]).toMatchObject({ chi: 'chat' });
+});
+
 // ── La storia, il file della chat e l'AI di dopo ──
 
 test('il messaggio preso sta nella storia nel punto in cui è entrato: cronologia, file della chat e nota all’AI di dopo', async () => {

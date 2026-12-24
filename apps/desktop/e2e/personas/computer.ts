@@ -196,6 +196,11 @@ export interface Computer {
 	/** Claude ha finito il suo limite d'uso: ogni turno si chiude con l'errore che dà la CLI vera (`429`). */
 	limiteDUso?: boolean;
 	/**
+	 * Claude Code non dichiara la sua fila di messaggi in `system/init` (una versione che togliesse `msg_lifecycle_v1`, #396): la chat non gli manda messaggi a metà
+	 * turno e li tiene lei. Di serie la dichiara, come la 2.1.357.
+	 */
+	senzaCodaDiClaude?: boolean;
+	/**
 	 * #354: Claude dice i limiti dell'abbonamento dopo ogni risposta, come la CLI 2.1.355 (`rate_limit_event` prima del `result`, camelCase,
 	 * `unifiedWindows` mappa, `utilization` 0-1, `resetsAt` in secondi). Per account (`base` è quello di sempre): una voce per risposta, la
 	 * prima alla prima risposta, e l'ultima vale per le seguenti. `tornaTraMin` è fra quanti minuti si rinnova la finestra. Senza,
@@ -492,14 +497,75 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 			// la persona che tocca un file da sé, fuori dall'AI (una prova: `window.__finto.scriviFile(cartella, nome, testo)`, #392)
 			(window as unknown as { __finto?: unknown }).__finto = { scriviFile };
 
-			// i turni in corso, per sessione: i loro tempi, per fermarli
-			const turni: Record<string, { tempi: number[]; canale: Canale }> = {};
-			const recita = (sid: string, canale: Canale, righe: string[], esce: boolean) => {
+			// i turni in corso, per sessione: i loro tempi, per fermarli; e la fila dei messaggi scritti mentre lavora (#396, come la tiene Claude Code)
+			interface TurnoFinto {
+				tempi: number[];
+				canale: Canale;
+				/** il `result` non è ancora arrivato */
+				inCorso: boolean;
+				/** i messaggi scritti a metà turno che la CLI non ha ancora letto, col loro `uuid` */
+				coda: { id: string; testo: string }[];
+			}
+			const turni: Record<string, TurnoFinto> = {};
+			const evento = (canale: Canale, e: Record<string, unknown>) =>
+				canale.onmessage({ kind: 'stdout', line: JSON.stringify(e) });
+			/** La CLI legge i messaggi in fila: `command_lifecycle started` e la richiesta che li contiene (alla richiesta dopo il passo in corso). */
+			const leggiLaFila = (sid: string) => {
+				const t = turni[sid];
+				if (!t?.coda.length) return;
+				for (const m of t.coda)
+					evento(t.canale, { type: 'command_lifecycle', command_uuid: m.id, state: 'started' });
+				evento(t.canale, {
+					type: 'system',
+					subtype: 'status',
+					status: 'requesting',
+					user_message_uuids: t.coda.map((m) => m.id)
+				});
+				t.coda = [];
+			};
+			const recita = (
+				sid: string,
+				canale: Canale,
+				righe: string[],
+				esce: boolean,
+				coda: TurnoFinto['coda'] = []
+			) => {
 				const tempi: number[] = [];
-				turni[sid] = { tempi, canale };
+				turni[sid] = { tempi, canale, inCorso: true, coda };
 				righe.forEach((line, i) => {
 					tempi.push(
-						window.setTimeout(() => canale.onmessage({ kind: 'stdout', line }), ritmo * (i + 1))
+						window.setTimeout(
+							() => {
+								canale.onmessage({ kind: 'stdout', line });
+								// un passo è finito (il risultato dello strumento): la CLI legge ciò che è in fila, nello stesso turno
+								if (/"type":"user"/.test(line) && /tool_result/.test(line)) leggiLaFila(sid);
+								// il turno è finito: ciò che è ancora in fila lo fa partire lei, da sola, come turno nuovo (la forma di `claude-textonly`)
+								if (/"type":"result"/.test(line) && turni[sid]) {
+									const t = turni[sid]!;
+									t.inCorso = false;
+									const [primo, ...altri] = t.coda;
+									t.coda = [];
+									const v = vivi[sid];
+									if (primo && v) {
+										window.setTimeout(() => {
+											evento(canale, {
+												type: 'command_lifecycle',
+												command_uuid: primo.id,
+												state: 'started'
+											});
+											recita(
+												sid,
+												canale,
+												conLimiti(v.profilo, turnoClaude(sid, v.cwd, v.modello, primo.testo)),
+												false,
+												altri
+											);
+										}, 1);
+									}
+								}
+							},
+							ritmo * (i + 1)
+						)
 					);
 				});
 				if (esce)
@@ -676,6 +742,17 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 				}
 				return [...righe.slice(0, -1), evento, ultima];
 			};
+			// `system/init` di Claude Code 2.1.357: dichiara le capacità della sua fila di messaggi (#396); senza (`senzaCodaDiClaude`) la chat tiene la fila lei
+			const iniziaClaude = (sid: string, modello: string) =>
+				j({
+					type: 'system',
+					subtype: 'init',
+					session_id: sid,
+					model: modello,
+					...(c.senzaCodaDiClaude
+						? {}
+						: { capabilities: ['msg_lifecycle_v1', 'interrupt_cancel_queued_v1', 'altro_v1'] })
+				});
 			const turnoClaude = (
 				sid: string,
 				cwd: string,
@@ -697,7 +774,7 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 					];
 				if (c.limiteDUso)
 					return [
-						j({ type: 'system', subtype: 'init', session_id: sid, model: modello }),
+						iniziaClaude(sid, modello),
 						j({
 							type: 'result',
 							subtype: 'success',
@@ -723,7 +800,7 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 				if (chiedeDomandaSola(prompt) || chiedeDomandaLunga(prompt)) {
 					chiesto[sid] = true;
 					return [
-						j({ type: 'system', subtype: 'init', session_id: sid, model: modello }),
+						iniziaClaude(sid, modello),
 						m('d1', [
 							{ type: 'text', text: chiedeDomandaSola(prompt) ? TESTO_DOMANDA : TESTO_LUNGO }
 						]),
@@ -733,7 +810,7 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 				if (chiedeDomandaStrumento(prompt)) {
 					chiesto[sid] = true;
 					return [
-						j({ type: 'system', subtype: 'init', session_id: sid, model: modello }),
+						iniziaClaude(sid, modello),
 						m('s1', [{ type: 'text', text: 'Prima di cominciare ti faccio una domanda.' }]),
 						m('s2', [
 							{
@@ -785,7 +862,7 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 					chiesto[sid] = false;
 					scriviFile(cwd, 'index.html', PAGINA);
 					return [
-						j({ type: 'system', subtype: 'init', session_id: sid, model: modello }),
+						iniziaClaude(sid, modello),
 						m('r1', [
 							{
 								type: 'text',
@@ -797,7 +874,7 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 				}
 				if (chiedeSito(prompt)) {
 					return [
-						j({ type: 'system', subtype: 'init', session_id: sid, model: modello }),
+						iniziaClaude(sid, modello),
 						m('s1', [
 							{
 								type: 'tool_use',
@@ -828,7 +905,7 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 					scenaAnteprime(cwd);
 					const nomi = Object.keys(c.documenti ?? {});
 					return [
-						j({ type: 'system', subtype: 'init', session_id: sid, model: modello }),
+						iniziaClaude(sid, modello),
 						...nomi.map((nome, i) =>
 							m(`a${i}`, [
 								{
@@ -868,7 +945,7 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							}
 						]);
 					return [
-						j({ type: 'system', subtype: 'init', session_id: sid, model: modello }),
+						iniziaClaude(sid, modello),
 						m('r1', [{ type: 'text', text: 'Preparo la relazione e le immagini.' }]),
 						scrivi('r2', 'Disputatio_Canina.docx'),
 						scrivi('r3', 'cane.png'),
@@ -910,7 +987,7 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							}
 						]);
 					return [
-						j({ type: 'system', subtype: 'init', session_id: sid, model: modello }),
+						iniziaClaude(sid, modello),
 						m('k1', [{ type: 'text', text: 'Faccio tutto rosso.' }]),
 						scrivi('k2', 'index.html', ROVINATA),
 						scrivi('k3', 'stile.css', '.rosso { color: red; background: red; }'),
@@ -928,7 +1005,7 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 				}
 				scriviFile(cwd, 'index.html', PAGINA);
 				return [
-					j({ type: 'system', subtype: 'init', session_id: sid, model: modello }),
+					iniziaClaude(sid, modello),
 					m('m1', [{ type: 'text', text: 'Preparo la pagina del ristorante.' }]),
 					m('m2', [
 						{
@@ -1496,6 +1573,17 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 						}
 						case 'agent_send': {
 							const v = vivi[String(args.sessionId)];
+							const t = turni[String(args.sessionId)];
+							// scritto a metà turno (#396): Claude Code non lo rifiuta, lo tiene in fila e dice `queued`
+							if (v && t?.inCorso && typeof args.messageId === 'string') {
+								t.coda.push({ id: args.messageId, testo: String(args.text ?? '') });
+								evento(t.canale, {
+									type: 'command_lifecycle',
+									command_uuid: args.messageId,
+									state: 'queued'
+								});
+								return Promise.resolve(null);
+							}
 							if (v)
 								recita(
 									String(args.sessionId),
@@ -1509,6 +1597,23 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 								);
 							return Promise.resolve(null);
 						}
+						case 'agent_cancel_message': {
+							// «Ritira» (#396): se la CLI non ha ancora letto il messaggio lo toglie dalla fila e dice `cancelled`; se no, ha già detto `started`
+							const t = turni[String(args.sessionId)];
+							const i = t ? t.coda.findIndex((x) => x.id === args.messageId) : -1;
+							if (t && i >= 0) {
+								t.coda.splice(i, 1);
+								evento(t.canale, {
+									type: 'command_lifecycle',
+									command_uuid: args.messageId,
+									state: 'cancelled'
+								});
+							}
+							return Promise.resolve(!!vivi[String(args.sessionId)]);
+						}
+						case 'agent_steer':
+							// Codex (`turn/steer`, #396): il computer finto non recita le chat di Codex, nessun turno a cui darlo
+							return Promise.resolve(false);
 						case 'agent_set_effort': {
 							// il livello di ragionamento di un processo vivo (#417, Claude: `apply_flag_settings`): solo se c'è, come il lato Rust
 							return Promise.resolve(!!vivi[String(args.sessionId)]);
@@ -1528,6 +1633,14 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							if (t) {
 								for (const id of t.tempi) window.clearTimeout(id);
 								delete turni[sid];
+								// «Ferma» con messaggi in fila (#396, `cancel_queued`): la CLI li toglie, e nessuno parte da solo
+								if (args.dropQueued)
+									for (const x of t.coda)
+										evento(t.canale, {
+											type: 'command_lifecycle',
+											command_uuid: x.id,
+											state: 'cancelled'
+										});
 								t.canale.onmessage({
 									kind: 'stdout',
 									line: JSON.stringify({

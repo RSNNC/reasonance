@@ -104,6 +104,24 @@
 	 * Il tempo passa e i punti si spostano: lo fanno piano, non a scatti (giudizio, minore 13). Il movimento c'è solo per
 	 * il tempo che passa e per una richiesta nuova, non quando la finestra cambia misura (lì i punti seguono subito).
 	 */
+	/**
+	 * L'altezza vera della linea (#396, `percorso-v1.8.47`, giudizio 8): quando il campo cresce (i messaggi rimessi da «Ferma», un testo lungo) la riga in basso si alza, e il
+	 * risultato occupa anche quella riga, fino alla cima della linea: lo spazio in più va alla pagina e non a un vuoto sotto le figurine. È una misura che i fogli non
+	 * possono sapere (`mentre.css` la legge come `--linea-alta`, di serie `0px`), come l'altezza del campo.
+	 */
+	function altezzaDellaLinea(nodo: HTMLElement) {
+		const radice = document.documentElement;
+		const misura = () => radice.style.setProperty('--linea-alta', `${nodo.offsetHeight}px`);
+		const o = new ResizeObserver(misura);
+		o.observe(nodo);
+		misura();
+		return {
+			destroy() {
+				o.disconnect();
+				radice.style.removeProperty('--linea-alta');
+			}
+		};
+	}
 	let siMuove = $state(false);
 	let tempoMuove: ReturnType<typeof setTimeout> | undefined;
 	function avanza(): void {
@@ -736,6 +754,7 @@
 
 <section
 	class="linea"
+	use:altezzaDellaLinea
 	data-compatta={compatta || undefined}
 	data-si-muove={siMuove || undefined}
 	aria-label={m.linea_titolo()}

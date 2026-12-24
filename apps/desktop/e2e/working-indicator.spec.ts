@@ -2,10 +2,10 @@ import { test, expect } from '@playwright/test';
 import { campo, log } from './aiuti';
 
 // Mentre l'agente lavora si vede (design system, il passo in corso): nel turno la frase che riempie l'attesa, poi
-// l'azione in corso, il tempo, Ferma e Pausa, e il turno segnato nell'accento. A turno finito tutto si ferma: «Fatto» e
+// l'azione in corso, il tempo, Pausa (e «Ferma», che dal disegno v1.8.46, #396, sta nel campo accanto a «Invia»), e il turno segnato nell'accento. A turno finito tutto si ferma: «Fatto» e
 // niente «al lavoro» orfano. Nel browser lo streaming è quello vero del MockAdapter.
 
-test("al lavoro: la frase d'attesa, l'azione in corso, Ferma e Pausa nel turno; poi «Fatto», e tutto si ferma", async ({
+test("al lavoro: la frase d'attesa, l'azione in corso, Pausa nel turno e Ferma nel campo; poi «Fatto», e tutto si ferma", async ({
 	page
 }) => {
 	await page.goto('/');
@@ -19,10 +19,17 @@ test("al lavoro: la frase d'attesa, l'azione in corso, Ferma e Pausa nel turno; 
 	await expect(passo).toContainText(/\S/);
 	await expect(turno).toHaveAttribute('data-vivo');
 	await expect(log(page)).toHaveAttribute('aria-busy', 'true');
-	// mentre lavora, Ferma e Pausa stanno nel turno; Invia aspetta
-	await expect(turno.getByRole('button', { name: 'Ferma', exact: true })).toBeVisible();
+	// mentre lavora, Pausa sta nel turno e «Ferma» nel campo, accanto a «Invia» (#396); il campo resta aperto, «Invia» si accende con del testo
+	await expect(turno.getByRole('button', { name: 'Ferma', exact: true })).toHaveCount(0);
+	await expect(
+		page.locator('.campo__riga').getByRole('button', { name: 'Ferma', exact: true })
+	).toBeVisible();
 	await expect(turno.getByRole('button', { name: 'Pausa', exact: true })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Invia', exact: true })).toBeDisabled();
+	await expect(campo(page)).toBeEditable();
+	await expect(page.getByRole('button', { name: 'Invia', exact: true })).toBeDisabled(); // il campo è vuoto
+	await campo(page).fill('e anche questo');
+	await expect(page.getByRole('button', { name: 'Invia', exact: true })).toBeEnabled();
+	await campo(page).fill('');
 
 	// a turno finito: «Fatto», il passo e il segno del lavoro in corso se ne vanno
 	await expect(turno.locator('.turno__esito .fatto')).toHaveText('Fatto', { timeout: 20_000 });

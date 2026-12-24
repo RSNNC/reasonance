@@ -1806,8 +1806,9 @@ export class Turno {
 				this.modelloInUso = startupState.nomeDalleCli(e.model) ?? nomeDelModello(e.model);
 				this.#modelloDi = this.#chiaveSessione;
 				if (this.#turnAssistantIdx >= 0) this.messages[this.#turnAssistantIdx]!.modello = e.model;
-				// `system/init` ha detto che cosa la CLI sa fare con la sua fila (#396): l'invito del campo lo sa
+				// `system/init` ha detto che cosa la CLI sa fare con la sua fila (#396): l'invito del campo lo sa, e ciò che la persona ha scritto prima si dà alla CLI
 				this.#aggiornaModo();
+				this.#consegnaLeAttese();
 				break;
 			case 'done': {
 				if (this.#interrupting) this.turnStatus = m.chat_turno_interrotto();
@@ -2688,8 +2689,11 @@ export class Turno {
 			turno: this.#domandaDelTurno ?? '',
 			...(this.#interrupting ? { dopoFerma: true as const } : {})
 		};
-		// il processo non c'è ancora (il turno sta partendo) o il turno si sta chiudendo: lo tiene la chat; appena il turno è partito si vede se la CLI lo può prendere
-		const modo = this.#interrupting || this.#avvioInCorso ? 'after-turn' : this.#calcolaModo();
+		// il processo non c'è ancora (il turno sta partendo), non ha ancora detto che cosa sa fare (`system/init`) o il turno si sta chiudendo: lo tiene la chat, e appena si sa
+		// si dà alla CLI che lo sa prendere (`#consegnaLeAttese`). Se uno aspetta già così, anche i successivi: la fila della CLI deve avere l'ordine in cui sono stati scritti
+		const inConsegna = this.messaggiInAttesa.some((x) => x.chi === 'chat' && !x.dopoFerma);
+		const modo =
+			this.#interrupting || this.#avvioInCorso || inConsegna ? 'after-turn' : this.#calcolaModo();
 		if (modo === 'immediate') return this.#subito(a);
 		if (modo === 'next-step') a.chi = 'cli';
 		this.messaggiInAttesa = [...this.messaggiInAttesa, a];
@@ -2966,6 +2970,8 @@ export class Turno {
 	 * gli altri restano nella chat finché il turno non finisce.
 	 */
 	#consegnaLeAttese(): void {
+		// il processo non è ancora tornato dall'avvio: lo si richiama appena c'è (`invia`), e la riga di `system/init` non può arrivare prima
+		if (this.#avvioInCorso || !this.#lastSessionId) return;
 		const modo = this.#calcolaModo();
 		this.modoMentreLavora = modo;
 		const id = this.#domandaDelTurno ?? '';
