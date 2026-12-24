@@ -14,6 +14,7 @@
  * - `system/status requesting` elenca, a ogni richiesta al modello, gli `uuid` dei messaggi che quella richiesta contiene: dice la stessa
  *   cosa di `started` da un altro lato, e basta a sapere che un messaggio è stato letto se una versione toglie `command_lifecycle`.
  * - `queued_turn_count` del `result` vale sempre 0: **non si usa**.
+ * - `system/status` arriva solo se la CLI parte con `--include-partial-messages` (come la ricetta di Claude): senza, restano `command_lifecycle` e `init`.
  *
  * Se una versione della CLI toglie questi segni, `codaDisponibile` lo dice (guarda le `capabilities` di `system/init`) e la chat tiene la
  * fila da sé: il messaggio parte quando il turno finisce, come per le CLI che prendono un messaggio per volta (`midTurn: "after-turn"`).

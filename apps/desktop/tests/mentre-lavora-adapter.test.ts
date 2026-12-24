@@ -264,3 +264,12 @@ test('lo SwitchingAdapter manda ogni messaggio al trasporto dove è nata la sess
 	);
 	expect(await switching.withdraw('mai-vista', U3)).toBe(false);
 });
+
+test('la ricetta di Claude parte come la coda dei messaggi la vuole: stdin vivo, righe di stato e di controllo (`controlla-coda-claude.mjs` lo prova sulla CLI vera)', () => {
+	const r = ricetta('claude');
+	const argv = r.launch.newSession.filter((a): a is string => typeof a === 'string');
+	for (const flag of ['--input-format', 'stream-json', '--include-partial-messages'])
+		expect(argv, flag).toContain(flag);
+	expect(r.turnDelivery).toBe('stdin-stream-json');
+	expect(r.interrupt).toBe('control-line');
+});

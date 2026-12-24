@@ -2859,8 +2859,7 @@ export class Turno {
 	/** I messaggi tornano nel campo, prima di ciò che c'è già, con gli allegati e le parti (voci 9, 10, 14). `ritira` non ha un avviso sotto il campo. */
 	#tornaNelCampo(lista: MessaggioInAttesa[], perche: 'ritira' | 'ferma' | 'errore'): void {
 		if (!lista.length) return;
-		const ids = new Set(lista.map((x) => x.id));
-		this.messaggiInAttesa = this.messaggiInAttesa.filter((x) => !ids.has(x.id));
+		this.messaggiInAttesa = this.messaggiInAttesa.filter((x) => !lista.some((l) => l.id === x.id));
 		const nome = this.ai.nome;
 		const tornato =
 			lista.length === 1
@@ -2996,12 +2995,11 @@ export class Turno {
 
 	/** Un messaggio che parte come turno nuovo, con gli altri che aspettano dietro di lui (voce 15: da solo; voce 16: «Ferma e manda ora»). */
 	async #faiPartire(a: MessaggioInAttesa, altri: MessaggioInAttesa[]): Promise<void> {
-		const dietro = new Set(altri.map((x) => x.id));
 		// gli altri aspettano il turno nuovo come messaggi della chat: `#consegnaLeAttese` li dà alla CLI che li sa prendere, quando il turno è partito
 		this.messaggiInAttesa = this.messaggiInAttesa
 			.filter((x) => x.id !== a.id)
 			.map((x) => {
-				if (!dietro.has(x.id)) return x;
+				if (!altri.some((o) => o.id === x.id)) return x;
 				const { dopoFerma: _tolto, ...resto } = x;
 				return { ...resto, chi: 'chat' as const, stato: 'attesa' as const };
 			});

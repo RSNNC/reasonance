@@ -580,3 +580,70 @@ export async function scegliIlLivello(
 	await foto(page, persona, 'livello-2-frase');
 	return comando;
 }
+
+/**
+ * #396 — scrivere mentre l'AI lavora, dal telefono: il campo resta aperto con «Ferma» accanto a «Invia», un messaggio scritto a metà lavoro sta «in attesa» nella
+ * chat con i suoi comandi da toccare (44 px), «Ritira» lo riporta nel campo, e «Ferma» con due messaggi in attesa li rimette nel campo con l'avviso. Il computer
+ * finto recita Claude Code con la sua fila (una riga ogni 1,5 s: lavora per nove secondi). Niente esce dalla finestra e la pagina non scorre di lato.
+ */
+export async function mentreLavoraAlTelefono(page: Page, persona: string): Promise<void> {
+	await page.goto('/');
+	await page.waitForSelector('#domanda');
+	await campo(page).fill('Fammi una pagina per il mio ristorante');
+	await page.getByRole('button', { name: 'Invia' }).tap();
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	if (
+		await cartella
+			.waitFor({ state: 'visible', timeout: 2000 })
+			.then(() => true)
+			.catch(() => false)
+	)
+		await cartella.getByRole('button', { name: 'Crea e comincia' }).tap();
+	const ferma = page.locator('.campo__riga').getByRole('button', { name: 'Ferma', exact: true });
+	await expect(ferma).toBeVisible({ timeout: 15_000 });
+	// «Ferma» e «Invia» sono bersagli da toccare e stanno nella finestra
+	for (const b of [ferma, page.getByRole('button', { name: 'Invia', exact: true })]) {
+		const r = (await b.boundingBox())!;
+		expect(r.height, 'bersaglio da toccare').toBeGreaterThanOrEqual(43);
+		expect(r.x + r.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+	}
+	await campo(page).fill('Già che ci sei, metti anche il numero di telefono in alto.');
+	await page.getByRole('button', { name: 'Invia', exact: true }).tap();
+	const inAttesa = page.locator('#turni .attesa:not(.attesa--presa)');
+	await expect(inAttesa).toHaveCount(1);
+	await expect(inAttesa).toContainText('in attesa');
+	for (const nome of ['Ritira', 'Ferma e manda ora']) {
+		const r = (await inAttesa.getByRole('button', { name: nome, exact: true }).boundingBox())!;
+		expect(r.height, `«${nome}» da toccare`).toBeGreaterThanOrEqual(43);
+		expect(r.x).toBeGreaterThanOrEqual(0);
+		expect(r.x + r.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+	}
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+		page.viewportSize()!.width
+	);
+	await foto(page, persona, '60-mentre-lavora-in-attesa');
+	// «Ritira» col dito: il testo torna nel campo
+	await inAttesa.getByRole('button', { name: 'Ritira', exact: true }).tap();
+	await expect(inAttesa).toHaveCount(0);
+	await expect(campo(page)).toHaveValue(
+		'Già che ci sei, metti anche il numero di telefono in alto.'
+	);
+	// due messaggi in attesa, e «Ferma»: tornano nel campo, con l'avviso, e niente parte da solo
+	await page.getByRole('button', { name: 'Invia', exact: true }).tap();
+	await campo(page).fill('E scrivi «chiuso ad agosto» sotto gli orari.');
+	await page.getByRole('button', { name: 'Invia', exact: true }).tap();
+	await expect(inAttesa).toHaveCount(2);
+	await ferma.tap();
+	await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 15_000 });
+	await expect(inAttesa).toHaveCount(0);
+	await expect(campo(page)).toHaveValue(
+		'Già che ci sei, metti anche il numero di telefono in alto.\n\nE scrivi «chiuso ad agosto» sotto gli orari.'
+	);
+	await expect(page.locator('.campo__avviso[data-ritorno]')).toHaveText(
+		'Hai fermato Claude. I 2 messaggi in attesa sono tornati nel campo.'
+	);
+	await foto(page, persona, '61-mentre-lavora-ferma');
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+		page.viewportSize()!.width
+	);
+}

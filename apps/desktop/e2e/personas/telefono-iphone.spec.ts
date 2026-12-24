@@ -5,6 +5,7 @@ import {
 	codexAnnullatoDaUnAltroAccesso,
 	menuChiLavora,
 	domandaAlTelefono,
+	mentreLavoraAlTelefono,
 	erroriDellaPagina,
 	foto,
 	percorsoAlTelefono,
@@ -182,5 +183,17 @@ test('quanto ragiona Claude: si sceglie a tocchi dal foglio, e i segmenti stanno
 		() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
 	);
 	expect(diLato, 'la pagina scorre di lato').toBe(false);
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #396: scrivere mentre l'AI lavora, a tocchi: «Ferma» accanto a «Invia», il messaggio in attesa coi comandi da toccare, «Ritira» e «Ferma» con la fila
+test('scrivere mentre l’AI lavora, a tocchi: «Ferma» c’è, il messaggio sta in attesa e si ritira, «Ferma» li rimette nel campo (iPhone 15)', async ({
+	page
+}) => {
+	test.setTimeout(60_000);
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, { cli: { claude: { installata: true, collegata: true } }, ritmo: 1500 });
+	await mentreLavoraAlTelefono(page, 'telefono-iphone');
 	expect(errori, 'errori della pagina').toEqual([]);
 });

@@ -51,7 +51,7 @@
 	<p class="turno__domanda">
 		{#each blocco.parti ?? [] as parte (parte)}<span class="parte"
 				><Icona nome="indica" />{nome(parte)}</span
-			>{' '}{/each}{blocco.testo}
+			>{/each}{blocco.testo}
 	</p>
 	{#if immagini.length || file.length}
 		<ul class="attesa__allegati" aria-label={m.conversazione_turno_allegati()}>

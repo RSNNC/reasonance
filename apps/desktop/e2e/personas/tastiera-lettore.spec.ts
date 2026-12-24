@@ -1695,3 +1695,85 @@ test('quanto resta dell’abbonamento solo con la tastiera: la misura si legge c
 	await expect(page.getByText('Che cosa facciamo?')).toBeVisible();
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+// #396: scrivere mentre l'AI lavora, solo con la tastiera e il lettore di schermo. Il campo resta aperto: Tab trova «Ferma» fra «Detta» e «Invia»; Invio manda il messaggio e
+// il fuoco resta nel campo; il lettore sente che è in attesa e che cosa succederà; Maiusc+Tab dal campo porta ai comandi del messaggio (l'ultimo è «Ferma e manda ora»,
+// poi «Ritira»), col nome che dice quale messaggio sono da due in su; «Ritira» riporta il testo nel campo col fuoco; «Ferma» rimette i messaggi nel campo, il fuoco ci resta e si
+// sente dove sono tornati. Il computer finto recita Claude Code con la sua fila.
+test('scrivere mentre l’AI lavora solo con la tastiera: «Ferma» si trova con Tab, il messaggio in attesa si raggiunge con Maiusc+Tab, «Ritira» e «Ferma» riportano il testo nel campo, e si sente', async ({
+	page
+}) => {
+	test.setTimeout(90_000);
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, { cli: { claude: { installata: true, collegata: true } }, ritmo: 1500 });
+	await page.goto('/');
+	await campo(page).focus();
+	await page.keyboard.type('Fammi una pagina per il mio ristorante');
+	await page.keyboard.press('Enter');
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	if (
+		await cartella
+			.waitFor({ state: 'visible', timeout: 2000 })
+			.then(() => true)
+			.catch(() => false)
+	)
+		await page.keyboard.press('Enter');
+	await expect(
+		page.locator('.campo__riga').getByRole('button', { name: 'Ferma', exact: true })
+	).toBeVisible({ timeout: 15_000 });
+	// il campo ha il fuoco e dice che cosa farà Claude di ciò che si scrive adesso
+	await expect(campo(page)).toHaveAttribute(
+		'placeholder',
+		'Claude lo legge appena finisce questo passo'
+	);
+	expect(await fuoco(page)).toMatchObject({ nome: 'La tua domanda' });
+	// scrive e manda: il fuoco resta nel campo, e si sente che è in attesa e che cosa succederà
+	await page.keyboard.type('Già che ci sei, metti anche il numero di telefono in alto.');
+	await page.keyboard.press('Enter');
+	await expect(page.locator('#turni .attesa:not(.attesa--presa)')).toHaveCount(1);
+	expect(await fuoco(page)).toMatchObject({ nome: 'La tua domanda', ruolo: 'textarea' });
+	await expect(page.locator('.annunci')).toContainText(
+		'In attesa. Claude lo legge appena finisce il passo in corso.'
+	);
+	// Maiusc+Tab dal campo: l'ultimo comando del messaggio, poi l'altro. Con un messaggio solo il nome è la parola che si vede
+	await page.keyboard.press('Shift+Tab');
+	expect(await fuoco(page)).toMatchObject({ nome: 'Ferma e manda ora', anello: true });
+	await page.keyboard.press('Shift+Tab');
+	expect(await fuoco(page)).toMatchObject({ nome: 'Ritira', anello: true });
+	await foto(page, PERSONA, '50-mentre-lavora-in-attesa');
+	await expectNoPageA11yViolations(page);
+	// Invio su «Ritira»: il testo torna nel campo, il fuoco ci va, e si sente
+	await page.keyboard.press('Enter');
+	await expect(page.locator('#turni .attesa:not(.attesa--presa)')).toHaveCount(0);
+	expect(await fuoco(page)).toMatchObject({ nome: 'La tua domanda', ruolo: 'textarea' });
+	await expect(campo(page)).toHaveValue(
+		'Già che ci sei, metti anche il numero di telefono in alto.'
+	);
+	await expect(page.locator('.annunci')).toContainText('Messaggio ritirato. È di nuovo nel campo.');
+	// due messaggi in attesa: i comandi dicono di quale messaggio sono
+	await page.keyboard.press('Enter');
+	await page.keyboard.type('E scrivi «chiuso ad agosto» sotto gli orari.');
+	await page.keyboard.press('Enter');
+	await expect(page.locator('#turni .attesa:not(.attesa--presa)')).toHaveCount(2);
+	await expect(page.locator('.annunci')).toContainText('I messaggi in attesa sono 2.');
+	await page.keyboard.press('Shift+Tab');
+	expect((await fuoco(page)).nome).toBe('Ferma e manda ora «E scrivi «chiuso ad agosto»…»');
+	// Tab fino a «Ferma» e Invio: ferma il lavoro e la fila, il testo torna nel campo e si sente dove
+	await tabFino(page, 'Ferma');
+	await page.keyboard.press('Enter');
+	await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 15_000 });
+	await expect(campo(page)).toHaveValue(
+		'Già che ci sei, metti anche il numero di telefono in alto.\n\nE scrivi «chiuso ad agosto» sotto gli orari.'
+	);
+	expect(await fuoco(page)).toMatchObject({ nome: 'La tua domanda', ruolo: 'textarea' });
+	await expect(page.locator('.annunci')).toContainText(
+		'I 2 messaggi in attesa sono tornati nel campo.'
+	);
+	// l'avviso sotto il campo non è una regione viva (lo si è già sentito): una frase sola per lo stesso fatto
+	const vivo = await page.locator('.campo__avviso[data-ritorno]').getAttribute('role');
+	expect(vivo).toBeNull();
+	await foto(page, PERSONA, '51-mentre-lavora-ferma');
+	await expectNoPageA11yViolations(page);
+	expect(errori, 'errori della pagina').toEqual([]);
+});

@@ -34,7 +34,6 @@ async function manda(page: Page, testo: string, primo = false): Promise<void> {
 const turni = (page: Page) => page.locator('#turni > li.turno:not(.attesa)');
 const inAttesa = (page: Page) => page.locator('#turni .attesa:not(.attesa--presa)');
 const presi = (page: Page) => page.locator('#turni .attesa--presa');
-const frase = (page: Page) => page.getByRole('status').first();
 /** Il turno lavora: il passo dice che scrive index.html. */
 const alLavoro = (page: Page) =>
 	expect(page.locator('#turni .passo__frase').last()).toContainText('index.html', {

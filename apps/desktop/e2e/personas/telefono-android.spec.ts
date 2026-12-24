@@ -10,6 +10,7 @@ import {
 	conversazione,
 	menuChiLavora,
 	domandaAlTelefono,
+	mentreLavoraAlTelefono,
 	chiediIDocumenti,
 	erroriDellaPagina,
 	foto,
@@ -702,5 +703,17 @@ test('quanto resta dell’abbonamento dal telefono: la misura sta nel foglio sen
 	await expect(menu).toBeHidden();
 	await carta.getByRole('button', { name: 'Apri una chat nuova' }).tap();
 	await expect(page.getByText('Che cosa facciamo?')).toBeVisible();
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #396: scrivere mentre l'AI lavora, a tocchi: «Ferma» accanto a «Invia», il messaggio in attesa coi comandi da toccare, «Ritira» e «Ferma» con la fila
+test('scrivere mentre l’AI lavora, a tocchi: «Ferma» c’è, il messaggio sta in attesa e si ritira, «Ferma» li rimette nel campo (Pixel 7)', async ({
+	page
+}) => {
+	test.setTimeout(60_000);
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, { cli: { claude: { installata: true, collegata: true } }, ritmo: 1500 });
+	await mentreLavoraAlTelefono(page, 'telefono-android');
 	expect(errori, 'errori della pagina').toEqual([]);
 });

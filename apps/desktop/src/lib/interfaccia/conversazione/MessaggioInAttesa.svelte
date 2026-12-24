@@ -69,7 +69,7 @@
 	<p class="turno__domanda">
 		{#each parti as parte (parte)}<span class="parte"
 				><Icona nome="indica" />{parte.charAt(0).toUpperCase() + parte.slice(1)}</span
-			>{' '}{/each}{messaggio.testo}
+			>{/each}{messaggio.testo}
 	</p>
 	{#if messaggio.immagini.length || messaggio.documenti.length}
 		<ul class="attesa__allegati" aria-label={m.conversazione_turno_allegati()}>
