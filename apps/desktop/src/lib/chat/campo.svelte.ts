@@ -42,6 +42,11 @@ export interface PropsCampo {
 	canAttach?: boolean | undefined;
 	canAttachPdf?: boolean | undefined;
 	valoreIniziale?: string | undefined;
+	/**
+	 * La frase che sta sotto il campo dalla nascita, finché la persona non scrive o manda (#396: «Il messaggio in attesa è tornato nel campo.», chat riaperta dopo che era stata
+	 * lasciata o l'app chiusa). Non passa dalla bozza condivisa: una schermata che sta uscendo, o la casa che arriva, potrebbe prenderla prima.
+	 */
+	avvisoIniziale?: string | undefined;
 	/** `opts.dettato`: il turno nasce dalla voce (#278). */
 	onInvia: (
 		testo: string,
@@ -115,6 +120,7 @@ export class Campo {
 		this.#p = p;
 		this.#agganci = agganci;
 		this.valore = p.valoreIniziale ?? '';
+		this.avvisoRitorno = p.avvisoIniziale ?? '';
 	}
 
 	/** Da chiamare mentre la schermata nasce: la bozza, ciò che arriva da fuori, la voce scaricata nelle Impostazioni. */
@@ -134,18 +140,16 @@ export class Campo {
 			const prima = composerDraft.prima;
 			const avviso = composerDraft.avviso;
 			const senzaFuoco = composerDraft.senzaFuoco;
-			const resta = composerDraft.restaAvviso;
 			const tornato = prima;
 			composerDraft.set('', []);
 			if (soloAvviso) {
-				// solo una frase sotto il campo: sta lì qualche secondo e se ne va (o quando la persona scrive); `resta`: finché la persona non scrive o manda
+				// solo una frase sotto il campo: sta lì qualche secondo e se ne va (o quando la persona scrive)
 				untrack(() => {
 					this.avvisoRitorno = avviso;
 					clearTimeout(this.#timerAvviso);
-					if (!resta)
-						this.#timerAvviso = setTimeout(() => {
-							if (this.avvisoRitorno === avviso) this.avvisoRitorno = '';
-						}, this.#agganci.durataDellAvviso?.() ?? 5000);
+					this.#timerAvviso = setTimeout(() => {
+						if (this.avvisoRitorno === avviso) this.avvisoRitorno = '';
+					}, this.#agganci.durataDellAvviso?.() ?? 5000);
 				});
 				return;
 			}

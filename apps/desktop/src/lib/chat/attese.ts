@@ -130,7 +130,8 @@ export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttes
 
 	switch (ev.t) {
 		case 'cli': {
-			if (ev.stato === 'started') {
+			// `completed` senza che nessuno abbia visto `started` vale lo stesso: la CLI ha eseguito il messaggio, quindi lo ha letto
+			if (ev.stato === 'started' || ev.stato === 'completed') {
 				if (m.chi !== 'cli') return resta(m);
 				const tardi = m.stato === 'ritiro' || m.stato === 'parte';
 				// la CLI lo ha cominciato da sola dopo la fine del turno: è il turno di adesso, tranne quando la persona lo ha già rimesso nel campo (un errore, «Ferma»)
@@ -208,9 +209,11 @@ export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttes
 					]);
 				case 'senza-risposta':
 					// non si sa: non si dà per letto né per tolto. Resta com'era, e lo decide un evento (`started`, `cancelled`) o la fine del turno
+					if (perche === 'parte' && !ctx.streaming) return esce([{ a: 'torna', perche: 'errore' }]);
 					return {
 						stato: m.stato === 'ritiro' ? 'attesa' : m.stato,
-						azioni: perche === 'parte' && !ctx.streaming ? [{ a: 'torna', perche: 'errore' }] : []
+						// il turno è già finito e nessun evento verrà a deciderlo da solo: si aspetta che la CLI dica qualcosa, e se tace si chiede di nuovo (mai «in attesa» per sempre)
+						azioni: !ctx.streaming && m.chi === 'cli' ? [{ a: 'aspetta-la-cli' }] : []
 					};
 			}
 			return resta(m);

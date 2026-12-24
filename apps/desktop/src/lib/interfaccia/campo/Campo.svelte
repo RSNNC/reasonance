@@ -30,6 +30,7 @@
 		canAttach = true,
 		canAttachPdf = false,
 		valoreIniziale = '',
+		avvisoIniziale = '',
 		parti = [],
 		onTogliParte,
 		onInvia,
@@ -54,6 +55,8 @@
 		canAttach?: boolean;
 		canAttachPdf?: boolean;
 		valoreIniziale?: string;
+		/** La frase sotto il campo dalla nascita (i messaggi in attesa tornati nella bozza, #396). */
+		avvisoIniziale?: string;
 		/** Le parti della pagina indicate con «Indica una parte», in parole (D4): stanno sopra il testo, e si tolgono. */
 		parti?: readonly string[];
 		onTogliParte?: ((i: number) => void) | undefined;
@@ -76,6 +79,7 @@
 			new Campo(
 				{
 					valoreIniziale,
+					avvisoIniziale,
 					get attesa() {
 						return attesa;
 					},

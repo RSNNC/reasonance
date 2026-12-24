@@ -14,7 +14,6 @@
 	import { nomeBreve } from '../../chat/nomi';
 	import { testoDellAvviso } from '../../chat/quotaInParole';
 	import { onMount, tick, untrack } from 'svelte';
-	import { composerDraft } from '../../chat/composerDraft.svelte';
 	import type { Adapter } from '@reasonance/transport-contract';
 	import Conferma from '../../aspetto/Conferma.svelte';
 	import { createAdapter } from '../../transport/adapter';
@@ -311,18 +310,18 @@
 	onMount(() => turno.ascolta());
 	// I messaggi in attesa restano della loro chat (#396). Chi li aveva scritti li ritrova nel campo se la chat era stata lasciata o l'app chiusa (la CLI si è fermata: non c'è più
 	// niente che li possa prendere), prima di ciò che c'è già, con la frase di sempre; e finché aspettano si salvano con la chat.
-	{
-		const tornati = untrack(() => attesaTornata);
-		if (tornati > 0) {
-			const frase =
-				tornati === 1
-					? m.chat_attesa_tornato_nel_campo()
-					: m.chat_attesa_tornati_nel_campo({ n: tornati });
-			// il testo è nel campo da quando il campo è nato (la bozza della chat); la frase sta sotto finché la persona non scrive o manda
-			composerDraft.avvisa(frase, { resta: true });
-			turno.annuncia(frase);
-			untrack(() => onAttesaTornataDetta?.());
-		}
+	const fraseTornati = untrack(() =>
+		attesaTornata <= 0
+			? ''
+			: attesaTornata === 1
+				? m.chat_attesa_tornato_nel_campo()
+				: m.chat_attesa_tornati_nel_campo({ n: attesaTornata })
+	);
+	if (fraseTornati) {
+		// il testo è nel campo da quando il campo è nato (la bozza della chat), e la frase sta sotto finché la persona non scrive o manda: gli arrivano con le sue proprietà,
+		// non dalla bozza condivisa (la schermata che sta uscendo, o la casa che arriva, potrebbe prenderla per prima)
+		turno.annuncia(fraseTornati);
+		untrack(() => onAttesaTornataDetta?.());
 	}
 	$effect(() => {
 		const testi = turno.messaggiInAttesa
@@ -1476,6 +1475,7 @@
 		canAttach={turno.canAttach}
 		canAttachPdf={turno.canAttachPdf}
 		valoreIniziale={initialDraft}
+		avvisoIniziale={fraseTornati}
 		onInvia={invia}
 		parti={parti ?? []}
 		{onTogliParte}

@@ -65,6 +65,15 @@ test('l’esito di un ritiro: solo «preso» dà «già letto» (B)', () => {
 	// nessuna risposta: non è letto né tolto, resta com'era e decide un evento
 	const muto = transizione(ritiro, { t: 'ritiro-esito', esito: 'senza-risposta' }, lavora);
 	expect(muto).toMatchObject({ stato: 'attesa', azioni: [] });
+	// e se il turno è già finito nessun evento verrà a deciderlo da solo: si aspetta la CLI, e se tace si chiede di nuovo
+	expect(transizione(ritiro, { t: 'ritiro-esito', esito: 'senza-risposta' }, finito)).toMatchObject(
+		{
+			stato: 'attesa',
+			azioni: [{ a: 'aspetta-la-cli' }]
+		}
+	);
+	// la CLI che ha eseguito il messaggio lo ha letto anche se nessuno ha visto `started`
+	expect(azioni(attesaCli, { t: 'cli', stato: 'completed' }, lavora)).toEqual(['preso']);
 });
 
 test('a turno finito un messaggio non resta «in attesa» per sempre (B)', () => {
@@ -216,5 +225,4 @@ test('la CLI dice: `started` a turno in corso è una presa, a turno finito un tu
 	expect(azioni(attesaCli, { t: 'cli', stato: 'cancelled' }, lavora)).toEqual(['torna']);
 	// con «Ferma» in corso i `cancelled` della fila svuotata non fanno tornare niente da soli: li rimette tutti la fine del turno
 	expect(azioni(attesaCli, { t: 'cli', stato: 'cancelled' }, fermando)).toEqual([]);
-	expect(azioni(attesaCli, { t: 'cli', stato: 'completed' }, lavora)).toEqual([]);
 });
