@@ -98,6 +98,7 @@ dice(
 	'system/init dichiara interrupt_cancel_queued_v1',
 	capacita.includes('interrupt_cancel_queued_v1')
 );
+dice('system/init dichiara interrupt_send_now_v1', capacita.includes('interrupt_send_now_v1'));
 dice(
 	'command_lifecycle queued col nostro uuid',
 	!!(await aspetta(

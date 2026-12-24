@@ -3286,7 +3286,8 @@ export class Turno {
 		this.#haChiesto = false;
 		this.#avvisatoAlSistema = false;
 		this.turnStatus = '';
-		this.#interrupting = false;
+		// la persona aveva chiesto di fermare quando la CLI lo ha cominciato da sola: il turno nasce già «fermato», e ciò che la CLI dice della nostra interruzione non è un errore
+		this.#interrupting = this.#fermaDopoAdotta;
 		this.#streamBlocks.clear();
 		this.#annunciate = {};
 		this.#urlVisti.clear();

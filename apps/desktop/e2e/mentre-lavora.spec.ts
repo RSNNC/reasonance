@@ -301,20 +301,19 @@ test('«Ferma e manda ora»: il turno si chiude «Fermato», il messaggio scelto
 		/Fermato dopo \d+ second[io]\. Il tuo messaggio parte ora\./
 	);
 	await expect(page.locator('.annunci')).not.toContainText('resta così');
+	// «Ferma e manda ora» su un messaggio che la CLI ha in fila è `interrupt` con `send_now` e il suo id: niente svuota la fila, niente si rimanda
 	const fermi = await chiamate(page, 'agent_interrupt');
-	expect(fermi[0]!.args).toMatchObject({ dropQueued: true });
-	// l'altro aspetta il turno nuovo, e la CLI lo ha con un id nuovo
+	expect(fermi[0]!.args).toMatchObject({ sendNow: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+	expect(fermi[0]!.args!.dropQueued).toBeFalsy();
+	// l'altro aspetta il turno nuovo, dov'era: la CLI lo ha con lo stesso id di prima
 	await expect(inAttesa(page)).toHaveCount(1);
 	await expect(inAttesa(page).locator('.turno__domanda')).toHaveText(
 		'E poi scrivi «chiuso ad agosto».'
 	);
 	const invii = await chiamate(page, 'agent_send');
-	// prima a metà turno (con il suo id), poi, fermato il turno, come messaggio nuovo (senza)
-	const delPrimo = invii.filter((i) => i.args!.text === 'Cambio piano: fai tutto rosso.');
-	expect(delPrimo.at(-1)!.args!.messageId).toBeNull();
-	const secondo = invii.filter((i) => i.args!.text === 'E poi scrivi «chiuso ad agosto».');
-	expect(secondo).toHaveLength(2);
-	expect(secondo[0]!.args!.messageId).not.toBe(secondo[1]!.args!.messageId);
+	// ogni messaggio è andato alla CLI una volta sola, a metà turno e con il suo id: il messaggio scelto lo comincia la CLI (`started`), la chat non lo rimanda
+	for (const testo of ['Cambio piano: fai tutto rosso.', 'E poi scrivi «chiuso ad agosto».'])
+		expect(invii.filter((i) => i.args!.text === testo)).toHaveLength(1);
 	await expect(log(page)).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
 });
 

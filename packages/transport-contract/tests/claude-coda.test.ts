@@ -146,13 +146,18 @@ test('una riga che non è ciò che ci si aspetta non rompe e non dice niente', (
 test('le capacità di `system/init` dicono se la coda c’è', () => {
 	const p = new StreamJsonParser('sess');
 	expect(p.haLaCoda()).toBe(false); // prima di `init` non si sa
-	p.push(init(['msg_lifecycle_v1', 'interrupt_cancel_queued_v1', 'altro_v1']));
+	p.push(
+		init(['msg_lifecycle_v1', 'interrupt_cancel_queued_v1', 'interrupt_send_now_v1', 'altro_v1'])
+	);
 	expect(p.haLaCoda()).toBe(true);
 	expect(p.capabilities().has('altro_v1')).toBe(true);
-	// una versione che togliesse una delle due: la chat non si fida e tiene la fila da sé
+	// una versione che togliesse una delle tre: la chat non si fida e tiene la fila da sé, mai un misto
 	const q = new StreamJsonParser('sess');
 	q.push(init(['msg_lifecycle_v1']));
 	expect(q.haLaCoda()).toBe(false);
+	const senzaManda = new StreamJsonParser('sess');
+	senzaManda.push(init(['msg_lifecycle_v1', 'interrupt_cancel_queued_v1']));
+	expect(senzaManda.haLaCoda()).toBe(false);
 	const senza = new StreamJsonParser('sess');
 	senza.push(JSON.stringify({ type: 'system', subtype: 'init', model: 'm' })); // qwen: nessun elenco
 	expect(senza.haLaCoda()).toBe(false);

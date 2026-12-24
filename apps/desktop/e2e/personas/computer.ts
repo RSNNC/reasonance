@@ -541,6 +541,8 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 					tempi.push(
 						window.setTimeout(
 							() => {
+								// il turno è finito per la CLI nel momento in cui scrive il `result`: chi ascolta, rispondendo, la trova già ferma
+								if (/"type":"result"/.test(line) && turni[sid]) turni[sid]!.inCorso = false;
 								canale.onmessage({ kind: 'stdout', line });
 								// un passo è finito (il risultato dello strumento): la CLI legge ciò che è in fila, nello stesso turno
 								if (/"type":"user"/.test(line) && /tool_result/.test(line)) leggiLaFila(sid);
@@ -548,8 +550,11 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 								if (/"type":"result"/.test(line) && turni[sid]) {
 									const t = turni[sid]!;
 									t.inCorso = false;
-									const [primo, ...altri] = t.coda;
-									t.coda = [];
+									// dopo un errore (il limite d'uso) la CLI di questa finzione non comincia da sola ciò che ha in fila: aspetta, e l'`interrupt` con `cancel_queued` che la chat le dà lo toglie
+									// (la CLI vera potrebbe cominciarlo lo stesso: è un `started` come un altro, e la chat lo prende come turno)
+									const dopoErrore = /"is_error":true/.test(line);
+									const [primo, ...altri] = dopoErrore ? [] : t.coda;
+									if (!dopoErrore) t.coda = [];
 									const v = vivi[sid];
 									if (primo && v) {
 										window.setTimeout(() => {
@@ -757,13 +762,13 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 					...(c.senzaCodaDiClaude
 						? {}
 						: {
-							capabilities: [
-								'msg_lifecycle_v1',
-								'interrupt_cancel_queued_v1',
-								'interrupt_send_now_v1',
-								'altro_v1'
-							]
-						})
+								capabilities: [
+									'msg_lifecycle_v1',
+									'interrupt_cancel_queued_v1',
+									'interrupt_send_now_v1',
+									'altro_v1'
+								]
+							})
 				});
 			const turnoClaude = (
 				sid: string,
@@ -1654,16 +1659,18 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 											command_uuid: x.id,
 											state: 'cancelled'
 										});
-								t.canale.onmessage({
-									kind: 'stdout',
-									line: JSON.stringify({
-										type: 'result',
-										subtype: 'error_during_execution',
-										is_error: true,
-										session_id: sid,
-										usage: { input_tokens: 0, output_tokens: 0 }
-									})
-								});
+								// un `interrupt` quando il turno è già finito non fa niente (la CLI vera non dice un altro `result`): toglie solo ciò che è in fila
+								if (t.inCorso)
+									t.canale.onmessage({
+										kind: 'stdout',
+										line: JSON.stringify({
+											type: 'result',
+											subtype: 'error_during_execution',
+											is_error: true,
+											session_id: sid,
+											usage: { input_tokens: 0, output_tokens: 0 }
+										})
+									});
 								// «Ferma e manda ora» su un messaggio in fila (#396, `send_now`): ferma il turno e la CLI comincia lei quel messaggio, gli altri restano in fila
 								const i = args.sendNow ? t.coda.findIndex((x) => x.id === args.sendNow) : -1;
 								const v = vivi[sid];
