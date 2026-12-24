@@ -63,6 +63,34 @@ export interface SendOptions {
 	readonly history?: readonly HistoryEntry[];
 }
 
+/**
+ * Che cosa fa la CLI di un messaggio scritto mentre lavora (#396; è `MidTurnMode` del contratto delle ricette, 0.11.0):
+ * - `next-step`: lo legge alla prossima richiesta al modello, nello stesso turno; finché non l'ha letto si può ritirare;
+ * - `immediate`: entra subito nel turno in corso; non c'è niente da aspettare né da ritirare;
+ * - `after-turn`: un messaggio per volta; chi lo manda lo tiene finché il turno non finisce.
+ */
+export type MidTurnMode = 'next-step' | 'immediate' | 'after-turn';
+
+/** Un messaggio scritto mentre un turno lavora (#396). */
+export interface MidTurnMessage {
+	readonly sessionId: string;
+	/** L'id che l'app dà al messaggio (un UUID): lo ritrova negli eventi `message` della CLI che lo tiene in fila. */
+	readonly messageId: string;
+	readonly prompt: string;
+	readonly images?: readonly ImageAttachment[];
+	readonly documents?: readonly DocumentAttachment[];
+	/** La cartella del progetto: dove si scrivono le immagini per le CLI che le leggono da un file. */
+	readonly cwd?: string;
+}
+
+/**
+ * Com'è andato un messaggio scritto mentre un turno lavora:
+ * - `queued`: la CLI lo tiene in fila e dirà con gli eventi `message` quando lo prende (`next-step`);
+ * - `taken`: è già dentro il turno in corso (`immediate`): non c'è niente da aspettare;
+ * - `no-turn`: non c'era più un turno a cui darlo (era appena finito): chi chiama lo manda come messaggio nuovo.
+ */
+export type MidTurnOutcome = 'queued' | 'taken' | 'no-turn';
+
 export type AgentEventListener = (event: AgentEvent) => void;
 export type Unsubscribe = () => void;
 
@@ -79,8 +107,23 @@ export interface Adapter {
 	 * Interrompe il TURNO in corso MANTENENDO viva la sessione: dopo l'interrupt
 	 * l'utente può continuare a scrivere nella stessa conversazione. È il «Ferma»
 	 * dell'UI, l'equivalente di Esc/Ctrl+C in Claude Code.
+	 *
+	 * `dropQueued` (#396): ferma anche i messaggi che la CLI tiene in fila, che altrimenti partirebbero da soli come turno nuovo; la
+	 * chat li rimette nel campo. Le CLI che non tengono una fila (le altre) lo ignorano.
 	 */
-	interrupt(sessionId: string): Promise<void>;
+	interrupt(sessionId: string, options?: { readonly dropQueued?: boolean }): Promise<void>;
+	/** Che cosa farebbe adesso la CLI di questa sessione con un messaggio scritto mentre lavora (#396). Assente = `after-turn`. */
+	midTurn?(sessionId: string | undefined): MidTurnMode;
+	/**
+	 * Un messaggio scritto mentre un turno lavora (#396): lo dà alla CLI che lo sa prendere (`midTurn` non `after-turn`). Non apre un turno:
+	 * entra in quello in corso, o (la CLI lo tiene in fila) parte da sé quando il turno finisce.
+	 */
+	steer?(message: MidTurnMessage): Promise<MidTurnOutcome>;
+	/**
+	 * Toglie dalla fila un messaggio che la CLI non ha ancora letto (#396, `next-step`). `true` = è tolto e non partirà; `false` = la CLI
+	 * lo aveva già preso (o non c'è più): chi chiama lo vede dagli eventi `message`.
+	 */
+	withdraw?(sessionId: string, messageId: string): Promise<boolean>;
 	/**
 	 * Teardown della sessione: ne termina il processo/turno e la dimentica (cambio
 	 * chat, chiusura). Non è pensato per continuare la conversazione.

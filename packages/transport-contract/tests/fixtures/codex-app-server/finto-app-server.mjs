@@ -14,6 +14,12 @@
  *   `turn/start`, che arriva dopo 700 ms, e senza `turn/started`. «COMPLETO-ERRORE»: il turno finisce, poi `turn/start`
  *   risponde con un errore. «SENZA-ID»: la risposta a `turn/start` non ha l'id del turno, e non c'è `turn/started`.
  *   Il modo è il testo intero del messaggio, confrontato esatto («COMPLETO-ERRORE» non è «ERRORE»).
+ * - `turn/steer` (#396): con un turno in volo lo prende (`result.turnId`, e il messaggio entra come `userMessage`); senza turno risponde
+ *   `-32600` «no active turn to steer», con un id che non è quello del turno «expected active turn id … but found …», come la 0.180.0.
+ *   `FINTO_STEER=<file>` ci scrive i parametri di ogni `turn/steer` ricevuto.
+ * - «LENTO-COMANDO» (#396): come «LENTO», ma il turno ha un comando in corso (`item/started`); `turn/interrupt` chiude il turno
+ *   «interrupted» subito e il comando finisce comunque dopo 300 ms: il suo `item/completed` arriva col `turnId` VECCHIO, quando il
+ *   turno nuovo è già partito (la forma vera di «Ferma e manda ora», provata sulla 0.180.0).
  * - Dopo ogni turno finito, a volte, una riga di stderr e un `turn/completed` ripetuto di un turno vecchio (notifiche tardive).
  * - `FINTO_VIOLAZIONI=<file>`: ci scrive ogni violazione (un `turn/start` con un turno ancora in volo nello stesso thread).
  * - `FINTO_PID=<file>`: ci aggiunge il suo pid all'avvio (la prova guarda che nessuno resti acceso).
@@ -125,12 +131,28 @@ createInterface({ input: process.stdin }).on('line', (riga) => {
 				);
 				return;
 			}
-			const modo = testo === 'MAI' ? 'mai' : testo === 'LENTO' ? 'lento' : 'presto';
+			const modo =
+				testo === 'MAI'
+					? 'mai'
+					: testo === 'LENTO-COMANDO'
+						? 'lento-comando'
+						: testo === 'LENTO'
+							? 'lento'
+							: 'presto';
 			inVolo.set(t, { id, modo });
 			if (testo !== 'MUTO') scrivi({ id: m.id, result: { turn: turno(t, id, 'inProgress').turn } });
 			setTimeout(() => {
 				if (testo !== 'SENZA-STARTED')
 					scrivi({ method: 'turn/started', params: turno(t, id, 'inProgress') });
+				if (modo === 'lento-comando')
+					scrivi({
+						method: 'item/started',
+						params: {
+							threadId: t,
+							turnId: id,
+							item: { type: 'commandExecution', id: `call_${id.slice(0, 8)}`, command: 'sleep 4', status: 'inProgress' }
+						}
+					});
 				if (modo === 'presto') setTimeout(() => finisci(t, id, 'completed'), caso() * RITARDO);
 			}, caso() * 5);
 			return;
@@ -140,6 +162,47 @@ createInterface({ input: process.stdin }).on('line', (riga) => {
 			const v = inVolo.get(p.threadId);
 			if (v && v.id === p.turnId && v.modo !== 'mai')
 				setTimeout(() => finisci(p.threadId, p.turnId, 'interrupted'), caso() * 5);
+			if (v && v.id === p.turnId && v.modo === 'lento-comando')
+				// il comando in corso non si ferma: finisce comunque, e lo dice col turnId di prima
+				setTimeout(
+					() =>
+						scrivi({
+							method: 'item/completed',
+							params: {
+								threadId: p.threadId,
+								turnId: p.turnId,
+								item: {
+									type: 'commandExecution',
+									id: `call_${p.turnId.slice(0, 8)}`,
+									command: 'sleep 4',
+									status: 'completed',
+									aggregatedOutput: 'TARDIVO',
+									exitCode: 0
+								}
+							}
+						}),
+					1200
+				);
+			return;
+		}
+		case 'turn/steer': {
+			if (process.env.FINTO_STEER) appendFileSync(process.env.FINTO_STEER, JSON.stringify(p) + '\n');
+			const v = inVolo.get(p.threadId);
+			if (!v)
+				return scrivi({ id: m.id, error: { code: -32600, message: 'no active turn to steer' } });
+			if (v.id !== p.expectedTurnId)
+				return scrivi({
+					id: m.id,
+					error: {
+						code: -32600,
+						message: `expected active turn id \`${p.expectedTurnId}\` but found \`${v.id}\``
+					}
+				});
+			scrivi({ id: m.id, result: { turnId: v.id } });
+			// il messaggio entra nel turno come un userMessage
+			const item = { type: 'userMessage', id: `u_${randomUUID().slice(0, 8)}`, content: p.input };
+			scrivi({ method: 'item/started', params: { threadId: p.threadId, turnId: v.id, item } });
+			scrivi({ method: 'item/completed', params: { threadId: p.threadId, turnId: v.id, item } });
 			return;
 		}
 		default:

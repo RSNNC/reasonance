@@ -43,7 +43,9 @@ function adattatoreDi(r: TransportRecipe): Adapter {
 				cli: r.cliId as CliId,
 				displayName: r.presentation.productName,
 				interruptStyle: r.interrupt === 'kill' ? 'kill' : 'control',
-				modelSwitch: r.modelSwitch === 'restart' ? 'riavvio' : 'control'
+				modelSwitch: r.modelSwitch === 'restart' ? 'riavvio' : 'control',
+				// un messaggio scritto mentre lavora (#396): la ricetta dice che cosa fa la CLI; il processo vivo conferma
+				midTurn: r.midTurn ?? 'after-turn'
 			});
 		case 'antigravity-cli':
 			return new AntigravityCliAdapter();

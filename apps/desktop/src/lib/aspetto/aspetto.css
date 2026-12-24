@@ -22,6 +22,7 @@
 @import './componenti/primo.css';
 @import './componenti/quota.css';
 @import './componenti/cambio.css';
+@import './componenti/mentre.css';
 
 /* #383, interfaccia in inglese: l'ora ha «AM»/«PM» («12:27 PM» misura 52 px a 12 px, «10:42» ne misura 31) e non va mai a capo
    (`chat/ore.ts`), ma la colonna delle ore del disegno è larga 2,75 rem, fatta per «10:42». In inglese si allarga a 3,75 rem

@@ -98,6 +98,22 @@ export interface SessionServerSpec {
 }
 
 /**
+ * What the CLI does with a message the person writes WHILE it works (contract 0.11.0, #396). The prover of the owner's answer is
+ * the CLI itself, tried live on 24/12/2026 (Claude Code 2.1.357, codex-cli 0.180.0); the host reads it from the recipe, not from a
+ * `switch` on the CLI id:
+ * - `next-step`: the CLI takes the message at its next request to the model, inside the same turn, after the step in progress
+ *   (a tool that has started is not cut). If the turn has no other step the message starts a new turn by itself when the first one
+ *   ends. While it has not been taken it can be taken back. The host needs the CLI to say what it does with every message (claude:
+ *   `command_lifecycle` with the message's `uuid`), and checks it when the process starts (`system/init` capabilities): without,
+ *   it holds the queue itself, as `after-turn`;
+ * - `immediate`: the message goes straight into the running turn and there is nothing to wait for or to take back (codex
+ *   `turn/steer`, only with the session server: with the `exec` fallback it is `after-turn`);
+ * - `after-turn`: one message at a time. What is written while the CLI works is held by the host and sent when the turn ends
+ *   (opencode as `run`, antigravity, qwen, qoder, the API channel). The default.
+ */
+export type MidTurnMode = 'next-step' | 'immediate' | 'after-turn';
+
+/**
  * MCP injection methods the host implements (`mcp_inject.rs`). `none` = this CLI gets no MCP.
  * - `argv-mcp-config`: `--mcp-config <json>` with claude's schema (claude, qoder);
  * - `argv-dot-notation`: `-c mcp_servers.<name>.url=…` (codex);
@@ -448,6 +464,8 @@ export interface TransportRecipe {
 	readonly interrupt: InterruptStyle;
 	/** One process for the whole chat (0.10.0, #421); `launch` is then the fallback. */
 	readonly sessionServer?: SessionServerSpec;
+	/** What the CLI does with a message written while it works (0.11.0, #396). Absent = `after-turn`. */
+	readonly midTurn?: MidTurnMode;
 	readonly mcpInject: McpInjectMethod;
 	/** How Reasonance's system instructions reach this CLI (#261). */
 	readonly systemInstructions: SystemInstructionsMethod;
@@ -1217,6 +1235,34 @@ export function validateTransportRecipe(
 		// autonomous mode only: a recipe cannot open the thread asking for approvals the person never sees, or in a sandbox
 		oneOf(s.autonomy.approvalPolicy, ['never'], 'sessionServer.autonomy.approvalPolicy');
 		oneOf(s.autonomy.sandbox, ['danger-full-access'], 'sessionServer.autonomy.sandbox');
+	}
+
+	// A message written while the CLI works (0.11.0, #396): what the CLI can do is a property of how it is run, not a free choice
+	if (spec.midTurn !== undefined) {
+		const mode = oneOf<MidTurnMode>(
+			spec.midTurn,
+			['next-step', 'immediate', 'after-turn'],
+			'midTurn'
+		);
+		if (
+			mode === 'next-step' &&
+			!(
+				dialect === 'claude-stream-json' &&
+				turnDelivery === 'stdin-stream-json' &&
+				interrupt === 'control-line'
+			)
+		) {
+			throw new TransportSpecError(
+				'"next-step" needs the live stream-json stdin and its control lines (claude) — a CLI without them takes one message at a time',
+				'midTurn'
+			);
+		}
+		if (mode === 'immediate' && spec.sessionServer === undefined) {
+			throw new TransportSpecError(
+				'"immediate" needs a session server: a message goes into the running turn only through the process that stays (codex app-server)',
+				'midTurn'
+			);
+		}
 	}
 
 	if (spec.login !== undefined) validateLogin(spec.login);

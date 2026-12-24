@@ -6,6 +6,9 @@ import {
 	type AgentEventListener,
 	type ImageAttachment,
 	type DocumentAttachment,
+	type MidTurnMessage,
+	type MidTurnMode,
+	type MidTurnOutcome,
 	type SendOptions,
 	type Unsubscribe
 } from '@reasonance/transport-contract';
@@ -65,10 +68,21 @@ export interface TauriBridge {
 		sessionId: string,
 		text: string,
 		images?: readonly ImageAttachment[],
-		documents?: readonly DocumentAttachment[]
+		documents?: readonly DocumentAttachment[],
+		/** Il messaggio è scritto mentre l'AI lavora (#396): l'id con cui Claude Code lo nomina negli eventi della sua fila. */
+		messageId?: string
 	): Promise<void>;
-	/** Interrompe il turno in corso (control-line `interrupt`) lasciando vivo il processo. */
-	interrupt(sessionId: string): Promise<void>;
+	/** Interrompe il turno in corso (control-line `interrupt`) lasciando vivo il processo. `dropQueued` (#396): ferma anche la fila. */
+	interrupt(sessionId: string, dropQueued?: boolean): Promise<void>;
+	/** Toglie dalla fila di Claude Code un messaggio non ancora letto (#396). `false` = non c'è un processo a cui chiederlo. */
+	cancelMessage?(sessionId: string, messageId: string): Promise<boolean>;
+	/** Un messaggio scritto mentre Codex lavora (#396): entra nel turno in corso. `false` = non c'era un turno a cui darlo. */
+	steer?(
+		sessionId: string,
+		text: string,
+		images: readonly ImageAttachment[],
+		cwd: string | undefined
+	): Promise<boolean>;
 	/** Cambia il modello del processo vivo dal turno dopo (control-line `set_model`, #350). `false` = il
 	 *  processo non c'è più. */
 	setModel(sessionId: string, model: string): Promise<boolean>;
@@ -100,9 +114,20 @@ export const tauriBridge: TauriBridge = {
 			onEvent: channel
 		});
 	},
-	send: (sessionId, text, images, documents) =>
-		invoke('agent_send', { sessionId, text, images: images ?? [], documents: documents ?? [] }),
-	interrupt: (sessionId) => invoke('agent_interrupt', { sessionId }),
+	send: (sessionId, text, images, documents, messageId) =>
+		invoke('agent_send', {
+			sessionId,
+			text,
+			images: images ?? [],
+			documents: documents ?? [],
+			messageId: messageId ?? null
+		}),
+	interrupt: (sessionId, dropQueued) =>
+		invoke('agent_interrupt', { sessionId, dropQueued: dropQueued ?? false }),
+	cancelMessage: (sessionId, messageId) =>
+		invoke<boolean>('agent_cancel_message', { sessionId, messageId }),
+	steer: (sessionId, text, images, cwd) =>
+		invoke<boolean>('agent_steer', { sessionId, text, images, cwd: cwd ?? null }),
 	setModel: (sessionId, model) => invoke<boolean>('agent_set_model', { sessionId, model }),
 	setEffort: (sessionId, effort) => invoke<boolean>('agent_set_effort', { sessionId, effort }),
 	stop: (sessionId) => invoke('agent_stop', { sessionId })
@@ -131,7 +156,13 @@ interface TauriAdapterOptions {
 	 *  processo vivo (claude, verificato dal vivo su 2.1.318); `riavvio` = processo nuovo con `-r <uuid>` e
 	 *  `-m` (qwen: il protocollo di controllo di claude non è garantito). La conversazione è la stessa. */
 	readonly modelSwitch?: 'control' | 'riavvio';
+	/** Che cosa fa la CLI con un messaggio scritto mentre lavora, secondo la sua ricetta (#396). Per Claude vale `next-step` solo se la CLI
+	 *  dichiara la sua coda (`system/init`): il processo vivo dice se c'è (`midTurn`). Di serie `after-turn`. */
+	readonly midTurn?: MidTurnMode;
 }
+
+/** Quanto si aspetta che Claude Code risponda a «Ritira» con `cancelled` (o `started`, se lo aveva già preso). */
+const ATTESA_RITIRO = 4000;
 
 interface SessionState {
 	readonly parser: StreamJsonParser;
@@ -149,6 +180,10 @@ interface SessionState {
 	riuscita: boolean;
 	/** La CLI ha detto di aver perso l'accesso (#200): il turno è chiuso, il resto del processo non conta più. */
 	accessoPerso: boolean;
+	/** I messaggi scritti a metà turno che la CLI tiene in fila e non ha ancora preso (#396): se ne parte uno dopo la fine di un turno è un turno nuovo. */
+	readonly infila: Set<string>;
+	/** Chi aspetta di sapere se un messaggio è stato tolto dalla fila: si scioglie con `cancelled` (sì) o `started` (era già stato preso). */
+	readonly ritiri: Map<string, (tolto: boolean) => void>;
 }
 
 /** Automatico si scrive in due modi: niente modello o `'default'`. */
@@ -172,6 +207,7 @@ export class TauriAdapter implements Adapter {
 	private readonly displayName: string;
 	private readonly interruptStyle: 'control' | 'kill';
 	private readonly modelSwitch: 'control' | 'riavvio';
+	private readonly midTurnDellaRicetta: MidTurnMode;
 	/** Come questa CLI dice di aver perso l'accesso (la sua ricetta). */
 	private readonly segni: RegExp[];
 	/** Sessioni il cui primo turno è caduto per l'accesso: la CLI non le ha salvate (Qwen) o sono vuote, quindi il
@@ -187,6 +223,7 @@ export class TauriAdapter implements Adapter {
 		this.displayName = options.displayName;
 		this.interruptStyle = options.interruptStyle ?? 'control';
 		this.modelSwitch = options.modelSwitch ?? 'control';
+		this.midTurnDellaRicetta = options.midTurn ?? 'after-turn';
 		this.segni = segniDi(options.cli);
 	}
 
@@ -224,7 +261,9 @@ export class TauriAdapter implements Adapter {
 			effort,
 			nuova: !resume,
 			riuscita: false,
-			accessoPerso: false
+			accessoPerso: false,
+			infila: new Set(),
+			ritiri: new Map()
 		};
 		// Un processo vecchio sulla stessa sessione (cambio di modello per riavvio) lo sostituisce il lato
 		// Rust; le sue ultime righe non arrivano più a questo stato (`onLine` guarda chi è il vivo).
@@ -292,14 +331,70 @@ export class TauriAdapter implements Adapter {
 	 * il processo del turno — l'exit che segue emette `done cancelled` e il turno dopo
 	 * riprende la stessa conversazione con `-r <uuid>` (sessione su disco).
 	 */
-	async interrupt(sessionId: string): Promise<void> {
+	async interrupt(sessionId: string, options?: { readonly dropQueued?: boolean }): Promise<void> {
 		const state = this.sessions.get(sessionId);
 		if (state) state.interrupted = true;
 		if (this.interruptStyle === 'kill') {
 			await this.bridge.stop(sessionId);
 			return;
 		}
-		await this.bridge.interrupt(sessionId);
+		// «Ferma» ferma anche i messaggi che la CLI tiene in fila (#396): altrimenti partirebbero da soli come turno nuovo
+		await this.bridge.interrupt(sessionId, options?.dropQueued === true);
+	}
+
+	/**
+	 * Che cosa fa la CLI di questa sessione con un messaggio scritto mentre lavora (#396). `next-step` solo se la ricetta lo dice **e** il
+	 * processo vivo ha dichiarato in `system/init` che la sua coda c'è (`StreamJsonParser.haLaCoda`): una versione della CLI che togliesse
+	 * ciò che la chat legge non si indovina, e il messaggio sta nella fila della chat (`after-turn`).
+	 */
+	midTurn(sessionId: string | undefined): MidTurnMode {
+		if (this.midTurnDellaRicetta !== 'next-step') return 'after-turn';
+		const state = sessionId ? this.sessions.get(sessionId) : undefined;
+		return state?.parser.haLaCoda() ? 'next-step' : 'after-turn';
+	}
+
+	/** Un messaggio scritto mentre l'AI lavora (#396): lo scrive sullo stdin con il suo id, e la CLI lo tiene in fila. Non apre un turno. */
+	async steer(message: MidTurnMessage): Promise<MidTurnOutcome> {
+		const state = this.sessions.get(message.sessionId);
+		if (!state || !state.inFlight || this.midTurn(message.sessionId) !== 'next-step')
+			return 'no-turn';
+		state.infila.add(message.messageId);
+		try {
+			await this.bridge.send(
+				message.sessionId,
+				message.prompt,
+				message.images,
+				message.documents,
+				message.messageId
+			);
+		} catch (e) {
+			state.infila.delete(message.messageId);
+			throw e;
+		}
+		return 'queued';
+	}
+
+	/**
+	 * Toglie dalla fila un messaggio non ancora letto (#396). La CLI risponde con `cancelled` se l'ha tolto, con `started` se lo aveva già
+	 * preso (nel qual caso non si ritira più): si aspetta uno dei due. Senza risposta in `ATTESA_RITIRO`, non è tolto.
+	 */
+	async withdraw(sessionId: string, messageId: string): Promise<boolean> {
+		const state = this.sessions.get(sessionId);
+		if (!state || !state.infila.has(messageId)) return false;
+		const esito = new Promise<boolean>((ok) => {
+			state.ritiri.set(messageId, ok);
+			setTimeout(() => ok(false), ATTESA_RITIRO);
+		});
+		let mandato = false;
+		try {
+			mandato = (await this.bridge.cancelMessage?.(sessionId, messageId)) ?? false;
+		} finally {
+			if (!mandato) state.ritiri.get(messageId)?.(false);
+		}
+		const tolto = await esito;
+		state.ritiri.delete(messageId);
+		if (tolto) state.infila.delete(messageId);
+		return tolto;
 	}
 
 	async stop(sessionId: string): Promise<void> {
@@ -319,6 +414,7 @@ export class TauriAdapter implements Adapter {
 					state.inFlight = false;
 					if (event.status === 'ok') state.riuscita = true;
 				}
+				if (event.type === 'message') this.laFila(state, event);
 				this.dispatch(event);
 			}
 		} else if (line.kind === 'stderr') {
@@ -355,6 +451,25 @@ export class TauriAdapter implements Adapter {
 				}
 			}
 			this.sessions.delete(sessionId);
+		}
+	}
+
+	/**
+	 * Ciò che la CLI dice di un messaggio che teneva in fila (#396). Se lo prende dopo che il turno è finito è un turno nuovo che ha
+	 * cominciato da sola: da qui un turno è di nuovo in corso (un'uscita del processo adesso è un errore, e «Ferma» lo ferma).
+	 */
+	private laFila(state: SessionState, e: Extract<AgentEvent, { type: 'message' }>): void {
+		if (!state.infila.has(e.messageId)) return;
+		if (e.state === 'started') {
+			state.ritiri.get(e.messageId)?.(false); // lo aveva già preso: non si ritira più
+			state.infila.delete(e.messageId);
+			if (!state.inFlight) {
+				state.inFlight = true;
+				state.interrupted = false;
+			}
+		} else if (e.state === 'cancelled') {
+			state.ritiri.get(e.messageId)?.(true);
+			state.infila.delete(e.messageId);
 		}
 	}
 

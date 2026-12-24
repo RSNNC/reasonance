@@ -1,10 +1,10 @@
 {
 	"$commento": "Scritto da tools/porta-design.mjs: non si tocca a mano. La copia di sola lettura del design system (RSNNC/reasonance-design-system, cartella percorso/); aspetto-origine.test.ts controlla le impronte.",
-	"versione": "percorso-v1.8.45",
-	"etichetta": "percorso-v1.8.45",
-	"commit": "58df818d25abe2e84e8bc729950e011f9055987e",
+	"versione": "percorso-v1.8.47",
+	"etichetta": "percorso-v1.8.47",
+	"commit": "049752d8c00f1dbf81f19172dccf61599590cd71",
 	"da": "git",
-	"portato": "2026-12-23T21:34:54.240Z",
+	"portato": "2026-12-24T07:07:03.489Z",
 	"nonSalvatiNellaRepo": [],
 	"file": {
 		"token.css": "a677fc54644602ab832c0178400a330554afa3fbd5a2b768e078d99e4931d21d",
@@ -21,6 +21,7 @@
 		"componenti/elenco.css": "d9ea95c7aa9bcb1063cef4c1d7b5aebee1227fe4b323208a7bc13c9013ee2977",
 		"componenti/impostazioni.css": "8e2d9d305e58b947ca1cd5261a2c57aa9f6ec5637043f8b2099a9f626122c86a",
 		"componenti/linea.css": "7a1a12048283452032c9da6686f26298bef4fba824a4c095900e023f15e1a920",
+		"componenti/mentre.css": "38b37194d1f9968abff5af5888d80f907d6dcc77464c8c88315184e7ac771ce6",
 		"componenti/menu.css": "caa0b34e7834df131ac1a1eb0af6e3df25be50dbd6df3c9f254b8472996bb7ae",
 		"componenti/primo.css": "cb427254960a23ede00ec72ad7be3bfbbd380b2d72c41c5822acec73a4f8d3b4",
 		"componenti/quota.css": "1e8752b7b801b6087a22a44e6aefef231197055f81bcb47eb1719c21d4471dce",

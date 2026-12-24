@@ -52,6 +52,8 @@
 		"allow-cli-login-terminal",
 		"allow-agent-start",
 		"allow-agent-send",
+		"allow-agent-cancel-message",
+		"allow-agent-steer",
 		"allow-agent-stop",
 		"allow-agent-interrupt",
 		"allow-agent-set-model",

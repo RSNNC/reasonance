@@ -33,6 +33,7 @@
 			"sandbox": "danger-full-access"
 		}
 	},
+	"midTurn": "immediate",
 	"mcpInject": "argv-dot-notation",
 	"systemInstructions": "argv-developer-instructions",
 	"media": {

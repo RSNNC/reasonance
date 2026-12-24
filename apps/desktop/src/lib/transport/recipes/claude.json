@@ -23,6 +23,7 @@
 	"dialect": "claude-stream-json",
 	"turnDelivery": "stdin-stream-json",
 	"interrupt": "control-line",
+	"midTurn": "next-step",
 	"mcpInject": "argv-mcp-config",
 	"systemInstructions": "argv-append-system-prompt",
 	"media": {

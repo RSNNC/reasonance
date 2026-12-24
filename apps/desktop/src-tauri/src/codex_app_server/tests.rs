@@ -1055,3 +1055,137 @@ async fn i_limiti_non_accendono_un_secondo_app_server_dove_la_chat_e_accesa() {
 	assert!(r3.is_some(), "senza la chat l'account si legge");
 	assert!(d.join("pid").exists());
 }
+
+// ── #396: un messaggio scritto mentre Codex lavora ──
+
+/// Un messaggio per il finto app-server con stato (`finto-app-server.mjs`), con il file dove scrive i `turn/steer` che riceve.
+fn messaggio_al_finto(chiave: &str, testo: &str, steer: Option<&Path>) -> Richiesta {
+	let mut m = messaggio(Path::new("-"), chiave, false, testo);
+	m.args = vec![fixture("finto-app-server.mjs").to_string_lossy().into_owned()];
+	m.versione = Some(format!("steer-{chiave}"));
+	m.envs = steer.map(|f| vec![("FINTO_STEER".into(), f.to_string_lossy().into_owned())]).unwrap_or_default();
+	m
+}
+
+fn steer_di(testo: &str) -> Steer {
+	Steer { testo: testo.into(), immagini: vec![], allegati: None }
+}
+
+async fn fino_a_che(cosa: &str, mut f: impl FnMut() -> bool) {
+	for _ in 0..300 {
+		if f() {
+			return;
+		}
+		tokio::time::sleep(Duration::from_millis(20)).await;
+	}
+	panic!("non è successo: {cosa}");
+}
+
+/// `turn/steer` fa entrare il messaggio nel turno in corso: l'app-server riceve il turno di adesso, il messaggio entra come `userMessage` nelle
+/// righe del TURNO IN CORSO (non apre un turno), e il turno finisce una volta sola.
+#[cfg(unix)]
+#[tokio::test]
+async fn il_messaggio_scritto_mentre_lavora_entra_nel_turno_in_corso() {
+	let dir = cartella("steer");
+	let registro = dir.join("steer.jsonl");
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(messaggio_al_finto("steer", "LENTO", Some(&registro)), a).await.unwrap();
+	// l'id del turno di adesso lo sa l'attore (risposta a turn/start)
+	let esito = s.steer("steer", Steer { testo: "cambia il piano".into(), immagini: vec!["/a.png".into()], allegati: None }).await.unwrap();
+	assert_eq!(esito, EsitoSteer::Preso);
+	let ricevuti = ricevute(&registro, "turn/steer");
+	assert!(ricevuti.is_empty(), "ricevute() legge i metodi, non i parametri: {ricevuti:?}");
+	let params: Vec<Value> = std::fs::read_to_string(&registro)
+		.unwrap()
+		.lines()
+		.map(|l| serde_json::from_str(l).unwrap())
+		.collect();
+	assert_eq!(params.len(), 1);
+	assert_eq!(params[0]["expectedTurnId"].as_str().map(str::len), Some(36), "l'id del turno di adesso: {params:?}");
+	assert_eq!(params[0]["input"][0], testo_utente("cambia il piano"));
+	assert_eq!(params[0]["input"][1], immagine_locale("/a.png"));
+	// il messaggio compare nelle righe del turno (come lo `userMessage` che il server manda), e il turno non è finito
+	fino_a_che("lo userMessage nelle righe del turno", || format!("{:?}", r.lock().unwrap()).contains("cambia il piano")).await;
+	assert!(uscite(&r).is_empty(), "il turno continua: {:?}", r.lock().unwrap());
+	// «Ferma» chiude quel turno, una volta sola
+	assert!(s.ferma("steer"));
+	fino_all_uscita(&r).await;
+	assert_eq!(uscite(&r).len(), 1);
+	s.chiudi_e_attendi("steer").await;
+}
+
+/// Senza un turno a cui darlo (appena finito, o mai partito) l'app-server rifiuta con `-32600` e il nucleo dice «nessun turno»: la pagina
+/// manda il messaggio come un turno nuovo.
+#[cfg(unix)]
+#[tokio::test]
+async fn senza_un_turno_il_messaggio_non_entra() {
+	let dir = cartella("steer-senza");
+	let registro = dir.join("steer.jsonl");
+	let s = Sessioni::default();
+	// nessuna chat: nessun attore
+	assert_eq!(s.steer("mai-vista", steer_di("ciao")).await.unwrap(), EsitoSteer::NessunTurno);
+	let (a, r) = ascolto();
+	s.invia(messaggio_al_finto("steer-senza", "ciao", Some(&registro)), a).await.unwrap();
+	fino_all_uscita(&r).await;
+	// il turno è finito (c'è già l'uscita): niente da cui entrare, e al server non arriva nemmeno la richiesta
+	assert_eq!(s.steer("steer-senza", steer_di("tardi")).await.unwrap(), EsitoSteer::NessunTurno);
+	assert!(!registro.exists(), "nessun turn/steer scritto: {:?}", std::fs::read_to_string(&registro));
+	s.chiudi_e_attendi("steer-senza").await;
+}
+
+/// Un turno fermato non riceve più messaggi: la persona ha premuto «Ferma», il messaggio dopo è un turno nuovo.
+#[cfg(unix)]
+#[tokio::test]
+async fn un_turno_fermato_non_prende_il_messaggio() {
+	let dir = cartella("steer-fermato");
+	let registro = dir.join("steer.jsonl");
+	let s = Sessioni::default();
+	let (a, r) = ascolto();
+	s.invia(messaggio_al_finto("steer-fermato", "LENTO", Some(&registro)), a).await.unwrap();
+	assert!(s.ferma("steer-fermato"));
+	assert_eq!(s.steer("steer-fermato", steer_di("dopo il fermo")).await.unwrap(), EsitoSteer::NessunTurno);
+	assert!(!registro.exists() || std::fs::read_to_string(&registro).unwrap().is_empty());
+	fino_all_uscita(&r).await;
+	s.chiudi_e_attendi("steer-fermato").await;
+}
+
+/// Gli eventi si attribuiscono per `turnId`: «Ferma e manda ora». Il turno fermato ha un comando che finisce comunque, 300 ms dopo, col
+/// `turnId` vecchio; intanto è già partito il turno nuovo. Quel `item/completed` non deve arrivare a chi ascolta il turno nuovo.
+#[cfg(unix)]
+#[tokio::test]
+async fn l_evento_tardivo_del_turno_fermato_non_finisce_nel_turno_nuovo() {
+	let s = Sessioni::default();
+	let (a1, r1) = ascolto();
+	s.invia(messaggio_al_finto("tardivo", "LENTO-COMANDO", None), a1).await.unwrap();
+	fino_a_che("il comando in corso", || format!("{:?}", r1.lock().unwrap()).contains("sleep 4")).await;
+	// «Ferma e manda ora»: ferma e, subito, il messaggio nuovo (in fila: parte quando il primo turno è chiuso)
+	assert!(s.ferma("tardivo"));
+	let (a2, r2) = ascolto();
+	s.invia(messaggio_al_finto("tardivo", "LENTO", None), a2).await.unwrap();
+	// il turno nuovo è in corso e il comando vecchio finisce dopo (1200 ms: oltre la grazia del turno fermato, dentro il turno nuovo)
+	tokio::time::sleep(Duration::from_millis(1900)).await;
+	fino_all_uscita(&r1).await;
+	let t1 = format!("{:?}", r1.lock().unwrap());
+	let t2 = format!("{:?}", r2.lock().unwrap());
+	assert!(!t2.contains("TARDIVO") && !t2.contains("sleep 4"), "l'evento del turno vecchio è finito nel turno nuovo: {t2}");
+	assert!(uscite(&r2).is_empty(), "il turno nuovo è ancora in corso: {t2}");
+	// e non è nemmeno arrivato al turno vecchio, che era già chiuso: solo nel log
+	assert!(!t1.contains("TARDIVO"), "{t1}");
+	assert!(t1.contains("interrupted"), "il turno fermato si è chiuso fermato: {t1}");
+	s.ferma("tardivo");
+	fino_all_uscita(&r2).await;
+	s.chiudi_e_attendi("tardivo").await;
+}
+
+#[test]
+fn una_notifica_di_un_altro_turno_si_riconosce_dal_suo_turn_id() {
+	let p = json!({ "threadId": "t", "turnId": "vecchio" });
+	assert!(estraneo_al_turno(Some(&p), Some("nuovo")));
+	assert!(!estraneo_al_turno(Some(&p), Some("vecchio")));
+	// finché l'id del turno di adesso non si sa, la riga passa come prima
+	assert!(!estraneo_al_turno(Some(&p), None));
+	// senza `turnId` (thread/started, turn/started: l'id è dentro `turn`) non c'è niente da confrontare
+	assert!(!estraneo_al_turno(Some(&json!({ "threadId": "t", "turn": { "id": "x" } })), Some("nuovo")));
+	assert!(!estraneo_al_turno(None, Some("nuovo")));
+}

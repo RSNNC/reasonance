@@ -15,6 +15,12 @@
  * vengono ignorati. `push()` non lancia mai.
  */
 import type { AgentEvent, RateLimitWindow } from './events';
+import {
+	capacitaDiInit,
+	codaDisponibile,
+	eventoDelCiclo,
+	messaggiDellaRichiesta
+} from './claude-coda';
 
 // — Forme minime dello stream-json a cui ci leghiamo (i campi extra sono ignorati). —
 interface RawDelta {
@@ -87,6 +93,12 @@ interface RawLine {
 	max_retries?: number;
 	/** Il modello del turno, in `system/init` (#350). */
 	model?: string;
+	/** La coda dei messaggi (#396): vedi `claude-coda.ts`. */
+	command_uuid?: unknown;
+	state?: unknown;
+	status?: unknown;
+	user_message_uuids?: unknown;
+	capabilities?: unknown;
 	/** La risposta a una nostra richiesta di controllo (`control_response`): l'unica che conta è il
 	 *  cambio di modello rifiutato (#350). */
 	response?: { subtype?: string; request_id?: string; error?: string };
@@ -158,6 +170,10 @@ export class StreamJsonParser {
 	private readonly streamedMessageIds = new Set<string>();
 	/** Usage dell'ULTIMA chiamata API vista nel turno = occupazione reale del contesto. */
 	private lastCallUsage: RawUsage | undefined;
+	/** Le capacità che `system/init` ha dichiarato (#396): dicono se la coda dei messaggi della CLI c'è. */
+	private readonly capacita = new Set<string>();
+	/** I messaggi di cui si è già detto che la CLI li ha presi (da `command_lifecycle` o da `requesting`): una volta sola. */
+	private readonly presi = new Set<string>();
 
 	constructor(private readonly sessionId: string) {}
 
@@ -194,6 +210,8 @@ export class StreamJsonParser {
 				return this.onResult(raw);
 			case 'rate_limit_event':
 				return this.onRateLimit(raw.rate_limit_info);
+			case 'command_lifecycle':
+				return this.onCiclo(raw);
 			case 'system':
 				return this.onSystem(raw);
 			case 'control_response':
@@ -400,10 +418,49 @@ export class StreamJsonParser {
 				}
 			];
 		}
-		if (raw.subtype === 'init' && typeof raw.model === 'string' && raw.model) {
-			return [{ type: 'model', id: this.id(), sessionId: this.sessionId, model: raw.model }];
+		if (raw.subtype === 'init') {
+			for (const c of capacitaDiInit(raw)) this.capacita.add(c);
+			if (typeof raw.model === 'string' && raw.model)
+				return [{ type: 'model', id: this.id(), sessionId: this.sessionId, model: raw.model }];
+			return [];
 		}
-		return []; // status / hook / thinking_tokens → silenzio
+		if (raw.subtype === 'status') {
+			// la richiesta al modello nomina i messaggi che contiene: dice che sono stati letti, anche se `command_lifecycle` non ci fosse
+			return messaggiDellaRichiesta(raw)
+				.filter((u) => !this.presi.has(u))
+				.map((u) => {
+					this.presi.add(u);
+					return {
+						type: 'message' as const,
+						id: this.id(),
+						sessionId: this.sessionId,
+						messageId: u,
+						state: 'started' as const
+					};
+				});
+		}
+		return []; // hook / thinking_tokens → silenzio
+	}
+
+	/** `command_lifecycle` (#396, `claude-coda.ts`). `started` si dice una volta sola per messaggio, da qui o da `requesting`. */
+	private onCiclo(raw: RawLine): AgentEvent[] {
+		const e = eventoDelCiclo(raw, this.sessionId, () => this.id());
+		if (!e) return [];
+		if (e.state === 'started') {
+			if (this.presi.has(e.messageId)) return [];
+			this.presi.add(e.messageId);
+		}
+		return [e];
+	}
+
+	/** Le capacità che la CLI ha dichiarato con `system/init` (vuote finché non è arrivato). */
+	capabilities(): ReadonlySet<string> {
+		return this.capacita;
+	}
+
+	/** La CLI tiene i messaggi in fila e li ritira, e lo ha dichiarato (`claude-coda.ts`). */
+	haLaCoda(): boolean {
+		return codaDisponibile(this.capacita);
 	}
 
 	/**

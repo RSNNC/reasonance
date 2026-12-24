@@ -2,6 +2,9 @@ import type {
 	Adapter,
 	AgentEvent,
 	AgentEventListener,
+	MidTurnMessage,
+	MidTurnMode,
+	MidTurnOutcome,
 	SendOptions,
 	Unsubscribe
 } from '@reasonance/transport-contract';
@@ -32,6 +35,9 @@ export interface CapturedCliOptions {
 	/** Come si ferma il turno: `stop` (di serie) spegne il processo del turno; `interrupt` (Codex, #421) lo chiede al lato
 	 *  Rust, che lo dà all'attore della chat (`turn/interrupt`) o, col ripiego su `exec`, spegne il processo. */
 	readonly interruptVia?: 'stop' | 'interrupt';
+	/** Che cosa fa la CLI con un messaggio scritto mentre lavora, secondo la sua ricetta (#396). `immediate` (Codex) vale solo col processo che
+	 *  resta per tutta la chat: col ripiego su `exec` il messaggio aspetta la fine del turno. Di serie `after-turn`. */
+	readonly midTurn?: MidTurnMode;
 	readonly bridge?: TauriBridge;
 	readonly newSessionId?: () => string;
 }
@@ -46,6 +52,8 @@ interface TurnState {
 	accessoPerso: boolean;
 	/** Il turno riprende una conversazione che la CLI conosceva già (#442). */
 	ripreso: boolean;
+	/** Il turno va con `exec` e non col processo della chat (#421): un messaggio scritto adesso non ha dove entrare (#396). */
+	ripiego: boolean;
 }
 
 /**
@@ -100,7 +108,8 @@ export class CapturedIdCliAdapter implements Adapter {
 			settle,
 			settled: false,
 			accessoPerso: false,
-			ripreso: resume
+			ripreso: resume,
+			ripiego: false
 		};
 		this.turns.set(key, state);
 
@@ -145,6 +154,29 @@ export class CapturedIdCliAdapter implements Adapter {
 		await this.ferma(key);
 	}
 
+	/**
+	 * Che cosa fa questa CLI con un messaggio scritto mentre lavora (#396): dove la ricetta dice `immediate` (Codex) e il turno gira col
+	 * processo della chat, entra subito; col ripiego su `exec` (e per le altre CLI) un messaggio per volta.
+	 */
+	midTurn(sessionId: string | undefined): MidTurnMode {
+		if (this.opts.midTurn !== 'immediate' || !sessionId) return 'after-turn';
+		const state = this.turns.get(this.alias.get(sessionId) ?? sessionId);
+		return state && !state.ripiego ? 'immediate' : 'after-turn';
+	}
+
+	/**
+	 * Un messaggio scritto mentre il turno lavora (#396): entra nel turno in corso (Codex, `turn/steer`). Se il turno è appena finito, o
+	 * il lato Rust non lo prende (non c'è più il turno, o non è più quello), `no-turn`: chi chiama lo manda come messaggio nuovo.
+	 */
+	async steer(message: MidTurnMessage): Promise<MidTurnOutcome> {
+		const key = this.alias.get(message.sessionId) ?? message.sessionId;
+		const state = this.turns.get(key);
+		if (!state || !state.inFlight || this.midTurn(message.sessionId) !== 'immediate')
+			return 'no-turn';
+		const preso = await this.bridge.steer?.(key, message.prompt, message.images ?? [], message.cwd);
+		return preso ? 'taken' : 'no-turn';
+	}
+
 	async stop(sessionId: string): Promise<void> {
 		const key = this.alias.get(sessionId) ?? sessionId;
 		await this.bridge.stop(key);
@@ -166,6 +198,7 @@ export class CapturedIdCliAdapter implements Adapter {
 		}
 		if (line.kind === 'ripiego') {
 			// il processo della chat di Codex non si è potuto usare: il turno va col modo di prima, e lo si scrive nel registro
+			state.ripiego = true;
 			if (!this.ripieghi.has(line.motivo)) {
 				this.ripieghi.add(line.motivo);
 				registra(

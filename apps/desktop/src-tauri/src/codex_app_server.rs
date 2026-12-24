@@ -53,6 +53,18 @@
 //! da corse come un doppio clic o «Riprova»: la pagina non manda mentre l'AI lavora, #396) ricevono la riga del turno non
 //! partito e la loro uscita; quelli con «Ferma», l'uscita come fermati.
 //!
+//! # Un messaggio scritto mentre Codex lavora (#396)
+//!
+//! `turn/steer` (`threadId`, `expectedTurnId`, `input`) fa entrare il messaggio nel turno in corso, subito: la risposta porta lo stesso
+//! `turnId`, il comando in corso finisce e il messaggio è letto alla richiesta al modello dopo (provato il 24/12/2026 su Codex 0.180.0:
+//! un solo `turn/completed`). Non c'è niente da aspettare né da ritirare. Se il turno è appena finito, o l'id non è quello di adesso,
+//! Codex risponde `-32600` («no active turn to steer», «expected active turn id …»): `Sessioni::steer` dice `NessunTurno` e la pagina manda il
+//! messaggio come un turno nuovo (`turn/start`, in fila come sempre). Nessuna fila nel server: se serve la tiene la pagina.
+//!
+//! **Gli eventi si attribuiscono per `turnId`, mai al turno di adesso.** Dopo `turn/interrupt` il comando in corso finisce comunque e il suo
+//! `item/completed` arriva secondi dopo, col `turnId` vecchio, quando «Ferma e manda ora» ha già aperto il turno nuovo: una notifica con un
+//! `turnId` che non è quello del turno di adesso va solo nel log (`notifica`, `leggi`).
+//!
 //! «Automatico» (il modello lo manda la pagina, il primo di `codex debug models`): se in questo thread è stato mandato un
 //! modello o un livello scelti, o il thread è ripreso, Codex terrebbe l'ultimo livello (anche `codex exec resume` lo tiene,
 //! provato su 0.179): l'attore manda quello di `config.toml` (`model_reasoning_effort`, dalla `config/read`) o, se non c'è,
@@ -143,6 +155,22 @@ enum Msg {
 	TempoFineTurno(u64),
 	#[allow(dead_code)]
 	Richiedi(String, Value, oneshot::Sender<Result<Value, String>>),
+	/// Un messaggio scritto mentre il turno lavora (#396): `turn/steer`.
+	Steer(Steer, oneshot::Sender<Result<EsitoSteer, String>>),
+}
+
+/// Un messaggio scritto mentre Codex lavora (#396): il testo, le immagini già scritte su disco e la loro cartella (si toglie a fine turno).
+pub(crate) struct Steer {
+	pub testo: String,
+	pub immagini: Vec<String>,
+	pub allegati: Option<std::path::PathBuf>,
+}
+
+/// Come è andato `turn/steer`: il messaggio è dentro il turno in corso, o non c'era un turno a cui darlo (la pagina lo manda come turno nuovo).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum EsitoSteer {
+	Preso,
+	NessunTurno,
 }
 
 /// La maniglia di un attore: la sua coda, e il figlio (perché l'uscita dell'app lo possa spegnere senza aspettarlo).
@@ -214,6 +242,18 @@ impl Sessioni {
 		tutte.iter().any(|m| {
 			m.figlio.lock().unwrap().is_some() && m.account.lock().unwrap().as_deref() == Some(casa)
 		})
+	}
+
+	/// Un messaggio scritto mentre Codex lavora (#396): entra nel turno in corso (`turn/steer`). `NessunTurno` se non c'è un turno, o non è più
+	/// quello (appena finito, fermato): chi chiama lo manda come messaggio nuovo. `Err` = l'app-server ha rifiutato per altro, o è uscito.
+	pub(crate) async fn steer(&self, chiave: &str, s: Steer) -> Result<EsitoSteer, String> {
+		let m = self.mappa.lock().unwrap().get(chiave).cloned();
+		let Some(m) = m else { return Ok(EsitoSteer::NessunTurno) };
+		let (tx, rx) = oneshot::channel();
+		if m.tx.send(Msg::Steer(s, tx)).is_err() {
+			return Ok(EsitoSteer::NessunTurno);
+		}
+		rx.await.unwrap_or(Ok(EsitoSteer::NessunTurno))
 	}
 
 	/// «Ferma» per la chat di questa chiave: `true` se la chat ha un attore (allora non c'è un `exec` da fermare).
@@ -289,6 +329,8 @@ struct Turno {
 	seq: u64,
 	ascolto: Ascolto,
 	allegati: Option<std::path::PathBuf>,
+	/// Le cartelle delle immagini dei messaggi che sono entrati con `turn/steer` (#396): si tolgono a fine turno come la sua.
+	allegati_steer: Vec<std::path::PathBuf>,
 	/// L'id di Codex, dalla risposta a `turn/start` o da `turn/started`.
 	id: Option<String>,
 	/// `turn/start` è partito.
@@ -297,6 +339,8 @@ struct Turno {
 	ferma: bool,
 	/// Il suo `turn/completed` è arrivato: è nella grazia.
 	finito: bool,
+	/// `turn/interrupt` è partito (#396): il turno si sta chiudendo e non prende più messaggi.
+	interrotto: bool,
 	/// Un `turn/completed` arrivato prima che si sapesse l'id del turno: si confronta quando arriva la risposta a turn/start.
 	completo_in_attesa: Option<(Option<String>, String)>,
 }
@@ -568,6 +612,9 @@ impl Attore {
 	fn chiudi_il_turno(&mut self, code: Option<i32>) {
 		if let Some(t) = self.turno.take() {
 			togli_gli_allegati(&t.allegati);
+			for a in &t.allegati_steer {
+				let _ = std::fs::remove_dir_all(a);
+			}
 			(t.ascolto)(AgentLine::Exit { code, thread: self.thread_per_l_uscita(), chat: true });
 		}
 	}
@@ -591,10 +638,12 @@ impl Attore {
 			seq: self.seq,
 			ascolto: ascolto.clone(),
 			allegati: r.allegati.clone(),
+			allegati_steer: Vec::new(),
 			id: None,
 			partito: false,
 			ferma,
 			finito: false,
+			interrotto: false,
 			completo_in_attesa: None,
 		});
 		let impronta = impronta(&r);
@@ -865,6 +914,7 @@ impl Attore {
 					self.chiudi_il_turno(None);
 				}
 			}
+			Msg::Steer(s, tx) => self.steer(s, tx),
 			Msg::Richiedi(metodo, params, tx) => {
 				if self.vivo {
 					self.richiesta(&metodo, params, Scopo::Esterna(tx));
@@ -875,6 +925,42 @@ impl Attore {
 			// righe, stderr e morte di un processo già spento
 			_ => {}
 		}
+	}
+
+	/// `turn/steer` (#396): il messaggio entra nel turno in corso. Il turno deve esserci, essere partito (con l'id che Codex ha dato), non
+	/// finito e non fermato: altrimenti `NessunTurno`, senza scrivere niente. La risposta dell'app-server decide il resto.
+	fn steer(&mut self, s: Steer, risposta: oneshot::Sender<Result<EsitoSteer, String>>) {
+		let dove = match (self.thread.as_ref(), self.turno.as_mut()) {
+			(Some(thread), Some(t)) if self.vivo && t.partito && !t.finito && !t.ferma && !t.interrotto => {
+				t.id.clone().map(|id| (thread.clone(), id, t))
+			}
+			_ => None,
+		};
+		let Some((thread, turn_id, t)) = dove else {
+			let _ = risposta.send(Ok(EsitoSteer::NessunTurno));
+			return;
+		};
+		if let Some(a) = &s.allegati {
+			t.allegati_steer.push(a.clone());
+		}
+		let mut input = vec![testo_utente(&s.testo)];
+		input.extend(s.immagini.iter().map(|p| immagine_locale(p)));
+		let (tx, rx) = oneshot::channel();
+		self.richiesta(
+			"turn/steer",
+			json!({ "threadId": thread, "expectedTurnId": turn_id, "input": input }),
+			Scopo::Esterna(tx),
+		);
+		tokio::spawn(async move {
+			let esito = match rx.await {
+				Ok(Ok(_)) => Ok(EsitoSteer::Preso),
+				// «no active turn to steer», «expected active turn id … but found …»: il turno è finito, o non è più quello
+				Ok(Err(e)) if e.contains("no active turn") || e.contains("expected active turn id") => Ok(EsitoSteer::NessunTurno),
+				Ok(Err(e)) => Err(e),
+				Err(_) => Err("l'app-server è uscito".to_string()),
+			};
+			let _ = risposta.send(esito);
+		});
 	}
 
 	fn ferma(&mut self) {
@@ -897,6 +983,9 @@ impl Attore {
 	}
 
 	fn interrompi(&mut self, turn_id: &str, seq: u64) {
+		if let Some(t) = self.turno.as_mut().filter(|t| t.seq == seq) {
+			t.interrotto = true;
+		}
 		if let Some(thread) = self.thread.clone() {
 			self.richiesta("turn/interrupt", json!({ "threadId": thread, "turnId": turn_id }), Scopo::Interno);
 			let tx = self.tx.clone();
@@ -982,7 +1071,8 @@ impl Attore {
 					Err((code, message)) => json!({ "id": msg["id"], "error": { "code": code, "message": message } }),
 				};
 				self.manda(risposta);
-				if let Some(t) = self.turno.as_ref().filter(|t| t.partito) {
+				let params = msg.get("params");
+				if let Some(t) = self.turno.as_ref().filter(|t| t.partito && !estraneo_al_turno(params, t.id.as_deref())) {
 					(t.ascolto)(AgentLine::Stdout { line: riga });
 				}
 			}
@@ -1011,6 +1101,12 @@ impl Attore {
 			return;
 		};
 		let ascolto = t.ascolto.clone();
+		// gli eventi si attribuiscono per `turnId` (#396): dopo `turn/interrupt` il comando in corso finisce comunque e il suo `item/completed`
+		// arriva col `turnId` del turno di prima, quando «Ferma e manda ora» ha già aperto il nuovo. Solo nel log
+		if estraneo_al_turno(params, t.id.as_deref()) {
+			eprintln!("[codex app-server] {metodo} di un altro turno ({:?}): solo nel log", turno_della_notifica(params));
+			return;
+		}
 		match metodo {
 			"turn/started" => {
 				if t.finito {
@@ -1047,6 +1143,20 @@ impl Attore {
 			}
 			_ => ascolto(AgentLine::Stdout { line: riga }),
 		}
+	}
+}
+
+/// Il `turnId` di una notifica o richiesta dell'app-server (`item/*`, `thread/tokenUsage/updated`…), se lo porta.
+fn turno_della_notifica(params: Option<&Value>) -> Option<&str> {
+	params.and_then(|p| p.get("turnId")).and_then(Value::as_str)
+}
+
+/// La notifica è di un turno che non è quello di adesso (#396)? Solo se porta un `turnId` e il turno di adesso ha già il suo: finché
+/// l'id non si sa, la riga passa come prima.
+fn estraneo_al_turno(params: Option<&Value>, turno_di_adesso: Option<&str>) -> bool {
+	match (turno_della_notifica(params), turno_di_adesso) {
+		(Some(suo), Some(adesso)) => suo != adesso,
+		_ => false,
 	}
 }
 

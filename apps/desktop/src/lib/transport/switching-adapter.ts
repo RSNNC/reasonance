@@ -1,6 +1,9 @@
 import type {
 	Adapter,
 	AgentEventListener,
+	MidTurnMessage,
+	MidTurnMode,
+	MidTurnOutcome,
 	SendOptions,
 	Unsubscribe
 } from '@reasonance/transport-contract';
@@ -54,9 +57,25 @@ export class SwitchingAdapter implements Adapter {
 		return sessionId;
 	}
 
-	async interrupt(sessionId: string): Promise<void> {
+	async interrupt(sessionId: string, options?: { readonly dropQueued?: boolean }): Promise<void> {
 		const target = this.routes.get(sessionId) ?? this.transports.subscription;
-		await target.interrupt(sessionId);
+		await target.interrupt(sessionId, options);
+	}
+
+	/** Che cosa farebbe la CLI di questa sessione con un messaggio scritto mentre lavora (#396): lo dice il trasporto dove la sessione è nata. */
+	midTurn(sessionId: string | undefined): MidTurnMode {
+		const target = sessionId ? this.routes.get(sessionId) : undefined;
+		return target?.midTurn?.(sessionId) ?? 'after-turn';
+	}
+
+	async steer(message: MidTurnMessage): Promise<MidTurnOutcome> {
+		const target = this.routes.get(message.sessionId);
+		return target?.steer ? target.steer(message) : 'no-turn';
+	}
+
+	async withdraw(sessionId: string, messageId: string): Promise<boolean> {
+		const target = this.routes.get(sessionId);
+		return target?.withdraw ? target.withdraw(sessionId, messageId) : false;
 	}
 
 	async stop(sessionId: string): Promise<void> {

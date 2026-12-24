@@ -7,6 +7,7 @@ mod audio;
 mod chat_file;
 mod crash;
 mod claude;
+mod claude_coda;
 mod codex_app_server;
 mod da_fuori;
 mod dev_server;
@@ -232,6 +233,8 @@ pub fn run() {
 			login::cli_login_terminal,
 			agent::agent_start,
 			agent::agent_send,
+			agent::agent_cancel_message,
+			agent::agent_steer,
 			agent::agent_stop,
 			agent::agent_interrupt,
 			agent::agent_set_model,

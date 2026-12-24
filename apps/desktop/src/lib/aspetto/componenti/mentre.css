@@ -1,0 +1,69 @@
+/* Scrivere mentre l'AI lavora (#396, percorso-v1.8.46-47) — .attesa, .attesa__sotto, .attesa__stato, .attesa__quando, .attesa__comandi, .attesa__segno, .campo__ferma
+   Regola: il messaggio scritto mentre l'AI lavora sta nella chat dove la persona l'ha scritto. Con Claude aspetta dentro il turno in corso, sotto il
+   passo (il filetto del turno vivo lo tiene con sé: è per questo lavoro); con le CLI di un messaggio per volta aspetta in un turno suo, dopo quello in
+   corso (.attesa--fila: sarà una richiesta nuova). Sotto il messaggio lo stato e che cosa succederà («○ in attesa · Claude lo legge appena finisce il passo
+   in corso», l'ora a destra), poi «Ritira» e «Ferma e manda ora». Il messaggio è un passo più grigio (il colore delle risposte) finché aspetta: quando l'AI
+   lo legge le righe se ne vanno, il messaggio sale sopra il passo e prende il colore pieno delle domande (.attesa--presa). Il segno è un anello fermo nel
+   grigio delle note: non respira, perché un messaggio che aspetta non lavora (l'anello che respira, nell'accento, è del punto in corso sulla linea).
+   Fonte: nessun riferimento premiato mostra un messaggio in attesa (lacuna dichiarata in porting/mentre-lavora-396/progresso.md); la forma è del sistema
+   (la domanda di .turno, la riga di .turno__esito, il segno fermato di .segno), il posto nella chat è la decisione 2 dell'incarico. */
+
+.attesa { display: grid; gap: var(--s-1); padding-block-start: var(--s-2); }
+.attesa--fila { padding-block-start: 0; }
+.attesa .turno__domanda { color: var(--c-testo-2); transition: color var(--t-medio) var(--curva-standard); }
+.attesa--presa .turno__domanda { color: var(--c-testo); }
+.attesa--presa { padding-block-start: var(--s-2); }
+.attesa__sotto { display: grid; gap: var(--s-1); max-inline-size: var(--riga-fine-larghezza); }
+/* v1.8.47 (giudizio 4): lo stato e che cosa succederà, in una frase che va a capo con le parole; l'ora galleggia a destra dell'ultima riga */
+.attesa__stato { display: flex; align-items: baseline; gap: 0 var(--s-1); font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+.attesa__quando { flex: 1 1 auto; min-width: 0; text-wrap: pretty; }
+.attesa__stato > .ora { flex: none; margin-inline-start: auto; padding-inline-start: var(--s-3); white-space: nowrap; }
+/* al telefono col testo grande lo stato va sotto il segno, a tutta riga, e l'ora a capo a destra */
+@container turni (max-width: 20rem) { .attesa__stato { flex-wrap: wrap; } .attesa__quando { flex-basis: 100%; } .attesa__quando::before { content: none; } }
+.attesa__quando::before { content: "·"; margin-inline-end: var(--s-1); }
+.attesa__comandi { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); font-size: var(--testo-piccolo); }
+/* b9 (come .turno__esito): il comando discreto si ritira del suo riempimento, così a capo parte dove parte la colonna */
+.attesa__comandi > .comando--discreto:first-child { margin-inline-start: calc(-1 * var(--discreto-riempimento)); }
+/* v1.8.47 (giudizio 6): col puntatore i comandi si vedono sull'ultimo messaggio mandato e sugli altri sotto il puntatore o col fuoco; tengono il loro posto
+   (niente si sposta quando compaiono) e restano raggiungibili da tastiera (il fuoco li accende). Al tocco sempre in vista. */
+@media (hover: hover) {
+  .attesa__comandi { opacity: 0; transition: opacity var(--t-rapido) var(--curva-standard); }
+  .attesa[data-ultima] .attesa__comandi, .attesa:hover .attesa__comandi, .attesa:focus-within .attesa__comandi { opacity: 1; }
+}
+.attesa__segno { display: inline-flex; align-items: center; gap: var(--s-2); white-space: nowrap; vertical-align: baseline; }
+.attesa__segno::before {
+  content: ""; flex: none; inline-size: var(--s-2); block-size: var(--s-2); border-radius: var(--r-tondo);
+  border: var(--filetto-forte) solid currentColor; /* un bordo, non un'ombra: resta coi colori forzati */
+}
+.attesa__segno--subito::before { background: currentColor; } /* Codex: già letto, l'anello è pieno */
+.attesa__allegati { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.attesa__allegati .allegato { padding-inline-end: var(--s-2); }
+
+/* «Ferma» nel campo, accanto a «Invia», finché un turno è in corso (decisione 1). Un comando normale, non il primario: il primario resta «Invia». */
+.campo__ferma { flex: none; }
+/* v1.8.47 (giudizio 2): dove la riga del campo non basta per Allega, Detta, «Ferma» e Invia (il telefono col testo grande) i comandi non si stringono più:
+   «Ferma» e «Invia» vanno su una riga loro, a destra, e ognuno tiene la sua misura (44 px al tocco). Prima «Ferma» perdeva la parola e Allega e Detta
+   scendevano a 24-34 px */
+.campo__riga { flex-wrap: wrap; row-gap: var(--s-2); }
+.campo__riga > .comando, .campo__riga .spinta > .comando { flex-shrink: 0; }
+.campo__riga .spinta { flex-shrink: 0; }
+/* al telefono col testo grande nemmeno la riga sua basta per «Ferma» con la parola e Invia (a 360 al 200% Invia usciva di 8 px dal campo): «Ferma» tiene il
+   suo segno, alto e largo quanto gli altri comandi al tocco; il nome resta («aria-label») */
+@media (max-width: 48rem) {
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .campo__ferma { inline-size: var(--comando-tocco); padding: 0; justify-content: center; }
+  :root:is([data-misura="150"], [data-misura="175"], [data-misura="200"], [data-testo-grande]) .campo__ferma-nome { display: none; }
+}
+@media (forced-colors: active) { .attesa__segno::before { border-color: CanvasText; } .attesa__segno--subito::before { background: CanvasText; } }
+/* l'ora del messaggio in attesa resta nel grigio delle note: l'accento del turno vivo è del passo in corso, non di ciò che aspetta */
+.turno[data-vivo] .attesa .ora { color: var(--c-testo-3); }
+/* «Hai fermato Claude: i 2 messaggi … sono tornati qui.» non lascia «qui.» da solo a capo */
+.campo__avviso { text-wrap: balance; }
+/* v1.8.47 (giudizio 9): dopo «Ferma e manda ora» la carta dei comandi del turno fermato, sotto il puntatore rimasto lì, non passa sopra il turno nuovo */
+.turno[data-appena-fermato] .turno__azioni { opacity: 0; pointer-events: none; }
+/* v1.8.47 (giudizio 8): quando il campo cresce (i messaggi rimessi da «Ferma», un testo lungo) la riga in basso si alza con lui e la linea si allungava con un
+   vuoto sotto le figurine. Ora il risultato occupa anche quella riga, fino alla cima della linea (--linea-alta, l'altezza vera della linea: mentre.js), e la linea
+   sta in fondo, della sua altezza: lo spazio in più va alla pagina, non al vuoto. Quando campo e linea sono alti uguali non cambia niente */
+@media not ((max-width: 48rem) or ((max-height: 28rem) and (pointer: coarse))) {
+  :where(:root:not([data-stretta], [data-senza-risultato], [data-scena="casa"])) .app__corpo > .anteprima { grid-row: 1 / 4; margin-block-end: var(--linea-alta, 0px); }
+  :where(:root:not([data-stretta], [data-senza-risultato], [data-scena="casa"])) .app__corpo > .linea { align-self: end; }
+}

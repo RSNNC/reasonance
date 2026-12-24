@@ -41,6 +41,8 @@ fn main() {
             // agente (transport CLI)
             "agent_start",
             "agent_send",
+            "agent_cancel_message",
+            "agent_steer",
             "agent_stop",
             "agent_interrupt",
             "agent_set_model",

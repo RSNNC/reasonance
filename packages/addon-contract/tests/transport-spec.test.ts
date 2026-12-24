@@ -1127,3 +1127,52 @@ describe('0.10.0 — un processo per tutta la chat, col ripiego su `launch` (#42
 		);
 	});
 });
+
+describe('0.11.0 — che cosa fa la CLI con un messaggio scritto mentre lavora (#396)', () => {
+	const SERVER = {
+		protocol: 'codex-app-server',
+		args: ['app-server'],
+		minVersion: '0.179.0',
+		autonomy: { approvalPolicy: 'never', sandbox: 'danger-full-access' }
+	} as const;
+
+	it('senza la voce vale «dopo il turno»: le ricette di prima della 0.11.0 non cambiano', () => {
+		expect(() => validateTransportRecipe(CLAUDE, FIRST_PARTY)).not.toThrow();
+		expect(() => validateTransportRecipe(OPENCODE, FIRST_PARTY)).not.toThrow();
+		expect((CLAUDE as { midTurn?: string }).midTurn).toBeUndefined();
+	});
+
+	it('il valore viene da un insieme chiuso', () => {
+		rifiuta({ ...CLAUDE, midTurn: 'subito' }, 'midTurn');
+		rifiuta({ ...OPENCODE, midTurn: 'steer' }, 'midTurn');
+	});
+
+	it('«next-step» c\u2019è solo dove c\u2019è lo stdin vivo di claude con le sue righe di controllo', () => {
+		expect(() =>
+			validateTransportRecipe({ ...CLAUDE, midTurn: 'next-step' }, FIRST_PARTY)
+		).not.toThrow();
+		// qwen parla lo stesso dialetto ma si ferma uccidendo il processo: non ha le righe di controllo
+		rifiuta({ ...CLAUDE, interrupt: 'kill', midTurn: 'next-step' }, 'midTurn');
+		rifiuta({ ...CODEX, midTurn: 'next-step' }, 'midTurn');
+		rifiuta({ ...OPENCODE, midTurn: 'next-step' }, 'midTurn');
+	});
+
+	it('«immediate» vuole il processo che resta per tutta la chat', () => {
+		expect(() =>
+			validateTransportRecipe(
+				{ ...CODEX, sessionServer: SERVER, midTurn: 'immediate' },
+				FIRST_PARTY
+			)
+		).not.toThrow();
+		// senza app-server (`exec`, un processo per messaggio) non c'è dove far entrare il messaggio
+		rifiuta({ ...CODEX, midTurn: 'immediate' }, 'midTurn');
+		rifiuta({ ...CLAUDE, midTurn: 'immediate' }, 'midTurn');
+	});
+
+	it('«after-turn» vale per tutte', () => {
+		for (const r of [CLAUDE, CODEX, OPENCODE])
+			expect(() =>
+				validateTransportRecipe({ ...r, midTurn: 'after-turn' }, FIRST_PARTY)
+			).not.toThrow();
+	});
+});

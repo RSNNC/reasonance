@@ -3,6 +3,7 @@ export * from './adapter';
 export * from './control';
 export * from './mock-adapter';
 export * from './stream-json';
+export * from './claude-coda';
 export * from './antigravity-cli';
 export * from './codex-cli';
 export * from './opencode-cli';

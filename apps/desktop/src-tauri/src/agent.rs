@@ -61,6 +61,9 @@ pub(crate) struct UserTurn {
 	text: String,
 	images: Vec<ImageAttachment>,
 	documents: Vec<DocumentAttachment>,
+	/// L'id che la chat dà a un messaggio scritto mentre l'AI lavora (#396): Claude Code lo nomina negli eventi della sua fila
+	/// (`claude_coda.rs`). I messaggi che aprono un turno non ne hanno.
+	uuid: Option<String>,
 }
 
 /// Come si consegna il turno utente al processo. Lo dice la ricetta della CLI (#296 F1, `turnDelivery`): al posto
@@ -275,10 +278,11 @@ async fn write_turn<W: AsyncWrite + Unpin>(stdin: &mut W, turn: &UserTurn) -> st
 	if content.is_empty() {
 		content.push(serde_json::json!({ "type": "text", "text": "" }));
 	}
-	let v = serde_json::json!({
+	let mut v = serde_json::json!({
 		"type": "user",
 		"message": { "role": "user", "content": content }
 	});
+	crate::claude_coda::con_uuid(&mut v, turn.uuid.as_deref());
 	write_line(stdin, &serde_json::to_string(&v).unwrap_or_default()).await
 }
 
@@ -368,6 +372,7 @@ fn start_agent_process(
 			text: first_prompt,
 			images: first_images,
 			documents: first_documents,
+			uuid: None,
 		}))
 		.map_err(|_| parola!("rust_agent_primo_messaggio"))?;
 
@@ -428,12 +433,28 @@ fn send_to(
 	images: Vec<ImageAttachment>,
 	documents: Vec<DocumentAttachment>,
 ) -> Result<(), String> {
+	send_to_con_id(sessions, session_id, text, images, documents, None)
+}
+
+/// Come `send_to`, con l'id di un messaggio scritto mentre l'AI lavora (#396): senza, Claude Code non dice che ne fa.
+fn send_to_con_id(
+	sessions: &SessionMap,
+	session_id: &str,
+	text: String,
+	images: Vec<ImageAttachment>,
+	documents: Vec<DocumentAttachment>,
+	uuid: Option<String>,
+) -> Result<(), String> {
 	let map = sessions.lock().unwrap();
 	let proc = map
 		.get(session_id)
 		.ok_or_else(|| parola!("rust_agent_nessuna_sessione", session_id = session_id))?;
+	// Un id su un processo che non è lo stdin vivo di Claude non ha dove andare: la chat non lo manda (`midTurn` `after-turn`)
+	if uuid.is_some() && proc.style != TurnStyle::ClaudeStreamJson {
+		return Err(parola!("rust_agent_non_accetta_input"));
+	}
 	proc.turns
-		.send(WriterMsg::Turn(UserTurn { text, images, documents }))
+		.send(WriterMsg::Turn(UserTurn { text, images, documents, uuid }))
 		.map_err(|_| parola!("rust_agent_non_accetta_input"))
 }
 
@@ -455,6 +476,11 @@ fn stop_in(sessions: &SessionMap, session_id: &str) {
 /// non c'è più (il turno può essere appena terminato). Il protocollo control_request è
 /// non-documentato/versionato: pin di versione e ri-verifica ad ogni upgrade della CLI.
 fn interrupt_in(sessions: &SessionMap, session_id: &str) -> Result<(), String> {
+	interrupt_in_con(sessions, session_id, false)
+}
+
+/// Come `interrupt_in`; con `drop_queued` ferma anche la fila dei messaggi che Claude Code tiene (#396, `claude_coda.rs`): nessuno parte da solo.
+fn interrupt_in_con(sessions: &SessionMap, session_id: &str, drop_queued: bool) -> Result<(), String> {
 	let map = sessions.lock().unwrap();
 	let Some(proc) = map.get(session_id) else {
 		return Ok(());
@@ -466,15 +492,28 @@ fn interrupt_in(sessions: &SessionMap, session_id: &str) -> Result<(), String> {
 		return Ok(());
 	}
 	let rid = NEXT_CONTROL_ID.fetch_add(1, Ordering::Relaxed);
-	let line = serde_json::json!({
-		"type": "control_request",
-		"request_id": format!("req-interrupt-{rid}"),
-		"request": { "subtype": "interrupt" }
-	})
-	.to_string();
+	let line = crate::claude_coda::riga_interrupt(&format!("req-interrupt-{rid}"), drop_queued);
 	proc.turns
 		.send(WriterMsg::Control(line))
 		.map_err(|_| parola!("rust_agent_non_accetta_input"))
+}
+
+/// Toglie dalla fila di Claude Code un messaggio che non ha ancora letto (#396, `cancel_async_message`). `false` = il processo non c'è più.
+/// La CLI risponde con `command_lifecycle` `cancelled` se l'ha tolto, `started` se l'aveva già preso: lo dice il flusso, non questa risposta.
+fn cancel_message_in(sessions: &SessionMap, session_id: &str, message_id: &str) -> Result<bool, String> {
+	let map = sessions.lock().unwrap();
+	let Some(proc) = map.get(session_id) else {
+		return Ok(false);
+	};
+	if proc.style != TurnStyle::ClaudeStreamJson {
+		return Ok(false);
+	}
+	let rid = NEXT_CONTROL_ID.fetch_add(1, Ordering::Relaxed);
+	let line = crate::claude_coda::riga_ritira(&format!("req-ritira-{rid}"), message_id);
+	proc.turns
+		.send(WriterMsg::Control(line))
+		.map_err(|_| parola!("rust_agent_non_accetta_input"))?;
+	Ok(true)
 }
 
 /// Cambia il modello della sessione VIVA restando nella stessa conversazione (#350): scrive
@@ -822,6 +861,8 @@ fn aggiungi_argomenti(args: &mut Vec<String>, ricetta: &crate::recipe::Recipe, e
 	}
 }
 
+/// Un messaggio per la sessione viva. `message_id` (#396): il messaggio è stato scritto mentre l'AI lavora, e Claude Code lo nomina con quell'id
+/// negli eventi della sua fila; senza, il messaggio apre un turno come sempre.
 #[tauri::command]
 pub fn agent_send(
 	webview: tauri::Webview,
@@ -829,10 +870,50 @@ pub fn agent_send(
 	text: String,
 	images: Vec<ImageAttachment>,
 	documents: Vec<DocumentAttachment>,
+	message_id: Option<String>,
 	state: State<'_, AgentState>,
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
-	send_to(&state.0, &session_id, text, images, documents)
+	send_to_con_id(&state.0, &session_id, text, images, documents, message_id)
+}
+
+/// Un messaggio scritto mentre Codex lavora (#396): entra subito nel turno in corso (`turn/steer`, `codex_app_server.rs`). `false` = non c'era un
+/// turno a cui darlo (appena finito, o la chat non ha il processo che resta): la pagina lo manda come messaggio nuovo e le immagini scritte
+/// qui si tolgono. Le immagini si scrivono come per ogni messaggio a Codex: nella cartella del progetto, e dentro il messaggio come file.
+#[tauri::command]
+pub async fn agent_steer(
+	webview: tauri::Webview,
+	session_id: String,
+	text: String,
+	images: Vec<ImageAttachment>,
+	cwd: Option<String>,
+	state: State<'_, AgentState>,
+) -> Result<bool, String> {
+	crate::webview_guard::ensure_main(&webview)?;
+	let mut testo = text;
+	let (immagini, allegati) = allega_per_il_messaggio(cwd.as_deref(), &images, &mut testo);
+	let cartella = allegati.clone();
+	let esito = state
+		.1
+		.steer(&session_id, crate::codex_app_server::Steer { testo, immagini, allegati })
+		.await;
+	let preso = matches!(esito, Ok(crate::codex_app_server::EsitoSteer::Preso));
+	if !preso && let Some(c) = cartella {
+		let _ = std::fs::remove_dir_all(c);
+	}
+	esito.map(|e| e == crate::codex_app_server::EsitoSteer::Preso)
+}
+
+/// Toglie dalla fila di Claude Code un messaggio non ancora letto (#396). `false` = non c'è un processo a cui chiederlo.
+#[tauri::command]
+pub fn agent_cancel_message(
+	webview: tauri::Webview,
+	session_id: String,
+	message_id: String,
+	state: State<'_, AgentState>,
+) -> Result<bool, String> {
+	crate::webview_guard::ensure_main(&webview)?;
+	cancel_message_in(&state.0, &session_id, &message_id)
 }
 
 #[tauri::command]
@@ -854,6 +935,7 @@ pub fn agent_stop(
 pub fn agent_interrupt(
 	webview: tauri::Webview,
 	session_id: String,
+	drop_queued: Option<bool>,
 	state: State<'_, AgentState>,
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
@@ -861,7 +943,8 @@ pub fn agent_interrupt(
 	if state.1.ferma(&session_id) {
 		return Ok(());
 	}
-	interrupt_in(&state.0, &session_id)
+	// `drop_queued` (#396): «Ferma» ferma anche i messaggi che Claude Code tiene in fila; la chat li rimette nel campo
+	interrupt_in_con(&state.0, &session_id, drop_queued.unwrap_or(false))
 }
 
 /// Cambia il modello della sessione viva dal turno che segue (#350), per le CLI che parlano il
@@ -1547,7 +1630,7 @@ mod tests {
 	#[tokio::test]
 	async fn write_turn_serializza_un_turno_ndjson() {
 		let (mut w, mut r) = tokio::io::duplex(1024);
-		write_turn(&mut w, &UserTurn { text: "ciao\nmondo".into(), images: vec![], documents: vec![] })
+		write_turn(&mut w, &UserTurn { text: "ciao\nmondo".into(), images: vec![], documents: vec![], uuid: None })
 			.await
 			.expect("scrittura ok");
 		drop(w); // EOF per il lettore
@@ -1874,6 +1957,88 @@ mod tests {
 		})
 		.await;
 
+		stop_in(&sessions, "s1");
+	}
+
+	// ── #396: scrivere mentre l'AI lavora ──
+
+	/// Il messaggio scritto a metà turno porta il suo `uuid` (è così che Claude Code dice che ne fa), e il primo no.
+	#[cfg(unix)]
+	#[tokio::test]
+	async fn il_messaggio_a_meta_turno_porta_il_suo_uuid() {
+		let sessions: SessionMap = SessionMap::default();
+		let (on_line, mut rx) = collector();
+		start_agent_process("cat", &[], &[], "s1", "primo".into(), vec![], vec![], None, TurnStyle::ClaudeStreamJson, sessions.clone(), on_line)
+			.expect("spawn ok");
+		let primo = next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { .. })).await;
+		let AgentLine::Stdout { line } = primo else { unreachable!() };
+		let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+		assert!(v.get("uuid").is_none(), "il messaggio che apre il turno non ha uuid: {line}");
+
+		send_to_con_id(&sessions, "s1", "cambia il piano".into(), vec![], vec![], Some("22222222-2222-4222-8222-222222222222".into()))
+			.expect("accetta");
+		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { line } if line.contains("cambia il piano"))).await;
+		let AgentLine::Stdout { line } = l else { unreachable!() };
+		let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+		assert_eq!(v["uuid"], "22222222-2222-4222-8222-222222222222");
+		assert_eq!(v["type"], "user");
+		assert_eq!(v["message"]["content"][0]["text"], "cambia il piano");
+		stop_in(&sessions, "s1");
+	}
+
+	/// Un id su un processo che non ha lo stdin vivo di Claude (Codex con `exec`, opencode…) non ha dove andare: è un errore, il messaggio non parte.
+	#[cfg(unix)]
+	#[tokio::test]
+	async fn un_id_non_va_a_un_processo_a_un_turno_solo() {
+		let sessions: SessionMap = SessionMap::default();
+		let (on_line, _rx) = collector();
+		start_agent_process("cat", &[], &[], "s1", "primo".into(), vec![], vec![], None, TurnStyle::PlainTextOnce, sessions.clone(), on_line)
+			.expect("spawn ok");
+		assert!(send_to_con_id(&sessions, "s1", "x".into(), vec![], vec![], Some("u-1".into())).is_err());
+		assert_eq!(cancel_message_in(&sessions, "s1", "u-1"), Ok(false));
+		stop_in(&sessions, "s1");
+	}
+
+	/// «Ritira» scrive `cancel_async_message` col messaggio; la sessione resta; senza processo dice `false`.
+	#[cfg(unix)]
+	#[tokio::test]
+	async fn il_ritiro_scrive_cancel_async_message_e_tiene_la_sessione() {
+		let sessions: SessionMap = SessionMap::default();
+		let (on_line, mut rx) = collector();
+		start_agent_process("cat", &[], &[], "s1", "primo".into(), vec![], vec![], None, TurnStyle::ClaudeStreamJson, sessions.clone(), on_line)
+			.expect("spawn ok");
+		next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { .. })).await;
+		assert_eq!(cancel_message_in(&sessions, "s1", "u-2"), Ok(true));
+		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { line } if line.contains("cancel_async_message"))).await;
+		let AgentLine::Stdout { line } = l else { unreachable!() };
+		let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+		assert_eq!(v["type"], "control_request");
+		assert_eq!(v["request"]["message_uuid"], "u-2");
+		assert!(v["request_id"].as_str().unwrap().starts_with("req-ritira-"));
+		assert!(sessions.lock().unwrap().contains_key("s1"), "la sessione resta viva");
+		stop_in(&sessions, "s1");
+		assert_eq!(cancel_message_in(&sessions, "s1", "u-2"), Ok(false));
+	}
+
+	/// «Ferma» con messaggi in fila (`drop_queued`) scrive `cancel_queued: true`; «Ferma» senza no (serve a «Ferma e manda ora»).
+	#[cfg(unix)]
+	#[tokio::test]
+	async fn ferma_con_la_fila_scrive_cancel_queued() {
+		let sessions: SessionMap = SessionMap::default();
+		let (on_line, mut rx) = collector();
+		start_agent_process("cat", &[], &[], "s1", "primo".into(), vec![], vec![], None, TurnStyle::ClaudeStreamJson, sessions.clone(), on_line)
+			.expect("spawn ok");
+		next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { .. })).await;
+		interrupt_in_con(&sessions, "s1", true).expect("ok");
+		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { line } if line.contains("\"interrupt\""))).await;
+		let AgentLine::Stdout { line } = l else { unreachable!() };
+		let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+		assert_eq!(v["request"]["cancel_queued"], true, "{line}");
+		interrupt_in_con(&sessions, "s1", false).expect("ok");
+		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { line } if line.contains("req-interrupt"))).await;
+		let AgentLine::Stdout { line } = l else { unreachable!() };
+		let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+		assert!(v["request"].get("cancel_queued").is_none(), "{line}");
 		stop_in(&sessions, "s1");
 	}
 

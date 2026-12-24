@@ -195,6 +195,23 @@ export interface ModelEvent extends BaseEvent {
 	readonly model: string;
 }
 
+/**
+ * Che cosa fa la CLI di un messaggio che la persona ha scritto mentre lavorava (#396). L'`messageId` è quello che l'app ha dato al
+ * messaggio quando l'ha mandato (per Claude Code è l'`uuid` della riga scritta sullo stdin: senza, la CLI non dice niente). Solo le CLI
+ * che tengono i messaggi in fila (`midTurn: "next-step"`) mandano questi eventi.
+ *
+ * - `queued`: la CLI lo ha e lo tiene in fila, non lo ha ancora letto;
+ * - `started`: lo ha preso. Se il turno in corso non era finito è entrato in quel turno (alla prossima richiesta al modello); se era
+ *   finito (`done` già arrivato) è un turno nuovo che la CLI ha cominciato da sola;
+ * - `completed`: la CLI ha finito di lavorare con quel messaggio;
+ * - `cancelled`: tolto dalla fila senza essere letto (ritirato, o fermato con «Ferma»).
+ */
+export interface MessageEvent extends BaseEvent {
+	readonly type: 'message';
+	readonly messageId: string;
+	readonly state: 'queued' | 'started' | 'completed' | 'cancelled';
+}
+
 /** Fine turno. */
 export interface DoneEvent extends BaseEvent {
 	readonly type: 'done';
@@ -214,6 +231,7 @@ export type AgentEvent =
 	| ModelEvent
 	| TokenUsageEvent
 	| RateLimitsEvent
+	| MessageEvent
 	| DoneEvent;
 
 export type AgentEventType = AgentEvent['type'];
@@ -232,5 +250,6 @@ export const AGENT_EVENT_TYPES = [
 	'model',
 	'token_usage',
 	'rate_limits',
+	'message',
 	'done'
 ] as const satisfies readonly AgentEventType[];

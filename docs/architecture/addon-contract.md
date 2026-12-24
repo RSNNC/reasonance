@@ -79,6 +79,12 @@
 > `call_mcp_tool`). Both CLIs were seen calling the tool headless, without asking for permission, and receiving the
 > real server's answer.
 >
+> **Upd. 2026-12-24 — contract 0.11.0 (breaking, as every 0.x minor), #396:** a recipe can say what its CLI does with a message the person writes **while it works** (`midTurn`, optional, default `after-turn`):
+> `next-step` (taken at the next request to the model, in the same turn; needs `claude-stream-json` + `stdin-stream-json` + `interrupt: control-line`; the host checks at start that the CLI says what it does
+> with each message and otherwise holds the queue itself), `immediate` (goes straight into the running turn; needs `sessionServer`), `after-turn` (one message at a time: the host holds it and sends it when the turn ends).
+> Proven live on 24/12/2026 (Claude Code 2.1.357, codex-cli 0.180.0). The fields the CLI marks `@internal` (`command_lifecycle`, `priority`, `send_now`, `cancel_queued`) are read and written in one place
+> only (`packages/transport-contract/src/claude-coda.ts`), with a test that says whether the installed CLI still has them.
+
 > **Upd. 2026-12-22 — contract 0.10.0 (breaking, as every 0.x minor):** a recipe can declare **one process for the whole chat**
 > (`sessionServer`, #421) instead of one process per turn: `{ protocol, args, minVersion, autonomy }`. The protocol comes from a
 > **closed set** the host speaks, today only `codex-app-server` (`codex app-server`, JSON-RPC on stdio: `initialize`, then

@@ -263,6 +263,22 @@ pub(crate) enum SessionServerProtocol {
     CodexAppServer,
 }
 
+/// Che cosa fa la CLI con un messaggio scritto mentre lavora (#396, contratto 0.11.0; speculare a `MidTurnMode`). Lo legge la pagina;
+/// qui serve a tenere il lato Rust d'accordo con la ricetta (la prova `solo_claude_e_codex_leggono_a_meta_turno`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+pub(crate) enum MidTurn {
+    /// Lo legge alla richiesta al modello dopo il passo in corso, nello stesso turno (Claude Code).
+    #[serde(rename = "next-step")]
+    NextStep,
+    /// Entra subito nel turno in corso (Codex, `turn/steer`, col processo della chat).
+    #[serde(rename = "immediate")]
+    Immediate,
+    /// Un messaggio per volta: la chat lo tiene finché il turno non finisce.
+    #[default]
+    #[serde(rename = "after-turn")]
+    AfterTurn,
+}
+
 /// La modalità autonoma («yolo») con cui il nucleo apre il thread: la stessa di `--dangerously-bypass-approvals-and-sandbox`.
 /// Il contratto ammette solo questi valori (nessuna approvazione, nessuna sandbox): la ricetta la dichiara, la prova
 /// `ogni_ricetta_parte_autonoma` la controlla.
@@ -317,6 +333,9 @@ pub(crate) struct Recipe {
     /// Un processo per chat invece di uno per turno (#421): senza, ogni turno lancia `launch`.
     #[serde(default)]
     pub session_server: Option<SessionServer>,
+    /// Che cosa fa la CLI con un messaggio scritto mentre lavora (#396): senza, uno per volta.
+    #[serde(default)]
+    pub mid_turn: MidTurn,
 }
 
 impl Recipe {
@@ -471,6 +490,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// #396: solo Claude e Codex leggono un messaggio scritto mentre lavorano; le altre ne prendono uno per volta. «next-step» vuole lo stdin
+    /// vivo con le righe di controllo, «immediate» il processo che resta (il contratto 0.11.0 lo controlla anche in TypeScript).
+    #[test]
+    fn solo_claude_e_codex_leggono_a_meta_turno() {
+        let mut diverse: Vec<_> = REGISTRY.iter().filter(|(_, r)| r.mid_turn != MidTurn::AfterTurn).map(|(c, r)| (c.as_str(), r.mid_turn)).collect();
+        diverse.sort_by_key(|(c, _)| *c);
+        assert_eq!(diverse, [("claude", MidTurn::NextStep), ("codex", MidTurn::Immediate)]);
+        assert!(get("codex").unwrap().session_server.is_some(), "«immediate» vuole il processo che resta");
+        assert_eq!(get("claude").unwrap().turn_delivery, TurnDelivery::StdinStreamJson, "«next-step» vuole lo stdin vivo");
     }
 
     /// #421: solo Codex ha il processo per chat, e la versione da cui c'è non è più vecchia di quella della ricetta.
