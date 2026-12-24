@@ -1208,16 +1208,16 @@ fn prima_che_il_turno_nuovo_abbia_il_suo_id_si_scartano_le_notifiche_dei_turni_f
 /// `turn/steer` senza risposta dell'app-server: dopo il tempo massimo è un errore, e la pagina rimette il messaggio nel campo invece di aspettare per sempre (#396).
 #[cfg(unix)]
 #[tokio::test]
-async fn un_turn_steer_senza_risposta_scade_e_non_si_da_per_preso() {
+async fn un_turn_steer_senza_risposta_non_scade_da_solo_e_finisce_con_il_processo() {
+	// #396, terzo giro: nessuna ipotesi a tempo. Lo steer resta aperto oltre il tempo massimo delle richieste interne (4 s nei test) e si risolve solo con la risposta, l'errore o la
+	// fine del processo: un messaggio che l'app-server può ancora applicare non si dà per perso (né si cancellano le sue immagini)
 	let dir = cartella("steer-muto");
 	let registro = dir.join("steer.jsonl");
 	let s = Sessioni::default();
 	let (a, r) = ascolto();
 	s.invia(messaggio_al_finto("steer-muto", "LENTO", Some(&registro)), a).await.unwrap();
-	let prima = std::time::Instant::now();
-	let esito = s.steer("steer-muto", steer_di("NON-RISPONDE")).await;
-	assert!(esito.is_err(), "nessuna risposta: errore, non «preso»: {esito:?}");
-	assert!(prima.elapsed() < Duration::from_secs(10), "il tempo massimo c'è: {:?}", prima.elapsed());
+	let attesa = tokio::time::timeout(Duration::from_secs(6), s.steer("steer-muto", steer_di("NON-RISPONDE"))).await;
+	assert!(attesa.is_err(), "nessuna risposta: lo steer è ancora aperto, non è scaduto: {attesa:?}");
 	// il turno intanto non è stato toccato
 	assert!(uscite(&r).is_empty(), "il turno continua: {:?}", r.lock().unwrap());
 	assert!(s.ferma("steer-muto"));

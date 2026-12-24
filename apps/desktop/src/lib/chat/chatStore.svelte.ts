@@ -452,6 +452,19 @@ export class ChatStore {
 		this.save(id);
 	}
 
+	/**
+	 * I messaggi in attesa tornano nel campo (#396): i testi entrano nella bozza della loro chat **subito**, prima di ciò che c'è già scritto, nello stesso passo in cui tornano. Il campo che
+	 * si vede li prende dopo (e rimette la stessa bozza): se la persona lascia la chat un attimo dopo, il testo è già al suo posto.
+	 */
+	rimettiNellaBozza(id: string, testi: readonly string[]): void {
+		const c = this.chats.find((x) => x.id === id);
+		const nuovi = testi.filter(Boolean);
+		if (!c || !nuovi.length) return;
+		c.draft = [...nuovi, c.draft ?? ''].filter(Boolean).join('\n\n');
+		this.programmaBozze();
+		this.save(id);
+	}
+
 	/** Registra il sessionId della CLI per la chat (per il `--resume`): la chat di una AI sola, come prima del #345. */
 	setSessionId(id: string, sessionId: string): void {
 		const c = this.chats.find((x) => x.id === id);

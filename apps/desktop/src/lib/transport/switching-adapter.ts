@@ -58,7 +58,10 @@ export class SwitchingAdapter implements Adapter {
 		return sessionId;
 	}
 
-	async interrupt(sessionId: string, options?: { readonly dropQueued?: boolean }): Promise<void> {
+	async interrupt(
+		sessionId: string,
+		options?: { readonly dropQueued?: boolean; readonly sendNow?: string }
+	): Promise<void> {
 		const target = this.routes.get(sessionId) ?? this.transports.subscription;
 		await target.interrupt(sessionId, options);
 	}

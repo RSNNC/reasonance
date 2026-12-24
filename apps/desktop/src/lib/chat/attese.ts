@@ -1,119 +1,130 @@
 /**
- * Lo stato di ogni messaggio che la persona ha scritto mentre l'AI lavora, in un posto solo (#396, secondo giro di correzioni).
+ * Lo stato di ogni messaggio che la persona ha scritto mentre l'AI lavora, in un posto solo (#396, terzo giro di correzioni).
  *
- * Perché. Un messaggio in attesa ha più interlocutori che parlano quando vogliono: la persona (i gesti «Ritira», «Ferma», «Ferma e manda ora»), la CLI (`started`,
- * `cancelled`, la risposta a un ritiro che può non arrivare, un processo che si chiude) e la fine del turno. Le prime correzioni toppavano una corsa alla volta, e la
- * revisione ne ha trovate altre sei dello stesso genere: ognuna era un incrocio fra due di questi interlocutori che chi scriveva il secondo gestore non aveva in
- * mente. Qui ogni gesto e ogni evento è un **evento** della stessa macchina, e ciò che ne segue lo dice **una funzione sola**, pura (`transizione`): dato lo stato del
- * messaggio e l'evento, il nuovo stato e che cosa fare. Il `Turno` la chiama un evento alla volta (`#evento`, con la sua coda: un evento che ne provoca un altro lo
- * aspetta), e le cose lente (il ritiro alla CLI, lo steer) tornano come eventi, non come codice che continua dopo un `await` su uno stato che intanto è cambiato.
+ * Regole, scritte prima del codice:
  *
- * Gli stati di un messaggio (`StatoAttesa`), e come si esce:
+ * 1. **Nessuna ipotesi a tempo.** Reasonance non decide mai lo stato di un messaggio per un timer. Lo decidono soltanto gli eventi della CLI (Claude: `queued`, `started`,
+ *    `completed`, `cancelled` della sua fila; Codex: la risposta a `turn/steer`, o il suo errore) e la fine del processo, che l'adattatore dice con un `cancelled` per ogni
+ *    messaggio che la CLI non aveva ancora letto (`chiuso`). Finché non c'è un evento il messaggio resta com'è: «in attesa», o «Ritira» che aspetta.
+ * 2. **Un messaggio consegnato alla CLI non si rimanda mai.** Non esiste un ripiego che lo ritira e lo rimanda con un id nuovo: o la CLI lo legge, o lo toglie lei dalla fila (e
+ *    allora torna nel campo), o il processo finisce. Lo steer ancora in volo si risolve con la sua risposta o con il suo errore.
+ * 3. **Ogni interruzione passa da una strada sola** (`interruzione`: «Ferma», la domanda di Claude, il limite d'uso, e a modo suo il cambio chat): si chiede alla CLI di fermarsi e
+ *    di svuotare la sua fila (`cancel_queued`), e i messaggi che non erano stati letti tornano nel campo quando la CLI dice che li ha tolti.
+ * 4. **Il testo che torna nel campo va nella bozza della sua chat nello stesso passo della transizione** (lo fa chi esegue l'azione `torna`); il movimento viene dopo e non porta dati.
  *
- *   attesa ──ritira (CLI)──▶ ritiro ──tolto──▶ torna nel campo
- *      │                        ├──preso──▶ presa (già letto: resta nella chat, una volta sola) + «ha già letto»
- *      │                        ├──chiuso──▶ torna nel campo (un errore ha fermato l'AI)
- *      │                        └──senza risposta──▶ attesa (decide un evento, o la fine del turno)
+ * Dato lo stato di un messaggio e un evento, `transizione` dice il nuovo stato e che cosa fare. È pura: stessi argomenti, stesso risultato. Il `Turno` la chiama un evento alla volta
+ * (`#evento`, con la sua coda) e le cose lente tornano come eventi, non come codice che riprende dopo un `await` su uno stato che intanto è cambiato.
+ *
+ *   attesa ──ritira (CLI)──▶ ritiro ──cancelled──▶ torna nel campo
+ *      │                        ├──started──▶ presa (già letto: resta nella chat, una volta sola)
+ *      │                        └── (nessun evento: resta com'è)
  *      ├──ritira (chat)──────▶ torna nel campo
- *      ├──manda ora──────────▶ parte ──turno fermato──▶ parte come turno nuovo
- *      │                        └──started (l'aveva già letto)──▶ presa + «ha già letto», il passaggio si chiude
+ *      ├──interruzione (CLI)─▶ ritiro ──cancelled──▶ torna nel campo (con la frase del perché)
+ *      ├──manda ora (CLI)────▶ parte ──started──▶ il turno nuovo è il suo (la CLI lo comincia dopo aver fermato l'altro)
+ *      ├──manda ora (chat)───▶ parte ──fine del turno fermato──▶ parte come turno nuovo
  *      ├──started────────────▶ presa ──sfumata──▶ presa-via ──▶ (fuori dalla lista)
- *      └──fine del turno─────▶ parte / torna nel campo / aspetta la CLI
+ *      └──fine del turno─────▶ (chat) parte / torna nel campo; (CLI) aspetta ciò che la CLI dice
  *
  * Una cosa non c'è mai due volte: un messaggio già `presa` o `presa-via` non diventa «preso» un'altra volta (l'ordine in cui arrivano `started` e l'esito del ritiro non conta).
  */
 
 export type StatoAttesa = 'attesa' | 'ritiro' | 'parte' | 'presa' | 'presa-via';
 
-/** Perché si è chiesto alla CLI di togliere il messaggio dalla fila: che cosa farne se lo ha tolto. */
-export type PercheRitiro = 'ritira' | 'ferma' | 'errore' | 'parte';
+/** Perché si è chiesto alla CLI di togliere il messaggio dalla fila: che cosa dire quando torna nel campo. */
+export type PercheRitiro = 'ritira' | 'ferma' | 'errore' | 'domanda';
 
-/** Com'è andato il ritiro di un messaggio dalla fila della CLI (il contratto del trasporto, `WithdrawOutcome`). */
-export type EsitoRitiro = 'tolto' | 'preso' | 'senza-risposta' | 'chiuso';
+/** Com'è andato un ritiro (`WithdrawOutcome` del trasporto: `removed` e `closed` sono lo stesso, il messaggio non partirà). */
+export type EsitoRitiro = 'tolto' | 'preso';
 
 /** Come finisce un turno, per chi aspetta. */
-export type FineDelTurno = 'bene' | 'fermato' | 'errore';
+/** `domanda`: il turno è finito perché Claude ha fatto una domanda alla persona. */
+export type FineDelTurno = 'bene' | 'fermato' | 'errore' | 'domanda';
 
-/** Che parte ha un messaggio alla fine di un turno. */
+/** Che parte ha un messaggio della chat alla fine di un turno. */
 export type RuoloAllaFine = 'scelto' | 'primo' | 'altro' | 'dopo-ferma' | 'dietro';
 
 /** Ciò che serve sapere del messaggio per decidere (un pezzo di `MessaggioInAttesa`). */
 export interface VistaAttesa {
 	stato: StatoAttesa;
-	/** Chi lo tiene: la fila di Claude Code (`cli`) o la chat. */
+	/** Chi lo tiene: la fila della CLI (`cli`: Claude Code, e Codex per il tempo dello steer) o la chat. */
 	chi: 'cli' | 'chat';
-	/** Lo steer verso la CLI è ancora in volo: la CLI non ha ancora detto di averlo in fila. */
+	/** La riga è in volo verso la CLI: ancora non ha risposto (`consegna`). */
 	inVolo?: boolean | undefined;
+	/** Codex: entra subito nel turno, non ha una fila. */
+	subito?: boolean | undefined;
 	/** Perché è in `ritiro`. */
 	ritiroPerche?: PercheRitiro | undefined;
-	/** La fine del turno ha già deciso che deve tornare nel campo, ma lo steer era in volo: lo si decide quando la CLI risponde. */
-	daTornare?: 'ferma' | 'errore' | undefined;
+	/** «Ferma e manda ora» è stato premuto mentre la riga era ancora in volo: la CLI lo saprà appena risponde. */
+	ora?: boolean | undefined;
 }
 
-export interface ContestoAttesa {
+export interface ContestoAttese {
 	/** Un turno è in corso. */
 	streaming: boolean;
-	/** «Ferma» (o «Ferma e manda ora») ha interrotto il turno e il turno non è ancora chiuso, o si è chiuso fermato. */
+	/** «Ferma» (o «Ferma e manda ora») ha interrotto il turno e il turno non è ancora chiuso. */
 	interrupting: boolean;
-	/** La schermata è smontata (la chat è stata lasciata): niente più parte, niente si mostra. */
-	smontata: boolean;
+	/** Il turno che sta finendo (o è finito da poco) è finito con un errore. */
+	errore: boolean;
 }
 
 export type EventoAttesa =
-	/** La CLI dice di un messaggio che teneva in fila (`message`). `completed` e `queued` non cambiano niente. */
-	| { t: 'cli'; stato: 'started' | 'cancelled' | 'completed' | 'queued' }
+	/** La CLI dice di un messaggio che teneva in fila. `chiuso`: l'adattatore lo dice perché il processo è finito (la CLI non lo leggerà mai). */
+	| { t: 'cli'; stato: 'started' | 'completed' | 'cancelled' | 'queued'; chiuso?: boolean }
 	/** «Ritira». */
 	| { t: 'ritira' }
 	/** «Ferma e manda ora». */
 	| { t: 'manda-ora' }
-	/** La CLI ha risposto (o no) al ritiro. */
+	/** L'app ferma il turno (e chiede alla CLI di svuotare la sua fila): «Ferma», la domanda di Claude, un errore. */
+	| { t: 'interruzione'; perche: Exclude<PercheRitiro, 'ritira'> }
+	/** La CLI ha risposto al ritiro. */
 	| { t: 'ritiro-esito'; esito: EsitoRitiro }
-	/** Com'è finito lo steer verso la CLI. */
-	| { t: 'consegna'; esito: 'queued' | 'no-turn' | 'errore' }
+	/** Com'è finito il passaggio alla CLI: `queued` è in fila, `taken` è dentro il turno (Codex), `no-turn` non c'era un turno, `errore` la riga non è arrivata. */
+	| { t: 'consegna'; esito: 'queued' | 'taken' | 'no-turn' | 'errore' }
 	/** Il turno è finito. */
-	| { t: 'turno-finito'; fine: FineDelTurno; ruolo: RuoloAllaFine }
-	/** Il turno è finito da un po' e la CLI non ha detto niente del primo messaggio in fila (`ATTESA_PARTENZA`). */
-	| { t: 'cli-silenziosa' };
+	| { t: 'turno-finito'; fine: FineDelTurno; ruolo: RuoloAllaFine };
 
 export type Azione =
-	/** L'AI l'ha letto: sale nella risposta. `annuncio`: si dice «ha letto»; `tardi`: la persona aveva chiesto di ritirarlo («ha già letto»). */
+	/** L'AI l'ha letto: sale nella risposta. `annuncio`: si dice «ha letto». */
 	| { a: 'preso'; annuncio: boolean }
+	/** Codex lo ha letto senza aspettare. */
+	| { a: 'preso-subito' }
 	/** Sotto il campo: «{nome} ha già letto il tuo messaggio.» */
 	| { a: 'avviso-tardi' }
 	/** Torna nel campo; `perche` sceglie la frase. */
-	| { a: 'torna'; perche: 'ritira' | 'ferma' | 'errore' }
-	/** Chiede alla CLI di toglierlo dalla fila; l'esito torna come `ritiro-esito`. */
+	| { a: 'torna'; perche: PercheRitiro }
+	/** Chiede alla CLI di toglierlo dalla fila; l'esito torna come `cli cancelled` o `started`. */
 	| { a: 'chiedi-ritiro' }
-	/** «Ferma e manda ora» a turno in corso: si ferma il turno e il campo resta «al lavoro» fino al turno nuovo. */
+	/** «Ferma e manda ora» su un messaggio che la CLI ha in fila: `interrupt` con `send_now`, e la CLI lo comincia da sola. */
+	| { a: 'manda-subito' }
+	/** «Ferma e manda ora» su un messaggio della chat: si ferma il turno, e a turno fermato parte. */
 	| { a: 'ferma-e-passa' }
 	/** Parte come turno nuovo (con gli altri che aspettano dietro di lui). `passaggio`: dopo «Ferma e manda ora». */
 	| { a: 'parte'; passaggio: boolean; subito?: boolean }
 	/** La CLI lo ha cominciato da sola dopo la fine del turno: è il turno di adesso. */
 	| { a: 'adotta' }
-	/** Resta nella fila della CLI finché dice qualcosa; se tace, `cli-silenziosa`. */
-	| { a: 'aspetta-la-cli' }
+	/** … ma la persona aveva già chiesto di fermare: il turno si apre e si ferma subito. */
+	| { a: 'ferma-subito' }
 	/** Lo tiene la chat (la CLI non lo prende). */
 	| { a: 'alla-chat' }
 	/** Il campo non è più «al lavoro» per il passaggio. */
-	| { a: 'chiudi-passaggio' }
-	/** Il turno che la CLI ha cominciato da sola con un messaggio già tornato nel campo non si mostra: si interrompe e si butta. */
-	| { a: 'scarta-il-turno-della-cli' };
+	| { a: 'chiudi-passaggio' };
 
 export interface Transizione {
 	/** Il nuovo stato; `null` = il messaggio esce dalla lista (è tornato nel campo, è partito, o sta altrove). */
 	stato: StatoAttesa | null;
 	ritiroPerche?: PercheRitiro | undefined;
-	daTornare?: 'ferma' | 'errore' | undefined;
+	ora?: boolean | undefined;
 	azioni: Azione[];
 }
 
 const resta = (m: VistaAttesa, azioni: Azione[] = []): Transizione => ({
 	stato: m.stato,
 	ritiroPerche: m.ritiroPerche,
-	daTornare: m.daTornare,
+	ora: m.ora,
 	azioni
 });
 const esce = (azioni: Azione[]): Transizione => ({ stato: null, azioni });
+const passaggio = (m: VistaAttesa): Azione[] => (m.stato === 'parte' ? [{ a: 'chiudi-passaggio' }] : []);
 
 /** Il messaggio che non c'è (già salito nella risposta, o tornato nel campo) può ancora ricevere solo l'esito di un ritiro, e solo per dire «già letto». */
 export function transizioneSenzaMessaggio(ev: EventoAttesa): Azione[] {
@@ -123,7 +134,7 @@ export function transizioneSenzaMessaggio(ev: EventoAttesa): Azione[] {
 /**
  * Che cosa succede a un messaggio quando arriva un evento. Pura: stessi argomenti, stesso risultato.
  */
-export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttesa): Transizione {
+export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttese): Transizione {
 	// già letto: è nella risposta una volta sola, qualunque cosa arrivi dopo (`started` e l'esito del ritiro si incrociano in tutti e due gli ordini)
 	if (m.stato === 'presa' || m.stato === 'presa-via')
 		return resta(m, ev.t === 'ritiro-esito' && ev.esito === 'preso' ? [{ a: 'avviso-tardi' }] : []);
@@ -133,140 +144,138 @@ export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttes
 			// `completed` senza che nessuno abbia visto `started` vale lo stesso: la CLI ha eseguito il messaggio, quindi lo ha letto
 			if (ev.stato === 'started' || ev.stato === 'completed') {
 				if (m.chi !== 'cli') return resta(m);
-				const tardi = m.stato === 'ritiro' || m.stato === 'parte';
-				// la CLI lo ha cominciato da sola dopo la fine del turno: è il turno di adesso, tranne quando la persona lo ha già rimesso nel campo (un errore, «Ferma»)
-				if (!ctx.streaming)
-					return m.stato === 'ritiro' && (m.ritiroPerche === 'ferma' || m.ritiroPerche === 'errore')
-						? esce([{ a: 'scarta-il-turno-della-cli' }])
-						: esce([{ a: 'adotta' }]);
-				return {
-					stato: 'presa',
-					azioni: [
-						{ a: 'preso', annuncio: !tardi },
-						// «Ferma e manda ora» su un messaggio che la CLI aveva già letto: vale come il ritiro tardivo, e il campo non resta «al lavoro» per un turno che non partirà
-						...(m.stato === 'parte'
-							? ([{ a: 'avviso-tardi' }, { a: 'chiudi-passaggio' }] as Azione[])
-							: [])
-					]
-				};
+				if (ctx.streaming)
+					return {
+						stato: 'presa',
+						azioni: [
+							{ a: 'preso', annuncio: m.stato === 'attesa' },
+							// «Ferma e manda ora» su un messaggio che la CLI aveva già letto: vale come il ritiro tardivo, e il campo non resta «al lavoro» per un turno che non partirà
+							...(m.stato === 'parte'
+								? ([{ a: 'avviso-tardi' }, { a: 'chiudi-passaggio' }] as Azione[])
+								: [])
+						]
+					};
+				// la CLI lo ha cominciato da sola dopo la fine del turno (o dopo «Ferma e manda ora»): è il turno di adesso. Se la persona aveva già chiesto di fermare, si ferma subito
+				return esce([
+					{ a: 'adotta' },
+					...(m.stato === 'ritiro' && m.ritiroPerche !== 'ritira'
+						? ([{ a: 'ferma-subito' }] as Azione[])
+						: [])
+				]);
 			}
 			if (ev.stato === 'cancelled') {
-				// tolto dalla fila senza che la persona l'abbia chiesto (e non è «Ferma», che li rimette tutti a fine turno): non parte più, tornerebbe ad aspettare per sempre
-				if (m.stato === 'attesa' && !ctx.interrupting)
-					return esce([{ a: 'torna', perche: 'ritira' }]);
-				return resta(m);
+				// la CLI lo ha tolto dalla fila senza leggerlo (il ritiro, l'interruzione, la fine del processo): non partirà. Torna nel campo, con la frase del perché
+				const perche: PercheRitiro = ev.chiuso
+					? 'errore'
+					: m.stato === 'ritiro'
+						? (m.ritiroPerche ?? 'ritira')
+						: m.stato === 'parte' || ctx.interrupting
+							? 'ferma'
+							: 'ritira';
+				return esce([{ a: 'torna', perche }, ...passaggio(m)]);
 			}
 			return resta(m);
 		}
 
 		case 'ritira': {
-			if (m.stato !== 'attesa') return resta(m);
-			if (m.chi === 'cli' && !m.inVolo)
-				return {
-					stato: 'ritiro',
-					ritiroPerche: 'ritira',
-					azioni: [{ a: 'chiedi-ritiro' }]
-				};
-			// lo tiene la chat, o lo steer è ancora in volo (la CLI non lo ha in fila: quando risponde `consegna` lo toglie): torna nel campo
-			return esce([{ a: 'torna', perche: 'ritira' }]);
+			// Codex: finché l'app-server non risponde il messaggio non si vede, e non c'è niente da ritirare
+			if (m.stato !== 'attesa' || m.subito) return resta(m);
+			// lo tiene la chat: torna nel campo. Lo tiene la CLI: si chiede a lei (se la riga è ancora in volo, lo si chiede appena risponde `consegna`)
+			if (m.chi === 'chat') return esce([{ a: 'torna', perche: 'ritira' }]);
+			return {
+				stato: 'ritiro',
+				ritiroPerche: 'ritira',
+				azioni: m.inVolo ? [] : [{ a: 'chiedi-ritiro' }]
+			};
 		}
 
 		case 'manda-ora': {
-			if (m.stato !== 'attesa') return resta(m);
-			// a turno finito non c'è niente da fermare: il messaggio parte come turno nuovo e la fila resta usabile. Se la CLI lo ha ancora in fila, prima lo si toglie (se no lo
-			// comincerebbe lei, e sarebbero due)
-			if (!ctx.streaming && !ctx.interrupting)
-				return m.chi === 'cli' && !m.inVolo
-					? { stato: 'ritiro', ritiroPerche: 'parte', azioni: [{ a: 'chiedi-ritiro' }] }
-					: { stato: 'parte', azioni: [{ a: 'parte', passaggio: false, subito: true }] };
-			return { stato: 'parte', azioni: [{ a: 'ferma-e-passa' }] };
+			if (m.stato !== 'attesa' || m.subito) return resta(m);
+			if (m.chi === 'cli') {
+				// la riga è ancora in volo: la CLI non lo sa, lo saprà appena risponde
+				if (m.inVolo) return { stato: 'parte', ora: true, azioni: [] };
+				// a turno finito non c'è niente da fermare: la CLI comincia da sola ciò che ha in fila, e lo dirà
+				if (!ctx.streaming) return resta(m);
+				return { stato: 'parte', azioni: [{ a: 'manda-subito' }] };
+			}
+			// lo tiene la chat: a turno finito parte subito (un invio come un altro); se no si ferma il turno e parte appena è fermato
+			return ctx.streaming
+				? { stato: 'parte', azioni: [{ a: 'ferma-e-passa' }] }
+				: { stato: 'parte', azioni: [{ a: 'parte', passaggio: false, subito: true }] };
+		}
+
+		case 'interruzione': {
+			// quello che la CLI tiene in fila (o sta per tenere: la riga è in volo) sarà tolto dalla sua interruzione: torna nel campo quando lo dice. Quello della chat torna a fine turno
+			if (m.stato === 'attesa' && m.chi === 'cli')
+				return { stato: 'ritiro', ritiroPerche: ev.perche, azioni: [] };
+			return resta(m);
 		}
 
 		case 'ritiro-esito': {
-			if (m.stato !== 'ritiro' && m.stato !== 'attesa' && m.stato !== 'parte') return resta(m);
-			const perche = m.ritiroPerche ?? 'ritira';
-			switch (ev.esito) {
-				case 'tolto':
-					if (m.stato !== 'ritiro') return resta(m);
-					return perche === 'parte'
-						? { stato: 'parte', azioni: [{ a: 'parte', passaggio: false, subito: true }] }
-						: esce([{ a: 'torna', perche }]);
-				case 'preso':
-					// la CLI lo aveva già letto: resta nella chat come letto, e la persona lo sa. Se il turno è finito lo ha cominciato lei (`started` lo adotta)
-					return {
-						stato: ctx.streaming ? 'presa' : m.stato === 'ritiro' ? 'attesa' : m.stato,
-						azioni: [
-							...(ctx.streaming ? ([{ a: 'preso', annuncio: false }] as Azione[]) : []),
-							{ a: 'avviso-tardi' },
-							...(m.stato === 'parte' ? ([{ a: 'chiudi-passaggio' }] as Azione[]) : [])
-						]
-					};
-				case 'chiuso':
-					// il processo non c'è più: la CLI non lo leggerà mai. Torna nel campo, con la frase di un errore che ha fermato l'AI
-					return esce([
-						{ a: 'torna', perche: 'errore' },
-						...(m.stato === 'parte' ? ([{ a: 'chiudi-passaggio' }] as Azione[]) : [])
-					]);
-				case 'senza-risposta':
-					// non si sa: non si dà per letto né per tolto. Resta com'era, e lo decide un evento (`started`, `cancelled`) o la fine del turno
-					if (perche === 'parte' && !ctx.streaming) return esce([{ a: 'torna', perche: 'errore' }]);
-					return {
-						stato: m.stato === 'ritiro' ? 'attesa' : m.stato,
-						// il turno è già finito e nessun evento verrà a deciderlo da solo: si aspetta che la CLI dica qualcosa, e se tace si chiede di nuovo (mai «in attesa» per sempre)
-						azioni: !ctx.streaming && m.chi === 'cli' ? [{ a: 'aspetta-la-cli' }] : []
-					};
-			}
-			return resta(m);
+			if (m.stato !== 'ritiro') return resta(m);
+			if (ev.esito === 'tolto') return esce([{ a: 'torna', perche: m.ritiroPerche ?? 'ritira' }]);
+			// la CLI lo aveva già letto: resta nella chat come letto, e la persona lo sa. Se il turno è finito lo ha cominciato lei (`started` lo adotta)
+			return {
+				stato: ctx.streaming ? 'presa' : 'ritiro',
+				ritiroPerche: m.ritiroPerche,
+				azioni: [...(ctx.streaming ? ([{ a: 'preso', annuncio: false }] as Azione[]) : []), { a: 'avviso-tardi' }]
+			};
 		}
 
 		case 'consegna': {
 			const inVolo = { ...m, inVolo: undefined };
-			if (ev.esito === 'errore') return esce([{ a: 'torna', perche: 'ritira' }]);
-			if (ev.esito === 'no-turn')
-				// la CLI non lo prende: il turno è appena finito, o non ha la sua fila. Aspetta come quelli delle altre CLI
-				return { ...resta(inVolo), azioni: [{ a: 'alla-chat' }] };
-			// `queued`: la CLI lo ha in fila. Se intanto la persona ha fermato (o il turno è finito fermato) non deve restarci: si toglie, e solo quando è tolto si dice «tornato»
-			if (m.daTornare)
-				return {
-					stato: 'ritiro',
-					ritiroPerche: m.daTornare,
-					azioni: [{ a: 'chiedi-ritiro' }]
-				};
-			if (ctx.interrupting || ctx.smontata)
-				return {
-					stato: 'ritiro',
-					ritiroPerche: 'ferma',
-					azioni: [{ a: 'chiedi-ritiro' }]
-				};
-			return resta(inVolo);
+			switch (ev.esito) {
+				case 'errore':
+					// la riga non è arrivata alla CLI: nessuno lo leggerà. Torna nel campo (con la frase del perché, se ce n'era uno)
+					return esce([
+						{ a: 'torna', perche: m.stato === 'ritiro' ? (m.ritiroPerche ?? 'errore') : 'errore' },
+						...passaggio(m)
+					]);
+				case 'taken':
+					// Codex: è dentro il turno, letto subito
+					return esce([{ a: 'preso-subito' }, ...passaggio(m)]);
+				case 'no-turn': {
+					// non c'era un turno a cui darlo, e la CLI non lo ha: dopo «Ferma» o un errore torna nel campo (mai un turno nuovo partito da solo), se no è un invio come un altro
+					if (m.stato === 'ritiro') return esce([{ a: 'torna', perche: m.ritiroPerche ?? 'ritira' }]);
+					if (ctx.interrupting || ctx.errore)
+						return esce([{ a: 'torna', perche: ctx.errore ? 'errore' : 'ferma' }, ...passaggio(m)]);
+					// Codex: il turno è appena finito. Se la chat non lo sa ancora (la fine non è arrivata) aspetta come per le altre CLI; se no parte come un invio qualunque
+					if (m.subito)
+						return ctx.streaming
+							? { ...resta(inVolo), azioni: [{ a: 'alla-chat' }] }
+							: esce([{ a: 'parte', passaggio: false, subito: true }, ...passaggio(m)]);
+					// Claude: la CLI non ha la sua fila (o il turno è appena finito): lo tiene la chat, come per le altre CLI
+					return m.stato === 'parte'
+						? {
+								stato: 'parte',
+								azioni: [
+									{ a: 'alla-chat' },
+									ctx.streaming ? { a: 'ferma-e-passa' } : { a: 'parte', passaggio: false, subito: true }
+								]
+							}
+						: { ...resta(inVolo), azioni: [{ a: 'alla-chat' }] };
+				}
+				case 'queued':
+					// la CLI lo ha in fila. Se intanto la persona ha chiesto di toglierlo o di fermare, lo si toglie adesso che la CLI lo conosce
+					if (m.stato === 'ritiro') return { ...resta(inVolo), azioni: [{ a: 'chiedi-ritiro' }] };
+					if (m.stato === 'parte' && m.ora)
+						return { ...resta({ ...inVolo, ora: undefined }), azioni: [{ a: 'manda-subito' }] };
+					return resta(inVolo);
+			}
+			return resta(m);
 		}
 
 		case 'turno-finito': {
-			if (ctx.smontata) return resta(m);
 			if (ev.fine === 'bene') {
 				if (ev.ruolo !== 'primo') return resta(m);
-				return m.chi === 'chat'
-					? resta(m, [{ a: 'parte', passaggio: false }])
-					: resta(m, [{ a: 'aspetta-la-cli' }]);
+				return m.chi === 'chat' ? resta(m, [{ a: 'parte', passaggio: false }]) : resta(m);
 			}
-			// fermato o con un errore. Un ritiro già chiesto lo decide la risposta della CLI; chi sta dietro al messaggio scelto aspetta il turno nuovo
-			if (m.stato === 'ritiro' || ev.ruolo === 'dietro') return resta(m);
-			const perche = ev.fine === 'errore' ? 'errore' : 'ferma';
-			if (ev.ruolo === 'scelto' && m.stato === 'parte')
-				return resta(m, [{ a: 'parte', passaggio: true }]);
-			if (ev.ruolo === 'dopo-ferma')
-				return m.chi === 'chat' && !m.inVolo
-					? resta(m, [{ a: 'parte', passaggio: false }])
-					: resta(m);
-			// lo steer è in volo: la CLI potrebbe averlo in fila fra poco. Non si dice «tornato nel campo» finché non si sa se è davvero tolto
-			if (m.chi === 'cli' && m.inVolo) return { ...resta(m), daTornare: perche };
+			// fermato o con un errore. Quello che la CLI aveva in fila lo toglie lei (`cancelled`); il messaggio scelto da «Ferma e manda ora» parte; chi sta dietro aspetta il turno nuovo
+			if (m.chi === 'cli' || m.stato === 'ritiro' || ev.ruolo === 'dietro') return resta(m);
+			const perche = ev.fine === 'errore' ? 'errore' : ev.fine === 'domanda' ? 'domanda' : 'ferma';
+			if (ev.ruolo === 'scelto' && m.stato === 'parte') return resta(m, [{ a: 'parte', passaggio: true }]);
+			if (ev.ruolo === 'dopo-ferma') return resta(m, [{ a: 'parte', passaggio: false }]);
 			return esce([{ a: 'torna', perche }]);
-		}
-
-		case 'cli-silenziosa': {
-			if (m.chi !== 'cli' || m.stato !== 'attesa' || ctx.streaming || ctx.smontata) return resta(m);
-			// il turno è finito e la CLI non lo ha cominciato: si chiede se lo ha ancora in fila. Tolto, parte come turno nuovo; senza risposta o a processo chiuso torna nel campo
-			return { stato: 'ritiro', ritiroPerche: 'parte', azioni: [{ a: 'chiedi-ritiro' }] };
 		}
 	}
 }

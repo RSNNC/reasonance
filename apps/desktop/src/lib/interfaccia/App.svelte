@@ -472,6 +472,7 @@
 					attesaTornata={store.current?.attesaTornata}
 					onAttesaTornataDetta={() => store.attesaTornataDetta(id)}
 					onAttese={(t) => store.setAttese(id, t)}
+					onRestituisci={(t) => store.rimettiNellaBozza(id, t)}
 					progetti={finestra.progetti}
 					statoProgetto={finestra.statoProgetto}
 					documenti={finestra.documentiNellaCartella}

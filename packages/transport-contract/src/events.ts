@@ -210,6 +210,8 @@ export interface MessageEvent extends BaseEvent {
 	readonly type: 'message';
 	readonly messageId: string;
 	readonly state: 'queued' | 'started' | 'completed' | 'cancelled';
+	/** `processo-chiuso`: non lo dice la CLI, lo dice l'adattatore perché il processo è finito e non leggerà mai un messaggio che aveva in fila (`cancelled`). */
+	readonly motivo?: 'processo-chiuso';
 }
 
 /** Fine turno. */

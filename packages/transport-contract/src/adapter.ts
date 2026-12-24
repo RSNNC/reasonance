@@ -92,13 +92,12 @@ export interface MidTurnMessage {
 export type MidTurnOutcome = 'queued' | 'taken' | 'no-turn';
 
 /**
- * Com'è andato il ritiro di un messaggio dalla fila della CLI (#396). Quattro cose diverse, che chi chiama non deve confondere:
+ * Com'è andato il ritiro di un messaggio dalla fila della CLI (#396). Non c'è un tempo che lo decida: la risposta arriva con gli eventi della CLI, o con la fine del processo.
  * - `taken`: la CLI lo aveva già letto (`started`): non si può togliere, il messaggio è nel lavoro;
  * - `removed`: la CLI lo ha tolto dalla fila (`cancelled`): non partirà;
- * - `no-answer`: la CLI non ha risposto in tempo: non si sa se lo ha letto, tolto o ancora in fila;
- * - `closed`: il processo non c'è più (o non c'era un processo a cui chiedere): la CLI non lo leggerà mai.
+ * - `closed`: il processo non c'è più (o non c'era un processo a cui chiedere): la CLI non lo leggerà mai, come se lo avesse tolto.
  */
-export type WithdrawOutcome = 'taken' | 'removed' | 'no-answer' | 'closed';
+export type WithdrawOutcome = 'taken' | 'removed' | 'closed';
 
 export type AgentEventListener = (event: AgentEvent) => void;
 export type Unsubscribe = () => void;
@@ -117,10 +116,14 @@ export interface Adapter {
 	 * l'utente può continuare a scrivere nella stessa conversazione. È il «Ferma»
 	 * dell'UI, l'equivalente di Esc/Ctrl+C in Claude Code.
 	 *
+	 * `sendNow` (#396): «Ferma e manda ora» su un messaggio che la CLI ha in fila: la CLI ferma il turno e comincia lei quel messaggio (`started`); gli altri restano in fila.
 	 * `dropQueued` (#396): ferma anche i messaggi che la CLI tiene in fila, che altrimenti partirebbero da soli come turno nuovo; la
 	 * chat li rimette nel campo. Le CLI che non tengono una fila (le altre) lo ignorano.
 	 */
-	interrupt(sessionId: string, options?: { readonly dropQueued?: boolean }): Promise<void>;
+	interrupt(
+		sessionId: string,
+		options?: { readonly dropQueued?: boolean; readonly sendNow?: string }
+	): Promise<void>;
 	/** Che cosa farebbe adesso la CLI di questa sessione con un messaggio scritto mentre lavora (#396). Assente = `after-turn`. */
 	midTurn?(sessionId: string | undefined): MidTurnMode;
 	/**

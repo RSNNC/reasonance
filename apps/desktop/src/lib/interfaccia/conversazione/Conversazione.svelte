@@ -104,6 +104,7 @@
 		onPersist,
 		onDraft,
 		onAttese,
+		onRestituisci,
 		onPickFolder,
 		onScegliCartella,
 		onLocalServer,
@@ -143,6 +144,8 @@
 		onAttesaTornataDetta?: () => void;
 		/** I messaggi in attesa di adesso, per salvarli con la chat finché aspettano (#396). */
 		onAttese?: (testi: string[]) => void;
+		/** I messaggi in attesa tornano nel campo: i testi vanno subito nella bozza della chat (#396). */
+		onRestituisci?: (testi: string[]) => void;
 		/** I progetti della persona (Dove lavoriamo, le tessere della casa). */
 		progetti?: readonly Progetto[];
 		/** Che cosa mostra il risultato del progetto prima della prima domanda (#426): la figurina del telefono lo dice. */

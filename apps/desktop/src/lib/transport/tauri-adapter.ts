@@ -73,8 +73,8 @@ export interface TauriBridge {
 		/** Il messaggio è scritto mentre l'AI lavora (#396): l'id con cui Claude Code lo nomina negli eventi della sua fila. */
 		messageId?: string
 	): Promise<void>;
-	/** Interrompe il turno in corso (control-line `interrupt`) lasciando vivo il processo. `dropQueued` (#396): ferma anche la fila. */
-	interrupt(sessionId: string, dropQueued?: boolean): Promise<void>;
+	/** Interrompe il turno in corso (control-line `interrupt`) lasciando vivo il processo. `dropQueued` (#396): ferma anche la fila. `sendNow`: la CLI comincia da sola quel messaggio della sua fila. */
+	interrupt(sessionId: string, dropQueued?: boolean, sendNow?: string): Promise<void>;
 	/** Toglie dalla fila di Claude Code un messaggio non ancora letto (#396). `false` = non c'è un processo a cui chiederlo. */
 	cancelMessage?(sessionId: string, messageId: string): Promise<boolean>;
 	/** Un messaggio scritto mentre Codex lavora (#396): entra nel turno in corso. `false` = non c'era un turno a cui darlo. */
@@ -123,8 +123,12 @@ export const tauriBridge: TauriBridge = {
 			documents: documents ?? [],
 			messageId: messageId ?? null
 		}),
-	interrupt: (sessionId, dropQueued) =>
-		invoke('agent_interrupt', { sessionId, dropQueued: dropQueued ?? false }),
+	interrupt: (sessionId, dropQueued, sendNow) =>
+		invoke('agent_interrupt', {
+			sessionId,
+			dropQueued: dropQueued ?? false,
+			...(sendNow ? { sendNow } : {})
+		}),
 	cancelMessage: (sessionId, messageId) =>
 		invoke<boolean>('agent_cancel_message', { sessionId, messageId }),
 	steer: (sessionId, text, images, cwd) =>
@@ -162,8 +166,6 @@ interface TauriAdapterOptions {
 	readonly midTurn?: MidTurnMode;
 }
 
-/** Quanto si aspetta che Claude Code risponda a «Ritira» con `cancelled` (o `started`, se lo aveva già preso). */
-const ATTESA_RITIRO = 4000;
 
 interface SessionState {
 	readonly parser: StreamJsonParser;
@@ -335,7 +337,10 @@ export class TauriAdapter implements Adapter {
 	 * il processo del turno — l'exit che segue emette `done cancelled` e il turno dopo
 	 * riprende la stessa conversazione con `-r <uuid>` (sessione su disco).
 	 */
-	async interrupt(sessionId: string, options?: { readonly dropQueued?: boolean }): Promise<void> {
+	async interrupt(
+		sessionId: string,
+		options?: { readonly dropQueued?: boolean; readonly sendNow?: string }
+	): Promise<void> {
 		const state = this.sessions.get(sessionId);
 		if (state) state.interrupted = true;
 		if (this.interruptStyle === 'kill') {
@@ -343,7 +348,7 @@ export class TauriAdapter implements Adapter {
 			return;
 		}
 		// «Ferma» ferma anche i messaggi che la CLI tiene in fila (#396): altrimenti partirebbero da soli come turno nuovo
-		await this.bridge.interrupt(sessionId, options?.dropQueued === true);
+		await this.bridge.interrupt(sessionId, options?.dropQueued === true, options?.sendNow);
 	}
 
 	/**
@@ -379,8 +384,8 @@ export class TauriAdapter implements Adapter {
 	}
 
 	/**
-	 * Toglie dalla fila un messaggio non ancora letto (#396). Dice com'è andata, e sono quattro cose diverse (`WithdrawOutcome`): la CLI lo ha tolto (`cancelled`), lo aveva già
-	 * preso (`started`: non si ritira più), non ha risposto in `ATTESA_RITIRO` (non si sa), o il processo non c'è più. Solo la seconda vuol dire «già letto».
+	 * Toglie dalla fila un messaggio non ancora letto (#396). Non aspetta un tempo: chiede alla CLI e risponde quando lo dicono i suoi eventi, `cancelled` (tolto) o `started` (lo aveva
+	 * già preso, non si ritira più), o la fine del processo (non lo leggerà mai). Finché la CLI non dice niente, il messaggio resta com'è.
 	 */
 	async withdraw(sessionId: string, messageId: string): Promise<WithdrawOutcome> {
 		const state = this.sessions.get(sessionId);
@@ -391,7 +396,6 @@ export class TauriAdapter implements Adapter {
 		if (!state.infila.has(messageId)) return 'taken';
 		const esito = new Promise<WithdrawOutcome>((ok) => {
 			state.ritiri.set(messageId, ok);
-			setTimeout(() => ok('no-answer'), ATTESA_RITIRO);
 		});
 		let mandato = false;
 		try {
@@ -459,7 +463,21 @@ export class TauriAdapter implements Adapter {
 					});
 				}
 			}
-			// il processo non c'è più: chi aspettava la risposta a un ritiro la ha (non leggerà mai quel messaggio)
+			// il processo non c'è più: i messaggi che aveva in fila non li leggerà mai. È l'unico momento in cui un messaggio non confermato torna nel campo da solo (#396): lo si dice
+			// come lo direbbe la CLI, `cancelled`, perché chi ascolta lo tratti come ogni altro messaggio tolto dalla fila
+			for (const id of [...state.infila]) {
+				state.infila.delete(id);
+				state.tolti.add(id);
+				this.dispatch({
+					type: 'message',
+					id: `${sessionId}-exit-${id}`,
+					sessionId,
+					messageId: id,
+					state: 'cancelled',
+					motivo: 'processo-chiuso'
+				});
+			}
+			// chi aspettava la risposta a un ritiro la ha
 			for (const ok of state.ritiri.values()) ok('closed');
 			this.sessions.delete(sessionId);
 		}

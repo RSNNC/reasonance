@@ -22,8 +22,12 @@
  */
 import type { MessageEvent } from './events';
 
-/** Le capacità di `system/init` senza le quali la chat non si fida della coda della CLI: la fila e il suo ritiro. */
-export const CAPACITA_CODA = ['msg_lifecycle_v1', 'interrupt_cancel_queued_v1'] as const;
+/** Le capacità di `system/init` senza le quali la chat non si fida della coda della CLI: la fila, il suo ritiro, e «manda ora». Se ne manca una la fila la tiene Reasonance, mai un misto. */
+export const CAPACITA_CODA = [
+	'msg_lifecycle_v1',
+	'interrupt_cancel_queued_v1',
+	'interrupt_send_now_v1'
+] as const;
 
 /** La CLI dice di saper tenere in fila e ritirare un messaggio? `capabilities` è l'elenco di `system/init`. */
 export function codaDisponibile(capabilities: ReadonlySet<string>): boolean {

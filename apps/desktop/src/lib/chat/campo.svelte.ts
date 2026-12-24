@@ -153,28 +153,31 @@ export class Campo {
 				});
 				return;
 			}
-			const applica = () =>
-				untrack(() => {
-					// i messaggi in attesa che tornano (#396) stanno prima di ciò che la persona ha già cominciato a scrivere; il resto si accoda
-					if (testo)
-						this.valore = !this.valore
-							? testo
-							: prima
-								? testo + '\n\n' + this.valore
-								: this.valore + '\n\n' + testo;
-					if (avviso) this.avvisoRitorno = avviso;
-					if (img.length > 0 && !this.#p.canAttach)
-						this.#avvisoAllegati(
-							m.chat_campo_modello_non_legge_immagini({ elenco: chiLeggeLeImmagini() })
-						);
-					else for (const i of img) this.#aggiungiImmagine(i);
-					// i documenti di una richiesta che non è partita (#345) tornano allegati
-					for (const d of docs) this.#aggiungiDocumento(d);
-					if (!senzaFuoco) this.#agganci.fuocoInFondo?.(tornato ? { sfuma: true } : undefined);
-				});
-			if (tornato && this.#agganci.dopoIlMessaggio)
-				void this.#agganci.dopoIlMessaggio().then(applica);
-			else applica();
+			// Il testo, gli allegati e la frase entrano nel campo **subito** (#396, terzo giro): chi li ha rimessi li ha già messi anche nella bozza della chat, e lo stesso passo li porta qui.
+			// Il movimento (il fuoco che torna nel campo dopo che la riga se n'è andata) viene dopo e non porta dati
+			untrack(() => {
+				// i messaggi in attesa che tornano (#396) stanno prima di ciò che la persona ha già cominciato a scrivere; il resto si accoda
+				if (testo)
+					this.valore = !this.valore
+						? testo
+						: prima
+							? testo + '\n\n' + this.valore
+							: this.valore + '\n\n' + testo;
+				if (avviso) this.avvisoRitorno = avviso;
+				if (img.length > 0 && !this.#p.canAttach)
+					this.#avvisoAllegati(
+						m.chat_campo_modello_non_legge_immagini({ elenco: chiLeggeLeImmagini() })
+					);
+				else for (const i of img) this.#aggiungiImmagine(i);
+				// i documenti di una richiesta che non è partita (#345) tornano allegati
+				for (const d of docs) this.#aggiungiDocumento(d);
+			});
+			if (!senzaFuoco) {
+				const fuoco = () =>
+					untrack(() => this.#agganci.fuocoInFondo?.(tornato ? { sfuma: true } : undefined));
+				if (tornato && this.#agganci.dopoIlMessaggio) void this.#agganci.dopoIlMessaggio().then(fuoco);
+				else fuoco();
+			}
 		});
 		// Le Impostazioni sono una finestra sopra la domanda, che non rinasce: chiudendole si rilegge se il pacchetto voce
 		// c'è (scaricato o eliminato lì), o il microfono continuerebbe a dire «serve la voce».

@@ -952,15 +952,14 @@ impl Attore {
 			Scopo::Esterna(tx),
 		);
 		tokio::spawn(async move {
-			// un app-server che si blocca sullo steer non fa aspettare la pagina per sempre (come le richieste interne, `pompa`): scaduto il tempo il messaggio non è dato per preso,
-			// e la pagina lo rimette nel campo
-			let esito = match tokio::time::timeout(ATTESA_RICHIESTA, rx).await {
-				Ok(Ok(Ok(_))) => Ok(EsitoSteer::Preso),
+			// Nessun tempo (#396, terzo giro): lo steer si risolve con la risposta dell'app-server, o con il suo errore, o con la sua fine (il canale si chiude). La pagina tiene il
+			// messaggio finché una di queste non arriva
+			let esito = match rx.await {
+				Ok(Ok(_)) => Ok(EsitoSteer::Preso),
 				// «no active turn to steer», «expected active turn id … but found …»: il turno è finito, o non è più quello
-				Ok(Ok(Err(e))) if e.contains("no active turn") || e.contains("expected active turn id") => Ok(EsitoSteer::NessunTurno),
-				Ok(Ok(Err(e))) => Err(e),
-				Ok(Err(_)) => Err("l'app-server è uscito".to_string()),
-				Err(_) => Err("turn/steer: l'app-server non ha risposto in tempo".to_string()),
+				Ok(Err(e)) if e.contains("no active turn") || e.contains("expected active turn id") => Ok(EsitoSteer::NessunTurno),
+				Ok(Err(e)) => Err(e),
+				Err(_) => Err("l'app-server è uscito".to_string()),
 			};
 			let _ = risposta.send(esito);
 		});

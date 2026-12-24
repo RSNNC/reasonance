@@ -478,11 +478,17 @@ fn stop_in(sessions: &SessionMap, session_id: &str) {
 /// non-documentato/versionato: pin di versione e ri-verifica ad ogni upgrade della CLI.
 #[cfg(test)]
 fn interrupt_in(sessions: &SessionMap, session_id: &str) -> Result<(), String> {
-	interrupt_in_con(sessions, session_id, false)
+	interrupt_in_con(sessions, session_id, false, None)
 }
 
-/// Come `interrupt_in`; con `drop_queued` ferma anche la fila dei messaggi che Claude Code tiene (#396, `claude_coda.rs`): nessuno parte da solo.
-fn interrupt_in_con(sessions: &SessionMap, session_id: &str, drop_queued: bool) -> Result<(), String> {
+/// Come `interrupt_in`; con `drop_queued` ferma anche la fila dei messaggi che Claude Code tiene (#396, `claude_coda.rs`): nessuno parte da solo. Con `send_now` la CLI comincia lei
+/// quel messaggio della sua fila appena il turno è fermato.
+fn interrupt_in_con(
+	sessions: &SessionMap,
+	session_id: &str,
+	drop_queued: bool,
+	send_now: Option<&str>,
+) -> Result<(), String> {
 	let map = sessions.lock().unwrap();
 	let Some(proc) = map.get(session_id) else {
 		return Ok(());
@@ -494,7 +500,7 @@ fn interrupt_in_con(sessions: &SessionMap, session_id: &str, drop_queued: bool) 
 		return Ok(());
 	}
 	let rid = NEXT_CONTROL_ID.fetch_add(1, Ordering::Relaxed);
-	let line = crate::claude_coda::riga_interrupt(&format!("req-interrupt-{rid}"), drop_queued);
+	let line = crate::claude_coda::riga_interrupt(&format!("req-interrupt-{rid}"), drop_queued, send_now);
 	proc.turns
 		.send(WriterMsg::Control(line))
 		.map_err(|_| parola!("rust_agent_non_accetta_input"))
@@ -899,8 +905,11 @@ pub async fn agent_steer(
 		.1
 		.steer(&session_id, crate::codex_app_server::Steer { testo, immagini, allegati })
 		.await;
-	let preso = matches!(esito, Ok(crate::codex_app_server::EsitoSteer::Preso));
-	if !preso && let Some(c) = cartella {
+	// Le immagini di uno steer si tolgono a turno finito (`chiudi_il_turno`), come quelle del turno: un messaggio che l'app-server può ancora applicare le deve ritrovare. Si tolgono
+	// subito solo se l'app-server non l'ha nemmeno visto (il turno non c'era più) e quindi nessuno le terrà
+	if matches!(esito, Ok(crate::codex_app_server::EsitoSteer::NessunTurno))
+		&& let Some(c) = cartella
+	{
 		let _ = std::fs::remove_dir_all(c);
 	}
 	esito.map(|e| e == crate::codex_app_server::EsitoSteer::Preso)
@@ -938,6 +947,7 @@ pub fn agent_interrupt(
 	webview: tauri::Webview,
 	session_id: String,
 	drop_queued: Option<bool>,
+	send_now: Option<String>,
 	state: State<'_, AgentState>,
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
@@ -946,7 +956,7 @@ pub fn agent_interrupt(
 		return Ok(());
 	}
 	// `drop_queued` (#396): «Ferma» ferma anche i messaggi che Claude Code tiene in fila; la chat li rimette nel campo
-	interrupt_in_con(&state.0, &session_id, drop_queued.unwrap_or(false))
+	interrupt_in_con(&state.0, &session_id, drop_queued.unwrap_or(false), send_now.as_deref())
 }
 
 /// Cambia il modello della sessione viva dal turno che segue (#350), per le CLI che parlano il
@@ -2031,12 +2041,12 @@ mod tests {
 		start_agent_process("cat", &[], &[], "s1", "primo".into(), vec![], vec![], None, TurnStyle::ClaudeStreamJson, sessions.clone(), on_line)
 			.expect("spawn ok");
 		next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { .. })).await;
-		interrupt_in_con(&sessions, "s1", true).expect("ok");
+		interrupt_in_con(&sessions, "s1", true, None).expect("ok");
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { line } if line.contains("\"interrupt\""))).await;
 		let AgentLine::Stdout { line } = l else { unreachable!() };
 		let v: serde_json::Value = serde_json::from_str(&line).unwrap();
 		assert_eq!(v["request"]["cancel_queued"], true, "{line}");
-		interrupt_in_con(&sessions, "s1", false).expect("ok");
+		interrupt_in_con(&sessions, "s1", false, None).expect("ok");
 		let l = next_matching(&mut rx, |l| matches!(l, AgentLine::Stdout { line } if line.contains("req-interrupt"))).await;
 		let AgentLine::Stdout { line } = l else { unreachable!() };
 		let v: serde_json::Value = serde_json::from_str(&line).unwrap();
