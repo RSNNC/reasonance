@@ -9,7 +9,7 @@
 -->
 <script lang="ts">
 	import Icona from '../../aspetto/Icona.svelte';
-	import { esceInAltezzaIn, saleIn } from '../../aspetto/transizioni';
+	import { dissolviViaIn, esceInAltezzaIn, saleIn } from '../../aspetto/transizioni';
 	import type { MessaggioInAttesa } from '../../chat/turno.svelte';
 	import { ora as oraDi, quandoPreciso } from '../../chat/ore';
 	import Immagine from '../Immagine.svelte';
@@ -47,7 +47,7 @@
 		const parole = messaggio.testo.trim().split(/\s+/).filter(Boolean);
 		return parole.slice(0, 5).join(' ') + (parole.length > 5 ? '…' : '');
 	});
-	const parte = $derived(messaggio.stato === 'parte');
+	const parte = $derived(messaggio.stato !== 'attesa');
 	const quando = $derived(
 		modo === 'next-step'
 			? m.chat_attesa_fine_passo({ nome: nomeAi })
@@ -57,8 +57,15 @@
 
 	// l'ora e il disegno: come la riga dell'esito, il segno è un anello fermo (un messaggio che aspetta non lavora)
 	const ora = $derived(oraDi(messaggio.at));
+	// «Ferma e manda ora»: il messaggio sfuma sul posto insieme al passo del turno fermato; gli altri si chiudono
+	// La presa: nello stesso istante in cui se ne va (non si vede più: `visibility`), il messaggio che c'era già nascosto prende il suo posto sopra il passo (`MessaggioPreso`);
+	// il suo posto si chiude in `--t-breve` mentre l'altro sale, e la chat non si accorcia di colpo (il disegno chiude la riga di stato mentre il messaggio sale)
 	const uscita = (nodo: Element) =>
-		esceInAltezzaIn(nodo, { tempo: inUscita === 'preso' ? '--t-rapido' : '--t-breve' });
+		messaggio.stato === 'presa-via'
+			? esceInAltezzaIn(nodo, { tempo: '--t-breve' })
+			: messaggio.stato === 'parte'
+				? dissolviViaIn(nodo, { tempo: '--t-rapido' })
+				: esceInAltezzaIn(nodo, { tempo: inUscita === 'preso' ? '--t-rapido' : '--t-breve' });
 </script>
 
 <svelte:element
@@ -66,6 +73,12 @@
 	class={['attesa', fila && 'turno attesa--fila']}
 	data-ultima={ultima || undefined}
 	data-attesa={messaggio.id}
+	data-presa={messaggio.stato === 'presa'
+		? 'riga'
+		: messaggio.stato === 'presa-via'
+			? 'via'
+			: undefined}
+	hidden={messaggio.nascosto || undefined}
 	in:saleIn={{ tempo: '--t-medio' }}
 	out:uscita
 	onoutrostart={(e: Event) => {
@@ -119,3 +132,16 @@
 		</div>
 	</div>
 </svelte:element>
+
+<style>
+	/* La presa (#396, `percorso-v1.8.47`): la riga di stato sfuma in `--t-rapido` mentre il passo sfuma; il testo del messaggio resta, e sale al suo posto subito dopo */
+	.attesa[data-presa] > :global(.attesa__sotto) {
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity var(--t-rapido) var(--curva-sfuma-via);
+	}
+	/* il messaggio è salito: questo posto non si vede più, e si chiude in `--t-breve` */
+	.attesa[data-presa='via'] {
+		visibility: hidden;
+	}
+</style>

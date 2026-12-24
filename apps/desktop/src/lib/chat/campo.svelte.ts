@@ -31,6 +31,7 @@ import {
 } from './attachments';
 import { chiLeggeLeImmagini } from './modelSelection';
 import { ui } from '../lavoro/stato.svelte';
+import { durata } from '../aspetto/movimento';
 import { m } from '../paraglide/messages.js';
 
 /** Ciò che il campo riceve dalla conversazione. Si leggono sempre da qui: con i getter restano vivi. */
@@ -103,6 +104,7 @@ export class Campo {
 	avvisoRitorno = $state('');
 
 	#timerAllegati: ReturnType<typeof setTimeout> | undefined;
+	#timerAvviso: ReturnType<typeof setTimeout> | undefined;
 	#timerVoce: ReturnType<typeof setTimeout> | undefined;
 	#togliTrascina: (() => void) | undefined;
 	#togliSilenzio: (() => void) | undefined;
@@ -125,11 +127,28 @@ export class Campo {
 			const testo = composerDraft.text;
 			const img = composerDraft.images;
 			const docs = composerDraft.documenti;
-			if (!testo && img.length === 0 && docs.length === 0) return;
+			const soloAvviso = composerDraft.soloAvviso;
+			if (!testo && img.length === 0 && docs.length === 0 && !(soloAvviso && composerDraft.avviso))
+				return;
 			const prima = composerDraft.prima;
 			const avviso = composerDraft.avviso;
+			const senzaFuoco = composerDraft.senzaFuoco;
 			const tornato = prima;
 			composerDraft.set('', []);
+			if (soloAvviso) {
+				// solo una frase sotto il campo: sta lì qualche secondo e se ne va (o quando la persona scrive)
+				untrack(() => {
+					this.avvisoRitorno = avviso;
+					clearTimeout(this.#timerAvviso);
+					this.#timerAvviso = setTimeout(
+						() => {
+							if (this.avvisoRitorno === avviso) this.avvisoRitorno = '';
+						},
+						durata('--t-avviso')
+					);
+				});
+				return;
+			}
 			const applica = () =>
 				untrack(() => {
 					// i messaggi in attesa che tornano (#396) stanno prima di ciò che la persona ha già cominciato a scrivere; il resto si accoda
@@ -147,7 +166,7 @@ export class Campo {
 					else for (const i of img) this.#aggiungiImmagine(i);
 					// i documenti di una richiesta che non è partita (#345) tornano allegati
 					for (const d of docs) this.#aggiungiDocumento(d);
-					this.#agganci.fuocoInFondo?.(tornato ? { sfuma: true } : undefined);
+					if (!senzaFuoco) this.#agganci.fuocoInFondo?.(tornato ? { sfuma: true } : undefined);
 				});
 			if (tornato && this.#agganci.dopoIlMessaggio)
 				void this.#agganci.dopoIlMessaggio().then(applica);

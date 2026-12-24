@@ -11,7 +11,8 @@
  * Si crea mentre la schermata nasce (una conversazione per chat, come prima: la schermata si rimonta a ogni chat), poi
  * `collega()` durante l'inizializzazione e `ascolta()` al montaggio.
  */
-import { untrack } from 'svelte';
+import { tick, untrack } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
 import type {
 	Adapter,
 	AgentEvent,
@@ -89,7 +90,7 @@ import {
 import { profili } from '../transport/profili.svelte';
 import { finita, poco, quota, type FinestraQuota } from '../transport/quota.svelte';
 import { ricetta, ritirata } from '../transport/recipes';
-import { passi as passiDi, fileToccati, type CambioInStoria } from './lavoro';
+import { passi as passiDi, fileToccati, durataInParole, type CambioInStoria } from './lavoro';
 import { cambioDiModello as cambioFra } from './linea';
 import { identita, nomeConAccount, nomeDelModello, nomeModello, NESSUNA } from '../transport/ai';
 import { ui } from '../lavoro/stato.svelte';
@@ -201,6 +202,15 @@ export interface AgganciTurno {
 	 * il turno nuovo non nasce mentre il passo di prima sta ancora sfumando. Senza, parte subito.
 	 */
 	dopoLEsito?: () => Promise<void>;
+	/**
+	 * «Ferma e manda ora» (#396): il passo che finisce e il messaggio che se ne va sfumano insieme (`--t-rapido`); il turno nuovo comincia dopo di loro, senza aspettare l'esito
+	 * (che sale intanto). La schermata dice quando.
+	 */
+	dopoIlPassaggio?: () => Promise<void>;
+	/** La presa (#396): la riga di stato del messaggio in attesa con questo id ha finito di sfumare (con il passo, che sfuma alla stessa maniera). */
+	dopoLaRiga?: (idAttesa: string) => Promise<void>;
+	/** Dove sta adesso, sullo schermo, il messaggio in attesa con questo id (la cima, in pixel della finestra); `undefined` se non si vede. Per la presa (#396). */
+	postoDelMessaggio?: (id: string) => number | undefined;
 }
 
 /**
@@ -223,12 +233,14 @@ export interface MessaggioInAttesa {
 	 * quando il turno finisce).
 	 */
 	chi: 'cli' | 'chat';
-	/** `parte`: «Ferma e manda ora» l'ha scelto, parte appena il turno è fermato. */
-	stato: 'attesa' | 'parte';
+	/** `parte`: «Ferma e manda ora» l'ha scelto, parte appena il turno è fermato. `ritira`: «Ritira» ha chiesto alla CLI di toglierlo dalla fila e aspetta la sua risposta. `presa`: l'AI l'ha letto, e la riga sfuma prima che il messaggio salga; `presa-via`: il messaggio è salito, e questo posto, che non si vede più, si chiude. */
+	stato: 'attesa' | 'parte' | 'ritira' | 'presa' | 'presa-via';
 	/** La domanda del turno a cui aspetta (l'id del suo messaggio): la conversazione lo mette sotto quel turno. */
 	turno: string;
 	/** Scritto dopo «Ferma», mentre il turno si chiudeva: non torna nel campo, parte appena il turno è chiuso. */
 	dopoFerma?: true;
+	/** Aspetta il turno nuovo di «Ferma e manda ora» (#396): fino a che non c'è non si vede, per non stare sopra l'esito del turno fermato. */
+	nascosto?: true;
 }
 
 /** La conferma di un ritorno a prima di una risposta, o dell'annullamento del suo ritorno `k` (#353, #381). */
@@ -348,6 +360,20 @@ export class Turno {
 	 * («Claude lo legge appena finisce questo passo»).
 	 */
 	modoMentreLavora = $state<MidTurnMode>('after-turn');
+	/**
+	 * «Ferma e manda ora» (#396, `percorso-v1.8.47`, `inPassaggio` del disegno): dal momento in cui il turno è fermato fino a quando il turno del messaggio scelto è
+	 * cominciato la persona è «al lavoro» lo stesso: il campo tiene «Ferma» e il suo invito, e non dice per un istante che nessuno lavora.
+	 */
+	inPassaggio = $state(false);
+	/** La domanda del turno che è nato da «Ferma e manda ora»: arriva sfumando, al posto del messaggio che se n'è andato, senza salire. */
+	passaggioDomanda = $state<string | undefined>(undefined);
+	/**
+	 * La presa (#396, `percorso-v1.8.47`): quando l'AI legge un messaggio la riga di stato e il passo sfumano (`--t-rapido`), poi il messaggio sale al suo posto sopra il passo
+	 * e il passo ricompare sotto. Finché la riga sfuma il blocco `preso` della risposta c'è ma non si vede: il suo id sta qui.
+	 */
+	presiInAttesaDiSalire = $state.raw<string[]>([]);
+	/** Da dove sale ogni messaggio preso: la cima che aveva «in attesa», in pixel della finestra. Lo legge il blocco `preso` quando si vede. */
+	presaDa = new SvelteMap<string, number>();
 	copiedId = $state('');
 	readingId = $state('');
 	/** La cartella scelta per la chat: un progetto della persona, una nuova, o una che c'è già (#194). */
@@ -373,6 +399,11 @@ export class Turno {
 	#domandaDelTurno: string | undefined;
 	/** «Ferma e manda ora» ha scelto questo messaggio: appena il turno è fermato parte lui (#396). */
 	#mandaOra: string | undefined;
+	/** Le risposte che «Ferma e manda ora» ha fermato: l'esito dice «Fermato dopo N secondi» e il messaggio che parte, e non anche ciò che resta dei file (un annuncio solo). */
+	#fermatePerManda: string[] = [];
+	/** Dopo un errore i messaggi in fila sono tornati nel campo: un turno che la CLI ha cominciato da sola con uno di loro non si mostra (#396). */
+	#scartaIlTurnoDellaCli = false;
+	#passaggioTimer: ReturnType<typeof setTimeout> | undefined;
 	/** Gli eventi arrivati mentre il turno nuovo di un messaggio in attesa non è ancora in vista (#396): si applicano dopo, nell'ordine. */
 	#trattieni = false;
 	/** `system/init` è arrivato per il processo di adesso: la CLI ha detto che cosa sa fare con la sua fila (#396). */
@@ -1420,6 +1451,12 @@ export class Turno {
 
 	#handleEvent(e: AgentEvent): void {
 		if (this.#lastSessionId && e.sessionId !== this.#lastSessionId) return;
+		// il turno finito con un errore (il limite d'uso) ha lasciato nella fila di Claude Code dei messaggi, che sono tornati nel campo: se la CLI ne aveva già cominciato uno
+		// da sola, il suo turno non è di nessuno e finisce interrotto da noi. Ciò che dice, fino alla sua fine, non si mostra (era la seconda scheda d'errore, #396)
+		if (this.#scartaIlTurnoDellaCli && !this.streaming) {
+			if (e.type === 'done') this.#scartaIlTurnoDellaCli = false;
+			return;
+		}
 		this.#ultimaNotizia = Date.now();
 		if (this.paused || this.#trattieni) {
 			this.#buffer.push(e);
@@ -1951,6 +1988,8 @@ export class Turno {
 		if (punto && risposta && ripristino.siPuo(cartella))
 			void this.#ricordaIlPunto(risposta, cartella, punto);
 		this.#dopoIlTurno();
+		// «Ferma e manda ora»: l'esito dice già il messaggio che parte, e non ripete ciò che resta dei file
+		if (this.#mandaOra && risposta) this.#fermatePerManda.push(risposta.id);
 		// ciò che la persona ha scritto mentre l'AI lavorava e non è stato preso: parte, o torna nel campo (#396)
 		this.#sistemaLeAttese();
 	}
@@ -2235,14 +2274,18 @@ export class Turno {
 		docs: DocAttachment[] = [],
 		opts?: {
 			dettato?: boolean;
+			/** Il turno nasce da «Ferma e manda ora» (#396): arriva sfumando al posto del messaggio che se n'è andato. */
+			passaggio?: boolean;
 			/** Le parti della pagina indicate con «Indica una parte» (D4): i nomi si vedono nella domanda; il contesto
 			 *  (i selettori, il testo) e le foto delle parti vanno solo all'AI, davanti alla domanda: le foto non entrano
 			 *  nel turno (sono quasi trasparenti: nel turno erano un quadrato vuoto, c P2). */
 			parti?: { nomi: string[]; contesto: string; immagini?: ImageAttachment[]; ricordo?: unknown };
 		}
 	): Promise<void> => {
-		// mentre l'AI lavora il campo resta aperto (#396): il messaggio aspetta, o entra nel lavoro, secondo la CLI
-		if (this.streaming) return this.#mentreLavora(prompt, images, docs, opts);
+		// mentre l'AI lavora il campo resta aperto (#396): il messaggio aspetta, o entra nel lavoro, secondo la CLI. Fra il turno fermato e quello di «Ferma e manda ora» il
+		// campo è ancora «al lavoro»: ciò che si scrive adesso aspetta il turno nuovo
+		if (this.streaming || (this.inPassaggio && !opts?.passaggio))
+			return this.#mentreLavora(prompt, images, docs, opts);
 		const p = this.#p;
 		const messages = this.messages;
 		// il passaggio a un'altra AI che sta scrivendo il file (di solito è un attimo): la richiesta parte quando la chat è pronta (#345)
@@ -2349,6 +2392,7 @@ export class Turno {
 		this.#interrompiPerLaDomanda = false;
 		this.#haChiesto = false;
 		this.#avvisatoAlSistema = false;
+		this.#scartaIlTurnoDellaCli = false;
 		this.turnStatus = '';
 		this.#interrupting = false;
 		this.#streamBlocks.clear();
@@ -2359,6 +2403,16 @@ export class Turno {
 		this.#buffer = [];
 		this.paused = false;
 		this.streaming = true;
+		if (opts?.passaggio) {
+			this.passaggioDomanda = idDomanda;
+			this.#chiudiIlPassaggio();
+			// chi aspettava il turno nuovo ora sta sotto di lui, e si vede
+			this.messaggiInAttesa = this.messaggiInAttesa.map((x) => {
+				if (!x.nascosto) return x;
+				const { nascosto: _tolto, ...resto } = x;
+				return { ...resto, turno: idDomanda };
+			});
+		}
 		if (!this.#lastSessionId) this.#initVisto = false; // un processo nuovo: la sua riga `system/init` non è ancora arrivata
 		this.#aggiornaModo(); // l'invito del campo dice che cosa farà la CLI di un messaggio scritto adesso (#396)
 		turnoInizia(); // il motore audio si sveglia adesso, dentro il gesto dell'invio, per il suono di fine
@@ -2702,13 +2756,21 @@ export class Turno {
 			chi: 'chat',
 			stato: 'attesa',
 			turno: this.#domandaDelTurno ?? '',
-			...(this.#interrupting ? { dopoFerma: true as const } : {})
+			// scritto mentre il turno si chiude («Ferma»): parte appena è chiuso. Scritto nel passaggio di «Ferma e manda ora» il turno è già chiuso: aspetta quello nuovo, sotto di
+			// lui, e fino a che non c'è non si vede
+			...(this.inPassaggio
+				? { nascosto: true as const }
+				: this.#interrupting
+					? { dopoFerma: true as const }
+					: {})
 		};
 		// il processo non c'è ancora (il turno sta partendo), non ha ancora detto che cosa sa fare (`system/init`) o il turno si sta chiudendo: lo tiene la chat, e appena si sa
 		// si dà alla CLI che lo sa prendere (`#consegnaLeAttese`). Se uno aspetta già così, anche i successivi: la fila della CLI deve avere l'ordine in cui sono stati scritti
 		const inConsegna = this.messaggiInAttesa.some((x) => x.chi === 'chat' && !x.dopoFerma);
 		const modo =
-			this.#interrupting || this.#avvioInCorso || inConsegna ? 'after-turn' : this.#calcolaModo();
+			this.#interrupting || this.inPassaggio || this.#avvioInCorso || inConsegna
+				? 'after-turn'
+				: this.#calcolaModo();
 		if (modo === 'immediate') return this.#subito(a);
 		if (modo === 'next-step') a.chi = 'cli';
 		this.messaggiInAttesa = [...this.messaggiInAttesa, a];
@@ -2797,12 +2859,19 @@ export class Turno {
 	 * L'AI ha letto il messaggio (voce 12): sale nella risposta, nel punto in cui è entrato, e da lì è un messaggio come gli altri. Gli allegati che portava sono i
 	 * blocchi che lo seguono. `subito`: Codex lo ha letto senza aspettare (la riga «letto subito» sta lì per poco).
 	 */
-	#preso(a: MessaggioInAttesa, subito = false): void {
-		this.#togli(a.id);
+	#preso(a: MessaggioInAttesa, subito = false, senzaAnnuncio = false): void {
 		const risposta = this.#ensureAssistant();
+		const idBlocco = this.#nid();
+		// Claude: il messaggio non se ne va subito, la presa è un gesto (la riga sfuma, poi sale); Codex lo legge subito e il suo messaggio nasce sopra il passo
+		if (subito) this.#togli(a.id);
+		else {
+			this.#cambia(a.id, { stato: 'presa' });
+			this.presiInAttesaDiSalire = [...this.presiInAttesaDiSalire, idBlocco];
+			void this.#sali(a.id, idBlocco);
+		}
 		risposta.blocks.push({
 			kind: 'preso',
-			id: this.#nid(),
+			id: idBlocco,
 			testo: a.testo,
 			at: a.at,
 			...(a.parti?.nomi.length ? { parti: a.parti.nomi } : {}),
@@ -2815,6 +2884,8 @@ export class Turno {
 			this.annuncia(m.chat_attesa_annuncio_letto_subito({ nome: this.ai.nome }));
 			return;
 		}
+		// il ritiro arrivato tardi ha il suo annuncio («{nome} ha già letto il tuo messaggio. Resta nella chat.»)
+		if (senzaAnnuncio) return;
 		// l'annuncio è uno solo per i messaggi letti insieme (stesso passo)
 		if (!this.#presiDaDire.length) {
 			queueMicrotask(() => {
@@ -2832,12 +2903,30 @@ export class Turno {
 		this.#presiDaDire.push(a);
 	}
 
+	/**
+	 * La presa (voce 12, `percorso-v1.8.47`): la riga di stato e il passo sfumano in `--t-rapido`; poi il messaggio in attesa se ne va e quello preso, che c'era già nascosto, si
+	 * vede al suo posto sopra il passo e sale da dove stava (la sua cima di prima: `presaDa`). Mai due copie insieme.
+	 */
+	async #sali(idAttesa: string, idBlocco: string): Promise<void> {
+		// la riga e il passo sfumano in `--t-rapido`: si aspetta che la riga abbia finito (la schermata lo sa dalla transizione, non da un conto di millisecondi)
+		await this.#agganci.dopoLaRiga?.(idAttesa);
+		const cima = this.#agganci.postoDelMessaggio?.(idAttesa);
+		if (cima !== undefined) this.presaDa.set(idBlocco, cima);
+		// nello stesso fotogramma il messaggio preso si vede e il posto del messaggio in attesa non si vede più (ma c'è ancora: si chiude poi, in `--t-breve`)
+		if (this.#trova(idAttesa)) this.#cambia(idAttesa, { stato: 'presa-via' });
+		this.presiInAttesaDiSalire = this.presiInAttesaDiSalire.filter((x) => x !== idBlocco);
+		this.version++;
+		await tick();
+		this.#togli(idAttesa);
+	}
+
 	/** Ciò che Claude Code dice di un messaggio che teneva in fila (`message`): lo ha preso, è tolto dalla fila, o lo ha cominciato da sola. */
 	#laCliDiceDelMessaggio(e: MessageEvent): void {
 		const a = this.#trova(e.messageId);
 		if (!a || a.chi !== 'cli') return;
 		if (e.state === 'started') {
-			if (this.streaming) this.#preso(a);
+			// «Ritira» è arrivato dopo che la CLI l'aveva letto: l'annuncio è quello del ritiro tardivo, non «ha letto il tuo messaggio»
+			if (this.streaming) this.#preso(a, false, a.stato === 'ritira');
 			else void this.#adotta(a); // il turno era finito: la CLI ha cominciato da sola quello del messaggio
 		} else if (e.state === 'cancelled' && !this.#interrupting) {
 			// tolto dalla fila senza che la persona l'abbia chiesto: non parte più, e tornerebbe a aspettare per sempre
@@ -2851,13 +2940,35 @@ export class Turno {
 		if (!a || a.stato !== 'attesa') return;
 		const sessione = this.#lastSessionId;
 		if (a.chi === 'cli' && sessione) {
-			void this.#p.adapter.withdraw?.(sessione, a.id).then((tolto) => {
-				// la CLI lo aveva già letto un attimo prima: non si può più togliere. La storia dice il vero: l'AI l'ha letto, e sta nella risposta
-				if (!tolto && this.streaming) this.#preso(a);
-			});
+			// Claude Code risponde in un attimo: `cancelled` (è tolto dalla fila) o `started` (l'aveva già letto). Fino ad allora i comandi si spengono, e il testo non
+			// torna nel campo: se la CLI l'ha già letto non si ritira, e non deve stare due volte (nel campo e nella chat)
+			this.#cambia(id, { stato: 'ritira' });
+			void this.#ritiraDallaCli(a, sessione);
+			return;
 		}
 		this.#tornaNelCampo([a], 'ritira');
 	};
+
+	async #ritiraDallaCli(a: MessaggioInAttesa, sessione: string): Promise<void> {
+		let tolto: boolean;
+		try {
+			tolto = (await this.#p.adapter.withdraw?.(sessione, a.id)) ?? true;
+		} catch {
+			// la richiesta non è arrivata: il messaggio è ancora nella fila della CLI? Non si sa; si tratta come ritirato, come se la persona lo avesse tolto
+			tolto = true;
+		}
+		const ancora = this.#trova(a.id);
+		if (tolto) {
+			if (ancora) this.#tornaNelCampo([ancora], 'ritira');
+			return;
+		}
+		// la CLI lo aveva già letto un attimo prima: non si può più togliere. Resta nella chat, come letto, e non torna nel campo; sotto il campo una frase dice perché
+		if (ancora && this.streaming) this.#preso(ancora, false, true);
+		else if (ancora) this.#cambia(a.id, { stato: 'attesa' });
+		const nome = this.ai.nome;
+		composerDraft.avvisa(m.chat_attesa_ritira_tardi({ nome }));
+		this.annuncia(m.chat_attesa_annuncio_ritira_tardi({ nome }));
+	}
 
 	/**
 	 * «Ferma e manda ora» (voce 7): ferma il passo in corso e manda questo messaggio appena il turno è fermato. Con Claude Code la fila si svuota (`ferma`) e il
@@ -2868,8 +2979,21 @@ export class Turno {
 		if (!a || a.stato !== 'attesa') return;
 		this.#cambia(id, { stato: 'parte' });
 		this.#mandaOra = id;
+		// fino a che il turno nuovo non è cominciato il campo resta «al lavoro» (`inPassaggio`); se non comincia (un guasto), dopo un po' si arrende
+		this.inPassaggio = true;
+		clearTimeout(this.#passaggioTimer);
+		this.#passaggioTimer = setTimeout(() => (this.inPassaggio = false), 15_000);
 		await this.ferma();
 	};
+
+	/** La persona ha lasciato la chat mentre l'AI lavorava: la CLI si è fermata, e i messaggi in attesa restano alla chat (#396). */
+	get lasciata(): boolean {
+		return this.#lasciata;
+	}
+
+	/** L'esito di questa risposta lo ha scritto «Ferma e manda ora» (#396): la schermata non annuncia anche ciò che resta dei file. */
+	fermatoPerMandaOra = (rispostaId: string | undefined): boolean =>
+		!!rispostaId && this.#fermatePerManda.includes(rispostaId);
 
 	/** I messaggi tornano nel campo, prima di ciò che c'è già, con gli allegati e le parti (voci 9, 10, 14). `ritira` non ha un avviso sotto il campo. */
 	#tornaNelCampo(lista: MessaggioInAttesa[], perche: 'ritira' | 'ferma' | 'errore'): void {
@@ -2891,7 +3015,8 @@ export class Turno {
 				.join('\n\n'),
 			lista.flatMap((x) => x.immagini),
 			lista.flatMap((x) => x.documenti),
-			{ prima: true, avviso }
+			// dopo un errore il fuoco è della scheda dell'errore («Continua con un'altra AI», «Riprova»), e il campo non lo prende
+			{ prima: true, avviso, senzaFuoco: perche === 'errore' }
 		);
 		const ricordi = lista.flatMap((x) => (x.parti?.ricordo !== undefined ? [x.parti.ricordo] : []));
 		if (ricordi.length) this.#agganci.rimettiLeParti?.(ricordi);
@@ -3008,7 +3133,11 @@ export class Turno {
 	}
 
 	/** Un messaggio che parte come turno nuovo, con gli altri che aspettano dietro di lui (voce 15: da solo; voce 16: «Ferma e manda ora»). */
-	async #faiPartire(a: MessaggioInAttesa, altri: MessaggioInAttesa[]): Promise<void> {
+	async #faiPartire(
+		a: MessaggioInAttesa,
+		altri: MessaggioInAttesa[],
+		{ passaggio = false }: { passaggio?: boolean } = {}
+	): Promise<void> {
 		// gli altri aspettano il turno nuovo come messaggi della chat: `#consegnaLeAttese` li dà alla CLI che li sa prendere, quando il turno è partito
 		this.messaggiInAttesa = this.messaggiInAttesa
 			.filter((x) => x.id !== a.id)
@@ -3020,14 +3149,31 @@ export class Turno {
 					...resto,
 					id: crypto.randomUUID(),
 					chi: 'chat' as const,
-					stato: 'attesa' as const
+					stato: 'attesa' as const,
+					// durante il passaggio non stanno sopra l'esito del turno fermato: si vedono di nuovo, sotto il turno nuovo, quando c'è
+					...(passaggio ? { nascosto: true as const } : {})
 				};
 			});
-		await this.#agganci.dopoLEsito?.();
-		void this.invia(a.testo, a.immagini, a.documenti, {
+		// «Ferma e manda ora»: il turno nuovo non aspetta l'esito di quello fermato (sale intanto), solo che il passo e il messaggio abbiano sfumato
+		await (passaggio ? this.#agganci.dopoIlPassaggio : this.#agganci.dopoLEsito)?.();
+		await this.invia(a.testo, a.immagini, a.documenti, {
 			dettato: a.dettato,
+			...(passaggio ? { passaggio: true } : {}),
 			...(a.parti ? { parti: a.parti } : {})
 		});
+		if (passaggio) this.#chiudiIlPassaggio();
+	}
+
+	/** Il turno del messaggio scelto è cominciato (o non comincerà): il campo non è più «al lavoro» per il passaggio. */
+	#chiudiIlPassaggio(): void {
+		clearTimeout(this.#passaggioTimer);
+		this.inPassaggio = false;
+	}
+
+	/** Quanto è durato il turno che è appena finito, in parole («9 secondi»); vuoto se non si sa. */
+	#durataDelTurno(): string {
+		const r = this.#turnAssistantIdx >= 0 ? this.messages[this.#turnAssistantIdx] : undefined;
+		return r?.durata ? durataInParole(r.durata) : '';
 	}
 
 	/**
@@ -3043,7 +3189,10 @@ export class Turno {
 			this.messaggiInAttesa = [];
 			return;
 		}
-		const tutte = this.messaggiInAttesa.slice();
+		// quelli che l'AI ha già letto (la presa sta ancora sfumando) non sono più in attesa
+		const tutte = this.messaggiInAttesa.filter(
+			(a) => a.stato !== 'presa' && a.stato !== 'presa-via'
+		);
 		const dopoFerma = tutte.filter((a) => a.dopoFerma);
 		const resto = tutte.filter((a) => !a.dopoFerma);
 		const scelto = this.#mandaOra ? resto.find((a) => a.id === this.#mandaOra) : undefined;
@@ -3051,11 +3200,24 @@ export class Turno {
 		const fermato = this.#interrupting || this.#turnHadError;
 		if (fermato) {
 			// la fila di Claude Code è già stata svuotata da «Ferma»; dopo un errore si chiede qui, perché nessun messaggio parta da solo
-			if (!this.#interrupting && resto.some((a) => a.chi === 'cli') && this.#lastSessionId)
+			if (!this.#interrupting && resto.some((a) => a.chi === 'cli') && this.#lastSessionId) {
+				this.#scartaIlTurnoDellaCli = true;
 				void this.#p.adapter.interrupt(this.#lastSessionId, { dropQueued: true }).catch(() => {});
+			}
 			if (scelto) {
-				this.annuncia(m.chat_attesa_annuncio_manda_ora());
-				void this.#faiPartire(scelto, [...resto.filter((a) => a !== scelto), ...dopoFerma]);
+				// «Fermato dopo N secondi.» e poi che il messaggio parte (voce 16, annunci del disegno): una frase sola, e il turno nuovo comincia dopo che il passo e il messaggio hanno sfumato
+				const durata = this.#durataDelTurno();
+				this.annuncia(
+					[
+						durata
+							? `${m.conversazione_turno_fermato()} ${m.conversazione_turno_dopo({ durata })}.`
+							: `${m.conversazione_turno_fermato()}.`,
+						m.chat_attesa_annuncio_manda_ora()
+					].join(' ')
+				);
+				void this.#faiPartire(scelto, [...resto.filter((a) => a !== scelto), ...dopoFerma], {
+					passaggio: true
+				});
 				return;
 			}
 			this.#tornaNelCampo(resto, this.#interrupting ? 'ferma' : 'errore');
@@ -3097,6 +3259,8 @@ export class Turno {
 		}
 	};
 	ferma = async (): Promise<void> => {
+		// il turno è già fermato e quello di «Ferma e manda ora» sta per cominciare: non c'è niente da fermare (#396)
+		if (this.inPassaggio && !this.streaming) return;
 		if (!this.#lastSessionId && this.#avvioInCorso) {
 			// la chat nuova non ha ancora l'id della sua sessione (le CLI che lo assegnano lo dicono alla prima riga): il
 			// processo sta partendo, e chiudere il turno solo a schermo lo lascerebbe lavorare. Si ferma appena c'è l'id.

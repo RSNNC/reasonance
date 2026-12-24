@@ -469,6 +469,8 @@
 					chatKey={id}
 					titolo={store.current?.title}
 					initialDraft={store.current?.draft}
+					attese={store.current?.attese}
+					onAttese={(t) => store.setAttese(id, t)}
 					progetti={finestra.progetti}
 					statoProgetto={finestra.statoProgetto}
 					documenti={finestra.documentiNellaCartella}

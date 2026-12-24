@@ -773,6 +773,8 @@
 	"chat_attesa_annuncio_letti": "{nome} has read your {n} messages.",
 	"chat_attesa_annuncio_letto_subito": "{nome} read your message right away and is still working.",
 	"chat_attesa_annuncio_ritirato": "You took the message back. It’s in the message box.",
+	"chat_attesa_ritira_tardi": "{nome} has already read your message.",
+	"chat_attesa_annuncio_ritira_tardi": "{nome} has already read your message. It’s still in the chat.",
 	"chat_attesa_annuncio_parte_uno": "Sending the message that was waiting.",
 	"chat_attesa_annuncio_parte_primo": "Sending the first of the {n} messages that were waiting.",
 	"chat_attesa_annuncio_manda_ora": "Sending your message now.",

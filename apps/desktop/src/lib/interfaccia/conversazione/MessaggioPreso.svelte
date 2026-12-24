@@ -5,10 +5,10 @@
 	da ritirare (la riga se ne va dopo `--t-avviso`).
 -->
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import Icona from '../../aspetto/Icona.svelte';
 	import { durata } from '../../aspetto/movimento';
-	import { esceInAltezzaIn, saleIn } from '../../aspetto/transizioni';
+	import { esceInAltezzaIn, saleIn, saliAlSuoPosto } from '../../aspetto/transizioni';
 	import type { PresoUiBlock, UiBlock } from '../../chat/types';
 	import { ora as oraDi, quandoPreciso } from '../../chat/ore';
 	import Immagine from '../Immagine.svelte';
@@ -18,7 +18,9 @@
 		blocco,
 		allegati = [],
 		vivo = false,
-		arriva = true
+		arriva = true,
+		inAttesaDiSalire = false,
+		daY
 	}: {
 		blocco: PresoUiBlock;
 		/** I blocchi `image` e `file` che seguono il messaggio: gli allegati che portava. */
@@ -27,11 +29,25 @@
 		vivo?: boolean;
 		/** È nato adesso (la persona lo ha scritto e l'AI lo ha letto mentre si guardava): sale. In una chat riaperta c'era già. */
 		arriva?: boolean;
+		/** La presa (#396): la riga di «in attesa» e il passo stanno ancora sfumando, il messaggio c'è ma non si vede. */
+		inAttesaDiSalire?: boolean;
+		/** Da dove sale (la cima che aveva «in attesa»): quando si vede, parte da lì e arriva al suo posto. */
+		daY?: number | undefined;
 	} = $props();
 
 	const immagini = $derived(allegati.flatMap((b) => (b.kind === 'image' ? b.images : [])));
 	const file = $derived(allegati.flatMap((b) => (b.kind === 'file' ? b.files : [])));
 	const nome = (p: string) => p.charAt(0).toUpperCase() + p.slice(1);
+
+	// La presa: nato nascosto (`inAttesaDiSalire`), il messaggio si vede quando la riga ha finito di sfumare e sale da dove stava; l'arrivo di ogni altro è `saleIn`
+	let el = $state<HTMLElement>();
+	const nascitaConGesto = untrack(() => inAttesaDiSalire);
+	let sceso = false;
+	$effect(() => {
+		if (inAttesaDiSalire || sceso || !el || daY === undefined) return;
+		sceso = true;
+		saliAlSuoPosto(el, daY);
+	});
 
 	// «letto subito» (Codex): per `--t-avviso`, poi se ne va; solo se il messaggio è nato mentre si guardava
 	let subito = $state(false);
@@ -44,9 +60,11 @@
 </script>
 
 <div
+	bind:this={el}
 	class="attesa attesa--presa"
 	data-preso={blocco.id}
-	in:saleIn={{ tempo: arriva ? '--t-breve' : '--t-rapido' }}
+	hidden={inAttesaDiSalire || undefined}
+	in:saleIn={{ tempo: arriva ? '--t-breve' : '--t-rapido', senza: nascitaConGesto }}
 >
 	<p class="turno__domanda">
 		{#each blocco.parti ?? [] as parte (parte)}<span class="parte"

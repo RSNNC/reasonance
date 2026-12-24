@@ -22,6 +22,16 @@ export interface OpzioniArrivo {
 	quando?: boolean;
 	/** `'uscita'` aspetta `--t-uscita`; un numero aspetta quanti scatti (`--t-scatto`). */
 	dopo?: 'uscita' | number;
+	/**
+	 * Il pezzo prende il posto di uno che se n'è andato nello stesso punto (il turno di «Ferma e manda ora», #396: `percorso-v1.8.47`, `parte()` del disegno):
+	 * sfuma in `--t-breve`, senza salire. Se no, sale e sfuma come ogni arrivo.
+	 */
+	soloSfuma?: boolean;
+	/**
+	 * Ciò che nasce a turno finito quando il turno è stato fermato da «Ferma e manda ora» (#396, `chiudiTurno(..., {rapido})` del disegno): aspetta `--t-rapido` (il passo sfuma
+	 * in `--t-rapido`) e sale in `--t-breve`, invece di `--t-uscita` e `--t-entrata`.
+	 */
+	rapido?: boolean;
 }
 
 /** Quanto aspettare, in millisecondi, prima che il pezzo parta. */
@@ -72,10 +82,20 @@ function anima(
 export function arriva(nodo: HTMLElement, opz: OpzioniArrivo | boolean = true): void {
 	const o: OpzioniArrivo = typeof opz === 'boolean' ? { quando: opz } : opz;
 	if (o.quando === false || typeof nodo.animate !== 'function') return;
-	const t = durata('--t-entrata', nodo);
+	const t = durata(o.soloSfuma || o.rapido ? '--t-breve' : '--t-entrata', nodo);
 	if (t <= 0) return;
-	// lo spostamento e l'opacità sono due animazioni, ognuna con la sua durata e la sua curva (`anima`, sopra)
-	const animazioni = anima(nodo, true, t, ritardoDi(nodo, o.dopo));
+	// lo spostamento e l'opacità sono due animazioni, ognuna con la sua durata e la sua curva (`anima`, sopra). Il turno di «Ferma e manda ora» (`soloSfuma`) sfuma e basta,
+	// in `--t-breve` (la dissolvenza minima di `anima` sarebbe più lunga: nel disegno `parte()` sfuma in `--t-breve`)
+	const animazioni = o.soloSfuma
+		? [
+				nodo.animate([{ opacity: 0 }, { opacity: 1 }], {
+					fill: 'backwards',
+					delay: ritardoDi(nodo, o.dopo),
+					easing: token('--curva-dissolvenza', nodo) || 'ease',
+					duration: t
+				})
+			]
+		: anima(nodo, true, t, o.rapido ? durata('--t-rapido', nodo) : ritardoDi(nodo, o.dopo));
 	// finché sale, il pezzo ha un `transform`, e un pezzo con un `transform` è il riferimento di chi dentro è `position: absolute`
 	// (i comandi del turno, `.turno__azioni`, stanno in fondo all'esito): nel frattempo andrebbero a finire sotto di lui, e la
 	// conversazione, che sta attaccata in fondo, salirebbe di un'altezza di comandi per poi ridiscendere. `data-arriva` li tiene

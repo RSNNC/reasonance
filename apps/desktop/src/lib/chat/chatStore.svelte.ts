@@ -50,6 +50,11 @@ export interface Chat {
 	livello?: string;
 	/** bozza non inviata del composer, per-chat: sopravvive al cambio chat e al riavvio (#196) */
 	draft?: string;
+	/**
+	 * I messaggi che la persona ha scritto mentre l'AI lavorava e che l'AI non ha ancora preso (#396), nell'ordine: restano della loro chat. Si salvano con lei mentre
+	 * aspettano, così lasciando la chat o chiudendo l'app non si perdono: quando la chat si riapre (la CLI si è fermata) tornano nel campo, con la loro frase.
+	 */
+	attese?: string[];
 	title: string;
 	/** Il nome del progetto come la persona l'ha confermato al primo invio («Pagina per il ristorante»), con gli spazi:
 	 *  la cartella ha il suo nome tecnico. Le chat di prima non l'hanno, e mostrano il nome della cartella, come sempre. */
@@ -400,6 +405,20 @@ export class ChatStore {
 		if (c.draft === next) return;
 		c.draft = next;
 		this.programmaBozze();
+	}
+
+	/**
+	 * I messaggi in attesa della chat (#396): si salvano subito con lei (il file della chat), senza toccare `updatedAt`: scrivere non riordina la barra. Vuoti, il campo sparisce
+	 * dal file.
+	 */
+	setAttese(id: string, testi: readonly string[]): void {
+		const c = this.chats.find((x) => x.id === id);
+		if (!c) return;
+		const uguali = (c.attese ?? []).join('\u0000') === testi.join('\u0000');
+		if (uguali) return;
+		if (testi.length) c.attese = [...testi];
+		else delete c.attese;
+		this.save(id);
 	}
 
 	/** Registra il sessionId della CLI per la chat (per il `--resume`): la chat di una AI sola, come prima del #345. */

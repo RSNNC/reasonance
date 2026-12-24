@@ -14,6 +14,7 @@
 	import { nomeBreve } from '../../chat/nomi';
 	import { testoDellAvviso } from '../../chat/quotaInParole';
 	import { onMount, tick, untrack } from 'svelte';
+	import { composerDraft } from '../../chat/composerDraft.svelte';
 	import type { Adapter } from '@reasonance/transport-contract';
 	import Conferma from '../../aspetto/Conferma.svelte';
 	import { createAdapter } from '../../transport/adapter';
@@ -84,6 +85,7 @@
 		chatKey,
 		titolo = '',
 		initialDraft,
+		attese,
 		progetti = [],
 		statoProgetto = 'cerca',
 		documenti = 0,
@@ -101,6 +103,7 @@
 		onEnsureProject,
 		onPersist,
 		onDraft,
+		onAttese,
 		onPickFolder,
 		onScegliCartella,
 		onLocalServer,
@@ -131,6 +134,13 @@
 		/** Il titolo della chat: il nome della testata quando la chat non ha una cartella. */
 		titolo?: string;
 		initialDraft?: string;
+		/**
+		 * I messaggi che la persona aveva scritto mentre l'AI lavorava e che nessuno ha preso (#396): la chat è stata lasciata, o l'app chiusa, e la CLI si è fermata. Tornano nel campo,
+		 * prima di ciò che c'è già, con la loro frase.
+		 */
+		attese?: readonly string[];
+		/** I messaggi in attesa di adesso, per salvarli con la chat finché aspettano (#396). */
+		onAttese?: (testi: string[]) => void;
 		/** I progetti della persona (Dove lavoriamo, le tessere della casa). */
 		progetti?: readonly Progetto[];
 		/** Che cosa mostra il risultato del progetto prima della prima domanda (#426): la figurina del telefono lo dice. */
@@ -259,12 +269,58 @@
 					dopoLEsito: () =>
 						new Promise<void>((ok) =>
 							setTimeout(ok, ridotto() ? 0 : durata('--t-uscita') + durata('--t-entrata'))
-						)
+						),
+					// «Ferma e manda ora»: il turno nuovo comincia quando il passo fermato e il messaggio hanno sfumato (`--t-rapido`); l'esito sale intanto (#396)
+					dopoIlPassaggio: () =>
+						new Promise<void>((ok) => setTimeout(ok, ridotto() ? 0 : durata('--t-rapido'))),
+					// la presa: la riga del messaggio ha finito di sfumare (la fine della transizione, con una rete di sicurezza se non arriva)
+					dopoLaRiga: (id) =>
+						new Promise<void>((ok) => {
+							const riga = document.querySelector<HTMLElement>(
+								`[data-attesa="${CSS.escape(id)}"] .attesa__sotto`
+							);
+							if (ridotto() || !riga) return ok();
+							const rete = setTimeout(ok, durata('--t-rapido') + 150);
+							riga.addEventListener(
+								'transitionend',
+								() => {
+									clearTimeout(rete);
+									ok();
+								},
+								{ once: true }
+							);
+						}),
+					// la presa: da dove sale il messaggio che l'AI ha letto (#396)
+					postoDelMessaggio: (id) =>
+						document
+							.querySelector<HTMLElement>(`[data-attesa="${CSS.escape(id)}"]`)
+							?.getBoundingClientRect().top
 				}
 			)
 	);
 	turno.collega();
 	onMount(() => turno.ascolta());
+	// I messaggi in attesa restano della loro chat (#396). Chi li aveva scritti li ritrova nel campo se la chat era stata lasciata o l'app chiusa (la CLI si è fermata: non c'è più
+	// niente che li possa prendere), prima di ciò che c'è già, con la frase di sempre; e finché aspettano si salvano con la chat.
+	{
+		const tornati = untrack(() => attese ?? []);
+		if (tornati.length) {
+			const frase =
+				tornati.length === 1
+					? m.chat_attesa_tornato_nel_campo()
+					: m.chat_attesa_tornati_nel_campo({ n: tornati.length });
+			composerDraft.set(tornati.join('\n\n'), [], [], { prima: true, avviso: frase });
+			turno.annuncia(frase);
+			untrack(() => onAttese?.([]));
+		}
+	}
+	$effect(() => {
+		const testi = turno.messaggiInAttesa.filter((a) => a.stato !== 'presa').map((a) => a.testo);
+		// la chat lasciata ha già tolto la lista: i messaggi restano salvati, e tornano nel campo quando la chat si riapre
+		untrack(() => {
+			if (!turno.lasciata) onAttese?.(testi);
+		});
+	});
 	// la domanda di «Annulla il ritorno» aperta dentro la riga (la conversazione ha i nomi; la leggono la sua riga e quella della storia, #392)
 	$effect(() => {
 		const t = turno.tornaAperto ? turno.tornaDi : null;
@@ -1153,6 +1209,11 @@
 				onRitira={ritiraDalCampo}
 				onMandaOra={mandaOraDalCampo}
 				appenaFermato={appenaFermatoId === t.domanda?.id}
+				passaggioRapido={turno.inPassaggio && ultimoTurno}
+				presiInAttesaDiSalire={turno.presiInAttesaDiSalire}
+				presaDa={turno.presaDa}
+				soloSfuma={!!t.domanda && t.domanda.id === turno.passaggioDomanda}
+				senzaAnnuncioDelRimasto={turno.fermatoPerMandaOra(t.risposta?.id)}
 				onPausa={turno.pausa}
 				{onFile}
 				{onAnteprima}
@@ -1390,7 +1451,7 @@
 		{inCasa}
 		soloCartella={statoProgetto === 'documenti'}
 		attesa={turno.attesa}
-		lavora={turno.streaming}
+		lavora={turno.streaming || turno.inPassaggio}
 		modo={turno.modoMentreLavora}
 		nomeAi={turno.ai.nome}
 		onFerma={turno.ferma}

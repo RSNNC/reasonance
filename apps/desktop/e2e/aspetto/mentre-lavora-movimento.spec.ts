@@ -167,7 +167,7 @@ test('il messaggio in attesa sale e sfuma in --t-medio; la lista scende con lui'
 	expect(d.a - d.da).toBeGreaterThanOrEqual(inMs(medio) - 100);
 });
 
-test('la presa: il messaggio in attesa sfuma via e quello preso sale al suo posto, tutto entro ~400 ms', async ({
+test('la presa: la riga e il passo sfumano, poi LO STESSO messaggio sale al suo posto (il gesto del disegno), mai due copie, tutto entro ~400 ms', async ({
 	page
 }) => {
 	await apri(page);
@@ -175,10 +175,51 @@ test('la presa: il messaggio in attesa sfuma via e quello preso sale al suo post
 	await campo(page).press('Enter');
 	await expect(page.locator('#turni .attesa:not(.attesa--presa)')).toHaveCount(1);
 	// si campiona un attimo prima della presa (il computer finto legge la fila al risultato dello strumento: 8 s dall'invio della domanda)
-	await campiona(page);
+	await page.evaluate(() => {
+		const w = window as unknown as { __p: unknown[]; __fine: boolean };
+		w.__p = [];
+		w.__fine = false;
+		const passo = () => {
+			const vis = (el: Element | null) =>
+				!!el &&
+				getComputedStyle(el).display !== 'none' &&
+				getComputedStyle(el).visibility !== 'hidden' &&
+				!(el as HTMLElement).hidden;
+			const a = document.querySelector('#turni .attesa:not(.attesa--presa)');
+			const p = document.querySelector('#turni .attesa--presa');
+			const sotto = a?.querySelector('.attesa__sotto');
+			const pas = document.querySelector('#turni .passo');
+			(w.__p as unknown[]).push({
+				t: performance.now(),
+				attesa: vis(a),
+				attesaTop: a ? a.getBoundingClientRect().top : null,
+				sotto: sotto ? Number(getComputedStyle(sotto).opacity) : null,
+				preso: vis(p),
+				presoTop: vis(p) ? p!.getBoundingClientRect().top : null,
+				presoOpacita: vis(p) ? Number(getComputedStyle(p!).opacity) : null,
+				passo: pas ? Number(getComputedStyle(pas).opacity) : null
+			});
+			if (!w.__fine) requestAnimationFrame(passo);
+		};
+		requestAnimationFrame(passo);
+	});
 	await expect(page.locator('#turni .attesa--presa')).toHaveCount(1, { timeout: 20_000 });
-	await page.waitForTimeout(600);
-	const { campioni } = await leggi(page);
+	await page.waitForTimeout(900);
+	interface Pres {
+		t: number;
+		attesa: boolean;
+		attesaTop: number | null;
+		sotto: number | null;
+		preso: boolean;
+		presoTop: number | null;
+		presoOpacita: number | null;
+		passo: number | null;
+	}
+	const campioni = await page.evaluate(() => {
+		const w = window as unknown as { __p: unknown[]; __fine: boolean };
+		w.__fine = true;
+		return w.__p as Pres[];
+	});
 	const rapido = inMs(
 		await page.evaluate(() =>
 			getComputedStyle(document.documentElement).getPropertyValue('--t-rapido')
@@ -189,31 +230,51 @@ test('la presa: il messaggio in attesa sfuma via e quello preso sale al suo post
 			getComputedStyle(document.documentElement).getPropertyValue('--t-breve')
 		)
 	);
-	// l'attesa se ne va (da 1 verso 0), il preso arriva (da niente a 1): ognuno col suo tempo, e tutto il gesto insieme
-	const base = campioni[0]!.t;
-	const esce = uscita(campioni, base, 'attesa');
-	const sale = entrata(campioni, base, 'preso');
-	salva('presa', {
+	// il gesto comincia quando la riga di stato comincia a sfumare; finisce quando il messaggio preso è fermo al suo posto
+	const i0 = campioni.findIndex((c) => c.sotto !== null && c.sotto < 1);
+	const iPreso = campioni.findIndex((c) => c.preso);
+	expect(i0, 'la riga di stato sfuma').toBeGreaterThanOrEqual(0);
+	expect(iPreso, 'il messaggio preso si vede').toBeGreaterThan(i0);
+	const t0 = campioni[i0]!.t;
+	const finale = campioni.at(-1)!.presoTop!;
+	const mosso = campioni.filter((c) => c.preso && Math.abs(c.presoTop! - finale) > 1);
+	const fermoAlle = mosso.length ? Math.round(mosso.at(-1)!.t - t0) : null;
+	// mai due copie: il messaggio in attesa e quello preso non si vedono insieme in nessun fotogramma
+	const due = campioni.filter((c) => c.attesa && c.preso).map((c) => Math.round(c.t - t0));
+	// il passo sfuma (1 → 0) e ricompare (0 → 1)
+	const passo = campioni.map((c) => c.passo).filter((x): x is number => x !== null);
+	const minPasso = Math.min(...passo);
+	// il messaggio sale: parte da sotto (dove stava «in attesa») e arriva sopra il passo
+	const parte = campioni[iPreso]!.presoTop!;
+	const attesaTop = [...campioni.slice(0, iPreso)]
+		.reverse()
+		.find((c) => c.attesaTop !== null)!.attesaTop!;
+	salva('presa-flip', {
 		rapido,
 		breve,
-		esce,
-		sale,
-		campioni: campioni
-			.filter((c) => c.attesa !== null || c.preso !== null)
-			.map((c) => [
-				Math.round(c.t - base),
-				c.attesa,
-				Math.round(c.attesaAlto ?? 0),
-				c.preso,
-				Math.round(c.presoAlto ?? 0)
-			])
+		sfumaFino: Math.round(campioni.find((c, k) => k > i0 && c.preso)!.t - t0),
+		fermoAlle,
+		minPasso,
+		parte,
+		attesaTop,
+		finale,
+		due
 	});
-	expect(esce, 'l’attesa se ne va').not.toBeNull();
-	expect(sale, 'il messaggio preso arriva').not.toBeNull();
-	// l'attesa si chiude in --t-rapido (più un paio di fotogrammi), il preso entra in --t-breve; tutto il gesto in meno di ~mezzo secondo
-	expect(esce!.a - esce!.da).toBeLessThanOrEqual(rapido + 80);
-	expect(sale!.a - sale!.da).toBeLessThanOrEqual(breve + 80);
-	expect(Math.max(esce!.a, sale!.a) - Math.min(esce!.da, sale!.da)).toBeLessThanOrEqual(450);
+	expect(due, 'fotogrammi con due copie del messaggio').toEqual([]);
+	expect(minPasso, 'il passo sfuma').toBeLessThan(0.25);
+	expect(passo.at(-1), 'e ricompare').toBe(1);
+	// il messaggio preso parte da dove stava (la cima di «in attesa») e arriva al suo posto (sopra il passo)
+	expect(Math.abs(parte - attesaTop)).toBeLessThanOrEqual(3);
+	// il percorso va da `parte` a `finale` senza andare oltre e tornare indietro (la chat in fondo scende di quanto il posto si accorcia: con un'altra curva il messaggio saliva e riscendeva)
+	const alto = Math.max(parte, finale) + 6;
+	const basso = Math.min(parte, finale) - 6;
+	const fuori = campioni
+		.filter((c) => c.preso && (c.presoTop! > alto || c.presoTop! < basso))
+		.map((c) => [Math.round(c.t - t0), Math.round(c.presoTop!)]);
+	expect(fuori, 'fotogrammi fuori dal percorso da `parte` a `finale`').toEqual([]);
+	expect(fermoAlle, 'il messaggio sale').not.toBeNull();
+	// il gesto in tutto: la riga sfuma in --t-rapido, il messaggio sale in --t-breve (nel disegno 366 ms)
+	expect(fermoAlle!).toBeLessThanOrEqual(rapido + breve + 100);
 });
 
 test('«Ritira»: il messaggio si chiude in --t-breve e il testo arriva nel campo sfumando, dopo', async ({
@@ -296,3 +357,157 @@ test('«Ferma» nel campo sfuma dentro in --t-dissolvenza e fuori in --t-uscita'
 	expect(via).not.toBeNull();
 	expect(via!.a - via!.da).toBeLessThanOrEqual(uscita + 120);
 });
+
+// ---------- «Ferma e manda ora»: niente stato falso, e il gesto del disegno (#396, giudizio dell'app 1) ----------
+
+interface Fotogramma {
+	t: number;
+	/** «Ferma» c'è nel campo */
+	ferma: boolean;
+	/** L'invito del campo è quello di quando nessuno lavora */
+	riposo: boolean;
+	/** Il messaggio in attesa sta sopra l'esito del turno fermato (nello stesso turno) */
+	sopraLEsito: boolean;
+	/** L'opacità del messaggio in attesa (1 se non c'è) */
+	attesaOpacita: number;
+	/** Quanti turni (domande) ci sono, e l'opacità dell'ultimo */
+	turni: number;
+	ultimoOpacita: number;
+	/** C'è l'esito «Fermato» del turno di prima */
+	esito: boolean;
+	/** Il turno di adesso lavora (ha il passo) */
+	lavora: boolean;
+}
+
+async function campionaIlPassaggio(page: Page): Promise<void> {
+	await page.evaluate(() => {
+		const w = window as unknown as { __f: unknown[]; __t0: number; __fine: boolean };
+		w.__f = [];
+		w.__t0 = 0;
+		w.__fine = false;
+		addEventListener('pointerdown', () => (w.__t0 ||= performance.now()), true);
+		addEventListener('keydown', () => (w.__t0 ||= performance.now()), true);
+		const passo = () => {
+			const c = document.querySelector('#domanda') as HTMLTextAreaElement | null;
+			const turni = [...document.querySelectorAll('#turni > li.turno:not(.attesa)')];
+			const ultimo = turni.at(-1) as HTMLElement | undefined;
+			let sopra = false;
+			for (const li of turni) {
+				const a = li.querySelector('.attesa:not(.attesa--presa)');
+				const e = li.querySelector('.turno__esito');
+				// sopra l'esito = si vedono tutti e due (più di un quarto: l'ultimo fotogramma di una sfumatura non conta), e lui sta più in alto
+				if (a && e && a.getBoundingClientRect().top < e.getBoundingClientRect().top)
+					if (
+						Number(getComputedStyle(a).opacity) > 0.25 &&
+						Number(getComputedStyle(e).opacity) > 0.25
+					)
+						sopra = true;
+			}
+			(w.__f as unknown[]).push({
+				t: performance.now(),
+				ferma: !!document.querySelector('.campo__ferma'),
+				riposo: (c?.placeholder ?? '').startsWith('Chiedi una modifica'),
+				sopraLEsito: sopra,
+				attesaOpacita: Math.min(
+					1,
+					...[...document.querySelectorAll('#turni .attesa:not(.attesa--presa)')].map((a) =>
+						Number(getComputedStyle(a).opacity)
+					)
+				),
+				turni: turni.length,
+				ultimoOpacita: ultimo ? Number(getComputedStyle(ultimo).opacity) : 0,
+				esito: !!document.querySelector('#turni .turno__esito'),
+				lavora: !!document.querySelector('#turni .passo')
+			});
+			if (!w.__fine) requestAnimationFrame(passo);
+		};
+		requestAnimationFrame(passo);
+	});
+}
+async function leggiIlPassaggio(page: Page): Promise<{ t0: number; f: Fotogramma[] }> {
+	return page.evaluate(() => {
+		const w = window as unknown as { __f: Fotogramma[]; __t0: number; __fine: boolean };
+		w.__fine = true;
+		return { t0: w.__t0, f: w.__f };
+	});
+}
+
+for (const [nome, vista, tocco] of [
+	['mouse 1440', { width: 1440, height: 900 }, false],
+	['tocco 390', { width: 390, height: 844 }, true]
+] as const)
+	test(`«Ferma e manda ora» (${nome}): il campo non dice mai che nessuno lavora, il messaggio non sta mai sopra l'esito, e il gesto è quello del disegno`, async ({
+		browser
+	}, info) => {
+		const contesto = await browser.newContext({
+			viewport: vista,
+			hasTouch: tocco,
+			isMobile: tocco,
+			reducedMotion: 'no-preference',
+			recordVideo: { dir: info.outputDir, size: { width: vista.width, height: vista.height } }
+		});
+		const page = await contesto.newPage();
+		await apri(page);
+		await campo(page).fill('Già che ci sei, metti anche il numero di telefono in alto.');
+		await campo(page).press('Enter');
+		await expect(page.locator('#turni .attesa:not(.attesa--presa)')).toHaveCount(1);
+		await page.waitForTimeout(700);
+		await campiona(page);
+		await campionaIlPassaggio(page);
+		const bottone = page
+			.locator('#turni .attesa')
+			.getByRole('button', { name: 'Ferma e manda ora', exact: true });
+		if (tocco) await bottone.tap();
+		else await bottone.click();
+		// il turno nuovo è cominciato: il suo passo c'è e il turno è tutto in vista
+		await expect(page.locator('#turni > li.turno:not(.attesa)')).toHaveCount(2, { timeout: 8000 });
+		await page.waitForTimeout(1500);
+		const { t0, f } = await leggiIlPassaggio(page);
+		const dopo = f.filter((x) => x.t >= t0);
+		const rapido = inMs(
+			await page.evaluate(() =>
+				getComputedStyle(document.documentElement).getPropertyValue('--t-rapido')
+			)
+		);
+		const breve = inMs(
+			await page.evaluate(() =>
+				getComputedStyle(document.documentElement).getPropertyValue('--t-breve')
+			)
+		);
+		// quando il turno nuovo è tutto in vista: il secondo turno, a opacità piena
+		const nuovo = dopo.findIndex((x) => x.turni === 2 && x.ultimoOpacita === 1);
+		const fine = nuovo < 0 ? null : Math.round(dopo[nuovo]!.t - t0);
+		const falsi = dopo
+			.slice(0, Math.max(nuovo, 0))
+			.filter((x) => x.riposo || !x.ferma)
+			.map((x) => Math.round(x.t - t0));
+		const sopra = dopo.filter((x) => x.sopraLEsito).map((x) => Math.round(x.t - t0));
+		// le tappe, dal gesto: il turno fermato smette di lavorare, il turno nuovo nasce e comincia a lavorare, il messaggio in attesa se ne va
+		const tappa = (cond: (x: Fotogramma) => boolean) => {
+			const i = dopo.findIndex(cond);
+			return i < 0 ? null : Math.round(dopo[i]!.t - t0);
+		};
+		// il gesto che si vede comincia quando il turno si ferma (il messaggio comincia a sfumare): la richiesta alla CLI prima non si vede
+		const inizio = tappa((x) => x.attesaOpacita < 1);
+		const tappe = {
+			inizio,
+			turnoNuovo: tappa((x) => x.turni === 2),
+			nuovoLavora: tappa((x) => x.turni === 2 && x.lavora),
+			tuttoInVista: fine
+		};
+		salva(`manda-ora-${nome.replace(' ', '-')}`, {
+			rapido,
+			breve,
+			durataVisibile: inizio === null || fine === null ? null : fine - inizio,
+			tappe,
+			falsi,
+			sopra
+		});
+		await contesto.close();
+		expect(falsi, 'fotogrammi in cui il campo dice che nessuno lavora').toEqual([]);
+		expect(sopra, 'fotogrammi con il messaggio in attesa sopra l’esito').toEqual([]);
+		expect(fine, 'il turno nuovo si vede tutto').not.toBeNull();
+		expect(inizio, 'il messaggio comincia a sfumare').not.toBeNull();
+		// il disegno: ≈333 ms al mouse, ≈440 al tocco (`--t-rapido` + `--t-breve`, più un paio di fotogrammi)
+		expect(fine! - inizio!).toBeLessThanOrEqual(rapido + breve + (tocco ? 90 : 60));
+	});

@@ -87,6 +87,11 @@
 		onRitira,
 		onMandaOra,
 		appenaFermato = false,
+		passaggioRapido = false,
+		presiInAttesaDiSalire = [],
+		presaDa,
+		soloSfuma = false,
+		senzaAnnuncioDelRimasto = false,
 		onPausa,
 		onFile,
 		onAnteprima,
@@ -162,6 +167,15 @@
 		onMandaOra?: ((id: string) => void) | undefined;
 		/** «Ferma e manda ora» ha appena fermato questo turno: la carta dei suoi comandi, sotto il puntatore rimasto lì, non passa sopra il turno nuovo (giudizio 9). */
 		appenaFermato?: boolean;
+		/** «Ferma e manda ora» sta fermando questo turno: il passo sfuma in `--t-rapido` e il turno nuovo non aspetta di più (#396, `percorso-v1.8.47`). */
+		passaggioRapido?: boolean;
+		/** La presa (#396): i blocchi `preso` che aspettano di salire (la riga e il passo stanno sfumando) e da dove salgono (la cima che avevano «in attesa»). */
+		presiInAttesaDiSalire?: readonly string[];
+		presaDa?: ReadonlyMap<string, number> | undefined;
+		/** Questo turno è nato da «Ferma e manda ora»: arriva sfumando al posto del messaggio che se n'è andato, senza salire. */
+		soloSfuma?: boolean;
+		/** L'esito di questo turno lo ha scritto «Ferma e manda ora»: l'annuncio dice «Fermato dopo N secondi» e il messaggio che parte, e non anche ciò che resta dei file. */
+		senzaAnnuncioDelRimasto?: boolean;
 		onPausa?: (() => void) | undefined;
 		onFile?: ((percorso: string, riga?: number) => void) | undefined;
 		onAnteprima?: (() => void) | undefined;
@@ -197,7 +211,12 @@
 		if (inCorso) passoInUscita = false;
 	});
 	/** Ciò che nasce a turno finito aspetta che il passo in corso sia sfumato (come nel percorso). */
-	const dopoIlPasso = $derived({ quando: vistoLavorare, dopo: 'uscita' as const });
+	const dopoIlPasso = $derived({
+		quando: vistoLavorare,
+		dopo: 'uscita' as const,
+		// «Ferma e manda ora»: il passo sfuma in `--t-rapido` e l'esito sale in `--t-breve` (come `chiudiTurno(..., {rapido})` del disegno)
+		rapido: passaggioRapido
+	});
 	const blocchi = $derived(risposta?.blocks ?? []);
 	const lista = $derived(passiDi(blocchi));
 	const ultimoPasso = $derived(lista.at(-1));
@@ -217,6 +236,8 @@
 			return [{ blocco: b, allegati }];
 		})
 	);
+	/** La presa sta avvenendo: il passo sfuma insieme alla riga del messaggio, e ricompare quando il messaggio è salito (#396). */
+	const inPresa = $derived(presi.some((p) => presiInAttesaDiSalire.includes(p.blocco.id)));
 	/** Gli ultimi presi sono nati mentre si guardava (salgono); quelli di una chat riaperta c'erano già. */
 	let presiAlMontaggio = $state<Set<string> | null>(null);
 	$effect(() => {
@@ -398,7 +419,7 @@
 	let rimastoDetto = '';
 	$effect(() => {
 		const f = rimastoInParole;
-		if (f && vistoLavorare && f !== rimastoDetto) onAnnuncia?.(f);
+		if (f && vistoLavorare && !senzaAnnuncioDelRimasto && f !== rimastoDetto) onAnnuncia?.(f);
 		rimastoDetto = f;
 	});
 	/** Le miniature sotto la riga dei file: al massimo quattro, poi «e altre N» (design system, `percorso-v1.2`). */
@@ -492,7 +513,7 @@
 	data-appena-fermato={appenaFermato || undefined}
 	data-turno={domanda?.id}
 	data-risposta={risposta?.id}
-	use:arriva={{ quando: nuovo, dopo: arrivaDopo }}
+	use:arriva={{ quando: nuovo, dopo: arrivaDopo, soloSfuma }}
 >
 	{#if domanda}
 		<span class="solo-lettore">{m.conversazione_turno_tu()}</span>
@@ -523,6 +544,8 @@
 			allegati={p.allegati}
 			vivo={inCorso}
 			arriva={vistoLavorare && !presiAlMontaggio?.has(p.blocco.id)}
+			inAttesaDiSalire={presiInAttesaDiSalire.includes(p.blocco.id)}
+			daY={presaDa?.get(p.blocco.id)}
 		/>
 	{/each}
 
@@ -530,7 +553,8 @@
 		<div
 			class="passo"
 			data-in-pausa={inPausa || undefined}
-			out:passoVia={{ subito: errori.length > 0 }}
+			data-presa={inPresa || undefined}
+			out:passoVia={{ subito: errori.length > 0, rapido: passaggioRapido }}
 			onoutrostart={() => (passoInUscita = true)}
 			onoutroend={() => (passoInUscita = false)}
 		>
@@ -946,3 +970,15 @@
 		at={oraScheda}
 	/>
 {/snippet}
+
+<style>
+	/* La presa (#396, `percorso-v1.8.47`): il passo sfuma in `--t-rapido` mentre la riga del messaggio sfuma, e ricompare sotto il messaggio quando questo ha finito di fare
+	   posto (`--t-breve`): prima, la chat in fondo lo porterebbe sopra il testo del messaggio */
+	.passo {
+		transition: opacity var(--t-rapido) var(--curva-dissolvenza) var(--t-breve);
+	}
+	.passo[data-presa] {
+		opacity: 0;
+		transition: opacity var(--t-rapido) var(--curva-sfuma-via);
+	}
+</style>

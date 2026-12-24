@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
-import { campo, log } from './aiuti';
+import { campo, colonna, log, nomeProgetto, rigaChat } from './aiuti';
 import { chiamate, computer, type Computer } from './personas/computer';
 
 // #396 — scrivere mentre l'AI lavora (disegno `percorso-v1.8.47`): il campo resta aperto, con «Invia» e «Ferma» insieme; il messaggio sta nella chat dove l'hai
@@ -143,6 +143,39 @@ test('il messaggio preso resta dov’è dopo il riavvio (la chat riaperta dall�
 	await expect(inAttesa(page)).toHaveCount(0);
 });
 
+test('«Ritira» dopo che la CLI ha già letto il messaggio: non si ritira, il messaggio resta nella chat come letto e NON torna nel campo, e sotto il campo una frase lo dice', async ({
+	page
+}) => {
+	await apri(page, { ...CLAUDE, ritiroTardi: true });
+	await manda(page, 'Fammi una pagina per il mio ristorante', true);
+	await alLavoro(page);
+	await manda(page, 'Già che ci sei, metti anche il numero di telefono in alto.');
+	await expect(inAttesa(page)).toHaveCount(1);
+	await inAttesa(page).getByRole('button', { name: 'Ritira', exact: true }).click();
+	// il messaggio è letto: sta nella risposta, una volta sola
+	await expect(presi(page)).toHaveCount(1);
+	await expect(inAttesa(page)).toHaveCount(0);
+	await expect(presi(page).locator('.turno__domanda')).toHaveText(
+		'Già che ci sei, metti anche il numero di telefono in alto.'
+	);
+	// non torna nel campo: chi ha premuto «Ritira» non lo manderebbe due volte
+	await expect(campo(page)).toHaveValue('');
+	// sotto il campo, una frase; e una sola frase al lettore di schermo
+	await expect(page.locator('.campo__avviso[data-ritorno]')).toHaveText(
+		'Claude ha già letto il tuo messaggio.'
+	);
+	await expect(page.locator('.annunci')).toContainText(
+		'Claude ha già letto il tuo messaggio. Resta nella chat.'
+	);
+	await expect(page.locator('.annunci')).not.toContainText('Messaggio ritirato');
+	await expect(page.locator('.annunci')).not.toContainText('Claude ha letto il tuo messaggio.');
+	// il fuoco resta nel campo
+	await expect(campo(page)).toBeFocused();
+	// la frase se ne va da sola
+	await expect(page.locator('.campo__avviso[data-ritorno]')).toHaveCount(0, { timeout: 12_000 });
+	await expect(log(page)).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
+});
+
 test('«Ritira»: il testo torna nel campo con il fuoco e il cursore in fondo, la CLI lo toglie dalla fila, e l’AI non lo legge', async ({
 	page
 }) => {
@@ -250,6 +283,11 @@ test('«Ferma e manda ora»: il turno si chiude «Fermato», il messaggio scelto
 		'Cambio piano: fai tutto rosso.'
 	);
 	await expect(campo(page)).toBeFocused();
+	// l'annuncio è uno: «Fermato dopo N secondi.» e che il messaggio parte; non anche ciò che resta dei file (#396, giudizio dell'app 1)
+	await expect(page.locator('.annunci')).toContainText(
+		/Fermato dopo \d+ second[io]\. Il tuo messaggio parte ora\./
+	);
+	await expect(page.locator('.annunci')).not.toContainText('resta così');
 	const fermi = await chiamate(page, 'agent_interrupt');
 	expect(fermi[0]!.args).toMatchObject({ dropQueued: true });
 	// l'altro aspetta il turno nuovo, e la CLI lo ha con un id nuovo
@@ -377,6 +415,110 @@ test.describe('al telefono, col dito', () => {
 			390
 		);
 	});
+});
+
+test('il limite d’uso con un messaggio in attesa: una scheda sola come senza attesa, il fuoco resta su «Continua con un’altra AI», il messaggio torna nel campo con la sua frase, e niente «Messaggio ritirato»', async ({
+	page
+}) => {
+	await apri(page, { ...CLAUDE, ritmo: 2500, limiteDUso: true });
+	await manda(page, 'Fammi una pagina per il mio ristorante', true);
+	await expect(page.locator('#turni .passo')).toBeVisible({ timeout: 15_000 });
+	await manda(page, 'Già che ci sei, metti anche il numero di telefono in alto.');
+	await expect(inAttesa(page)).toHaveCount(1);
+	await expect(log(page)).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
+	await page.waitForTimeout(1500);
+	// una scheda sola: quella del limite (nessun «Claude si è fermato per un errore»)
+	await expect(page.locator('#turni .errore-scheda')).toHaveCount(1);
+	await expect(page.locator('#turni .errore-scheda')).not.toContainText(
+		'si è fermato per un errore'
+	);
+	// il fuoco non lo prende il campo: resta dove l'ha messo la scheda del limite
+	const fuoco = await page.evaluate(
+		() => document.activeElement?.textContent?.trim() ?? document.activeElement?.tagName
+	);
+	expect(fuoco).toBe('Continua con un’altra AI');
+	// il messaggio torna nel campo, con le due frasi («Un errore ha fermato Claude. Il messaggio in attesa è tornato nel campo.»)
+	await expect(campo(page)).toHaveValue(
+		'Già che ci sei, metti anche il numero di telefono in alto.'
+	);
+	await expect(page.locator('.campo__avviso[data-ritorno]')).toHaveText(
+		'Un errore ha fermato Claude. Il messaggio in attesa è tornato nel campo.'
+	);
+	// e al lettore di schermo una volta sola, senza il «ritirato» che nessuno ha chiesto
+	await expect(page.locator('.annunci')).toContainText(
+		'Un errore ha fermato Claude. Il messaggio in attesa è tornato nel campo.'
+	);
+	await expect(page.locator('.annunci')).not.toContainText('Messaggio ritirato');
+	// la CLI non ha un turno che parte da sola dopo il limite
+	await expect(turni(page)).toHaveCount(1);
+});
+
+test('lasciare la chat con un messaggio in attesa: resta della sua chat, e tornando è nel campo con la sua frase (la CLI si è fermata: niente lo può prendere)', async ({
+	page
+}) => {
+	await apri(page);
+	await manda(page, 'Fammi una pagina per il mio ristorante', true);
+	await alLavoro(page);
+	await manda(page, 'Già che ci sei, metti anche il numero di telefono in alto.');
+	await manda(page, 'E scrivi «chiuso ad agosto» sotto gli orari.');
+	await expect(inAttesa(page)).toHaveCount(2);
+	// «Nuova chat» dal menu del progetto: si lascia la chat mentre l'AI lavora
+	await nomeProgetto(page).click();
+	await page
+		.getByRole('dialog', { name: 'Il progetto' })
+		.getByRole('button', { name: /^Nuova chat/ })
+		.click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Nuova chat' })).toBeVisible();
+	// la chat nuova non ha niente dei messaggi dell'altra
+	await expect(campo(page)).toHaveValue('');
+	await expect(inAttesa(page)).toHaveCount(0);
+	// si torna alla prima: la CLI si è fermata (lo dice l'esito), e i due messaggi sono nel campo, in ordine, con la frase di sempre
+	await colonna(page);
+	await rigaChat(page, 'Pagina per il mio ristorante').click();
+	await expect(turni(page).first().locator('.turno__esito')).toContainText(/Fermato/);
+	await expect(inAttesa(page)).toHaveCount(0);
+	await expect(campo(page)).toHaveValue(
+		'Già che ci sei, metti anche il numero di telefono in alto.\n\nE scrivi «chiuso ad agosto» sotto gli orari.'
+	);
+	await expect(page.locator('.campo__avviso[data-ritorno]')).toHaveText(
+		'I 2 messaggi in attesa sono tornati nel campo.'
+	);
+	await expect(page.locator('.annunci')).toContainText(
+		'I 2 messaggi in attesa sono tornati nel campo.'
+	);
+	// non partono da soli
+	const invii = await chiamate(page, 'agent_send');
+	expect(
+		invii.filter((i) => /numero di telefono|chiuso ad agosto/.test(String(i.args!.text)))
+	).toEqual(invii.filter((i) => i.args!.messageId));
+});
+
+test('chiudere l’app con un messaggio in attesa: alla riapertura è nel campo della sua chat, con la sua frase', async ({
+	page
+}) => {
+	await apri(page);
+	await manda(page, 'Fammi una pagina per il mio ristorante', true);
+	await alLavoro(page);
+	await manda(page, 'Già che ci sei, metti anche il numero di telefono in alto.');
+	await expect(inAttesa(page)).toHaveCount(1);
+	// la chiusura: la pagina si ricarica, e la CLI di prima non c'è più
+	await page.reload();
+	await expect(campo(page)).toHaveValue(
+		'Già che ci sei, metti anche il numero di telefono in alto.',
+		{
+			timeout: 15_000
+		}
+	);
+	await expect(page.locator('.campo__avviso[data-ritorno]')).toHaveText(
+		'Il messaggio in attesa è tornato nel campo.'
+	);
+	await expect(inAttesa(page)).toHaveCount(0);
+	// una volta sola: ricaricando di nuovo il campo è com'è, senza un secondo ritorno
+	await campo(page).fill('');
+	await page.reload();
+	await expect(campo(page)).toBeVisible();
+	await expect(campo(page)).toHaveValue('');
+	await expect(page.locator('.campo__avviso[data-ritorno]')).toHaveCount(0);
 });
 
 test.describe('al telefono col testo al 200% (360×640)', () => {

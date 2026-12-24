@@ -20,18 +20,35 @@ class ComposerDraft {
 	prima = $state(false);
 	/** Perché il testo è tornato nel campo, in una frase («Hai fermato Claude. I 2 messaggi in attesa sono tornati nel campo.»): il campo la dice sotto, finché la persona non scrive o manda (#396). */
 	avviso = $state('');
+	/** L'avviso è solo l'avviso, senza testo da rimettere (#396: «{nome} ha già letto il tuo messaggio.»): sta sotto il campo qualche secondo, poi se ne va da sé. */
+	soloAvviso = $state(false);
+	/** Il fuoco resta dov'è: l'avviso dice che cosa è successo, ma non porta la persona nel campo (#396: il limite d'uso, dove il fuoco è sulla scheda). */
+	senzaFuoco = $state(false);
 
 	set(
 		text: string,
 		images: ImageAttachment[] = [],
 		documenti: DocAttachment[] = [],
-		opzioni: { prima?: boolean; avviso?: string } = {}
+		opzioni: { prima?: boolean; avviso?: string; senzaFuoco?: boolean } = {}
 	): void {
 		this.text = text;
 		this.images = images;
 		this.documenti = documenti;
 		this.prima = opzioni.prima ?? false;
 		this.avviso = opzioni.avviso ?? '';
+		this.soloAvviso = false;
+		this.senzaFuoco = opzioni.senzaFuoco ?? false;
+	}
+
+	/** Solo una frase sotto il campo, per qualche secondo (#396): niente da rimettere nel campo. */
+	avvisa(avviso: string): void {
+		this.text = '';
+		this.images = [];
+		this.documenti = [];
+		this.prima = false;
+		this.avviso = avviso;
+		this.soloAvviso = true;
+		this.senzaFuoco = true;
 	}
 }
 

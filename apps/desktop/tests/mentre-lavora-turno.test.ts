@@ -150,7 +150,12 @@ test('l’AI lo legge: sale nella risposta nel punto in cui è entrato, dopo ci�
 	const { turno, trasporto } = await allavoro();
 	await turno.invia('Già che ci sei, metti anche il numero di telefono in alto.');
 	trasporto.manda(preso(idDi({ turno, trasporto })));
+	// la presa è un gesto: la riga sfuma, poi il messaggio sale (il blocco c'è già, nascosto); intanto non è più «in attesa» per nessun altro conto
+	expect(turno.messaggiInAttesa.map((a) => a.stato)).toEqual(['presa']);
+	expect(turno.presiInAttesaDiSalire).toHaveLength(1);
+	await attesa();
 	expect(turno.messaggiInAttesa).toHaveLength(0);
+	expect(turno.presiInAttesaDiSalire).toHaveLength(0);
 	// l'AI continua col messaggio in mano
 	for (const e of passo('/progetti/officina/index.html')) trasporto.manda(e);
 	trasporto.manda(testo('Fatto: il numero è in alto.'));
@@ -223,13 +228,137 @@ test('«Ritira»: torna nel campo prima di ciò che c’è già, con gli allegat
 	expect(blocchiPresi(turno)).toHaveLength(0);
 });
 
-test('«Ritira» arrivato un attimo dopo che la CLI l’aveva letto: nella storia c’è com’è andata', async () => {
+test('«Ritira» arrivato un attimo dopo che la CLI l’aveva letto: non si ritira, resta nella chat come letto, NON torna nel campo, e una frase sotto il campo lo dice (#396, giudizio dell’app 5)', async () => {
 	const { turno, trasporto } = await allavoro();
 	trasporto.togliDallaFila = false;
 	await turno.invia('Troppo tardi.');
 	turno.ritira(idDi({ turno, trasporto }));
 	await attesa();
+	await attesa();
 	expect(blocchiPresi(turno).map((b) => b.testo)).toEqual(['Troppo tardi.']);
+	// il testo non torna nel campo (chi ha ritirato lo manderebbe due volte), e il campo dice perché
+	expect(composerDraft.text).toBe('');
+	expect(composerDraft.avviso).toBe('Claude ha già letto il tuo messaggio.');
+	expect(composerDraft.soloAvviso).toBe(true);
+	// una sola frase al lettore di schermo: la sua, non «Messaggio ritirato» né «ha letto il tuo messaggio»
+	expect(annunci(turno)).toContain('Claude ha già letto il tuo messaggio. Resta nella chat.');
+	expect(annunci(turno)).not.toContain('Messaggio ritirato. È di nuovo nel campo.');
+	expect(annunci(turno)).not.toContain('Claude ha letto il tuo messaggio.');
+});
+
+test('«Ritira» con la CLI che risponde: finché non risponde il messaggio sta lì coi comandi spenti, e se l’ha tolto il testo torna nel campo (#396)', async () => {
+	const { turno, trasporto } = await allavoro();
+	await turno.invia('Lo ritiro.');
+	const id = idDi({ turno, trasporto });
+	turno.ritira(id);
+	// la richiesta alla CLI è partita; il messaggio non è ancora tornato nel campo
+	expect(turno.messaggiInAttesa.find((a) => a.id === id)?.stato).toBe('ritira');
+	expect(composerDraft.text).toBe('');
+	await attesa();
+	expect(trasporto.ritirati).toEqual([id]);
+	expect(turno.messaggiInAttesa).toHaveLength(0);
+	expect(composerDraft.text).toBe('Lo ritiro.');
+	expect(annunci(turno)).toContain('Messaggio ritirato. È di nuovo nel campo.');
+});
+
+// ── «Ferma e manda ora»: il passaggio (#396, giudizio dell'app 1) ──
+
+test('«Ferma e manda ora»: dal turno fermato a quello nuovo il campo resta «al lavoro» (inPassaggio), e ciò che si scrive intanto aspetta il turno nuovo, nascosto', async () => {
+	let sfumati: (() => void) | undefined;
+	const { turno, trasporto } = await allavoro('next-step', {
+		dopoIlPassaggio: () => new Promise<void>((ok) => (sfumati = ok))
+	});
+	await turno.invia('Cambia piano.');
+	await turno.invia('E poi questo.');
+	const primo = idDi({ turno, trasporto }, 0);
+	expect(turno.inPassaggio).toBe(false);
+	await turno.mandaOra(primo);
+	// dal gesto: il campo non dice mai che nessuno lavora
+	expect(turno.inPassaggio).toBe(true);
+	trasporto.manda(fine('cancelled'));
+	expect(turno.streaming, 'il turno fermato è chiuso').toBe(false);
+	expect(turno.inPassaggio, 'ma il campo è ancora al lavoro').toBe(true);
+	// ciò che si scrive adesso non apre un turno: aspetta quello nuovo, e finché non c'è non si vede (non starebbe sopra l'esito)
+	await turno.invia('Un terzo, nel passaggio.');
+	expect(trasporto.inviati.filter((i) => i.prompt === 'Un terzo, nel passaggio.')).toHaveLength(0);
+	const terzo = turno.messaggiInAttesa.find((a) => a.testo === 'Un terzo, nel passaggio.');
+	expect(terzo).toMatchObject({ nascosto: true });
+	expect(terzo?.dopoFerma, 'non parte come turno suo').toBeUndefined();
+	sfumati?.();
+	await attesa();
+	await attesa();
+	// il turno nuovo è cominciato: il passaggio è finito, chi aspettava sta sotto di lui e si vede
+	expect(turno.streaming).toBe(true);
+	expect(turno.inPassaggio).toBe(false);
+	expect(turno.passaggioDomanda).toBe(turno.messages.at(-1)!.id);
+	expect(turno.messaggiInAttesa.every((a) => !a.nascosto)).toBe(true);
+	expect(turno.messaggiInAttesa.every((a) => a.turno === turno.messages.at(-1)!.id)).toBe(true);
+	expect(turno.messaggiInAttesa.map((a) => a.testo).sort()).toEqual([
+		'E poi questo.',
+		'Un terzo, nel passaggio.'
+	]);
+});
+
+test('«Ferma e manda ora»: il turno nuovo non aspetta l’esito di quello fermato, solo che il passo e il messaggio abbiano sfumato (dopoIlPassaggio)', async () => {
+	let sfumati: (() => void) | undefined;
+	const dopoIlPassaggio = vi.fn(() => new Promise<void>((ok) => (sfumati = ok)));
+	const dopoLEsito = vi.fn(() => Promise.resolve());
+	const { turno, trasporto } = await allavoro('next-step', { dopoIlPassaggio, dopoLEsito });
+	await turno.invia('Cambia piano.');
+	await turno.mandaOra(idDi({ turno, trasporto }));
+	trasporto.manda(fine('cancelled'));
+	await attesa();
+	// il messaggio e il passo stanno sfumando: il turno nuovo non è ancora cominciato, e il campo è ancora al lavoro
+	expect(dopoIlPassaggio).toHaveBeenCalledTimes(1);
+	expect(dopoLEsito, 'non aspetta l’esito').not.toHaveBeenCalled();
+	expect(turno.streaming).toBe(false);
+	expect(turno.inPassaggio).toBe(true);
+	expect(trasporto.inviati).toHaveLength(1);
+	sfumati?.();
+	await attesa();
+	await attesa();
+	expect(trasporto.inviati.at(-1)?.prompt).toBe('Cambia piano.');
+	expect(turno.streaming).toBe(true);
+	expect(turno.inPassaggio).toBe(false);
+});
+
+test('«Ferma e manda ora»: l’esito di quel turno è segnato, perché l’annuncio sia uno solo («Fermato dopo N secondi. Il tuo messaggio parte ora.»)', async () => {
+	const { turno, trasporto } = await allavoro();
+	await turno.invia('Cambia piano.');
+	await turno.mandaOra(idDi({ turno, trasporto }));
+	trasporto.manda(fine('cancelled'));
+	await attesa();
+	const fermata = turno.messages.find((m) => m.role === 'assistant')!;
+	expect(turno.fermatoPerMandaOra(fermata.id)).toBe(true);
+	expect(turno.fermatoPerMandaOra(undefined)).toBe(false);
+});
+
+// ── Il limite d'uso con un messaggio in fila (#396, giudizio dell'app 3) ──
+
+test('il turno finisce con l’errore (il limite d’uso) e Claude ha un messaggio in fila: torna nel campo senza prendere il fuoco, e il turno che la CLI comincia da sola con lui non si mostra (una scheda sola)', async () => {
+	const { turno, trasporto } = await allavoro();
+	await turno.invia('Già che ci sei, metti il numero.');
+	// il limite: la CLI chiude il turno con un errore
+	trasporto.manda(ev('error', { message: 'Claude AI usage limit reached|1', fatal: true }));
+	trasporto.manda(fine('error'));
+	expect(turno.streaming).toBe(false);
+	expect(turno.messaggiInAttesa).toHaveLength(0);
+	expect(composerDraft.text).toBe('Già che ci sei, metti il numero.');
+	expect(composerDraft.avviso).toBe(
+		'Un errore ha fermato Claude. Il messaggio in attesa è tornato nel campo.'
+	);
+	// il fuoco resta alla scheda dell'errore: il campo non lo prende
+	expect(composerDraft.senzaFuoco).toBe(true);
+	expect(trasporto.interruzioni).toEqual([{ dropQueued: true }]);
+	// la CLI aveva già cominciato da sola il turno di quel messaggio: la nostra interruzione lo chiude con un altro errore, che non è di nessuno
+	const schede = () =>
+		turno.messages.flatMap((m) => m.blocks.filter((b) => b.kind === 'error')).length;
+	const prima = schede();
+	trasporto.manda(ev('error', { message: 'Interrupted by user', fatal: true }));
+	trasporto.manda(fine('error'));
+	expect(schede(), 'nessuna seconda scheda d’errore').toBe(prima);
+	// e il nome della persona non sente «Messaggio ritirato»
+	expect(annunci(turno)).not.toContain('Messaggio ritirato. È di nuovo nel campo.');
 });
 
 // ── «Ferma» ──
@@ -355,7 +484,10 @@ test('«Ferma e manda ora» con Claude: il turno si chiude «Fermato», il messa
 	expect(turno.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
 	expect(turno.messages[1]).toMatchObject({ fermata: true });
 	expect(trasporto.inviati.at(-1)?.prompt).toBe('Cambia piano.');
-	expect(annunci(turno)).toContain('Il tuo messaggio parte ora.');
+	// «Fermato dopo N secondi.» e poi che il messaggio parte: un annuncio solo
+	expect(annunci(turno).some((a) => /^Fermato.*\. Il tuo messaggio parte ora\.$/.test(a))).toBe(
+		true
+	);
 	// l'altro aspetta il turno nuovo: la CLI lo prende con un id nuovo (quello di prima è stato svuotato dalla fila)
 	expect(turno.messaggiInAttesa.map((a) => a.testo)).toEqual(['E poi questo.']);
 	expect(turno.messaggiInAttesa[0]!.turno).toBe(turno.messages[2]!.id);
@@ -427,7 +559,9 @@ test('le CLI di un messaggio per volta, «Ferma e manda ora»: il messaggio scel
 	expect(trasporto.inviati.at(-1)?.prompt).toBe('E poi questo.');
 	expect(turno.messaggiInAttesa.map((a) => a.testo)).toEqual(['Cambia piano.']);
 	expect(turno.messaggiInAttesa[0]!.turno).toBe(turno.messages.at(-1)!.id);
-	expect(annunci(turno)).toContain('Il tuo messaggio parte ora.');
+	expect(annunci(turno).some((a) => /^Fermato.*\. Il tuo messaggio parte ora\.$/.test(a))).toBe(
+		true
+	);
 });
 
 test('le CLI di un messaggio per volta: «Ferma» li rimette nel campo, niente parte da solo', async () => {

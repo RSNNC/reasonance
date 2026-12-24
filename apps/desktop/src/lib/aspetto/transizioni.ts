@@ -8,7 +8,7 @@
  * `ritardo`: lo sfalsamento fra pezzi che arrivano insieme, in passi di `--t-scatto` (l'arrivo a scaglioni).
  */
 import type { TransitionConfig } from 'svelte/transition';
-import { curva, durata, spostamento } from './movimento';
+import { curva, durata, ridotto, spostamento } from './movimento';
 
 export interface OpzioniEntrata {
 	/** Quanti scatti (`--t-scatto`) aspettare prima di partire. */
@@ -225,9 +225,10 @@ export function scende(nodo: Element): TransitionConfig {
  */
 export function passoVia(
 	nodo: Element,
-	{ subito = false }: { subito?: boolean } = {}
+	{ subito = false, rapido = false }: { subito?: boolean; rapido?: boolean } = {}
 ): TransitionConfig {
-	const t = subito ? 0 : durata('--t-uscita', nodo);
+	// `rapido`: «Ferma e manda ora» (#396, `percorso-v1.8.47`: `fine(..., {rapido})`): il passo sfuma in `--t-rapido` e il turno nuovo non aspetta di più
+	const t = subito ? 0 : durata(rapido ? '--t-rapido' : '--t-uscita', nodo);
 	const c = curva('--curva-sfuma-via', nodo);
 	return {
 		duration: t,
@@ -243,9 +244,10 @@ export function passoVia(
  */
 export function saleIn(
 	nodo: Element,
-	{ tempo = '--t-medio' }: { tempo?: string } = {}
+	{ tempo = '--t-medio', senza = false }: { tempo?: string; senza?: boolean } = {}
 ): TransitionConfig {
-	const t = durata(tempo, nodo);
+	// `senza`: nasce nascosto e si vedrà dopo, con il suo gesto (la presa: il messaggio sale da dove stava, `MessaggioPreso`)
+	const t = senza ? 0 : durata(tempo, nodo);
 	const su = spostamento('--spostamento-entrata', nodo);
 	const c = curva('--curva-entrata', nodo);
 	const via = curva('--curva-sfuma-via', nodo);
@@ -292,6 +294,51 @@ export function esceInAltezzaIn(
 			);
 		}
 	};
+}
+
+/**
+ * La presa (#396, `percorso-v1.8.47`, `sposta()` del disegno): il messaggio che l'AI ha letto sale da dove stava «in attesa» (`da`, la sua cima di prima) al suo posto sopra il passo, in
+ * `--t-breve` con `--curva-entrata`. È lo stesso messaggio che si sposta, e non si vede due volte. Il suo posto nella lista cresce da zero con la curva che chiude il posto di
+ * quello che «in attesa» se ne va (`esceInAltezzaIn`): una cresce di quanto l'altro cala, e la chat non salta di un'altezza intera né sale per scendere. Con meno movimento niente.
+ */
+export function saliAlSuoPosto(nodo: HTMLElement, da: number): void {
+	if (ridotto() || typeof nodo.animate !== 'function') return;
+	const t = durata('--t-breve', nodo);
+	if (t <= 0) return;
+	const posto = nodo.getBoundingClientRect().height + spazioFraGliElementi(nodo);
+	const via = curva('--curva-sfuma-via', nodo);
+	const passi = 12;
+	nodo.animate(
+		Array.from({ length: passi + 1 }, (_, k) => {
+			const p = k / passi;
+			return { marginBottom: `${-posto * via(1 - p)}px`, offset: p };
+		}),
+		{ duration: t, easing: 'linear' }
+	);
+	// Lo spostamento ha la stessa curva dei due posti: nel punto p il messaggio sta a `da·w + arrivo·(1 − w)`, con `w = via(1 − p)`, la stessa misura con cui il posto cala e cresce.
+	// Con un'altra curva la chat in fondo (che scende di quanto il posto si accorcia) lo porterebbe oltre l'arrivo e di nuovo indietro: sale, scende, si ferma
+	const d = da - nodo.getBoundingClientRect().top;
+	if (Math.abs(d) < 1) return;
+	nodo.animate(
+		Array.from({ length: passi + 1 }, (_, k) => {
+			const p = k / passi;
+			return { transform: `translateY(${d * via(1 - p)}px)`, offset: p };
+		}),
+		{ duration: t, easing: 'linear' }
+	);
+}
+
+/**
+ * Il messaggio scelto da «Ferma e manda ora» se ne va col passo del turno fermato (#396, `percorso-v1.8.47`): sfuma sul posto in `--t-rapido`, senza chiudere il suo posto, così
+ * la conversazione cambia una volta sola, quando il passo e lui hanno finito.
+ */
+export function dissolviViaIn(
+	nodo: Element,
+	{ tempo = '--t-rapido' }: { tempo?: string } = {}
+): TransitionConfig {
+	const t = durata(tempo, nodo);
+	const c = curva('--curva-sfuma-via', nodo);
+	return { duration: t, css: (p) => `opacity: ${c(p)};` };
 }
 
 /**

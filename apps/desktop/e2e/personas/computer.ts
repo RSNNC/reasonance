@@ -201,6 +201,11 @@ export interface Computer {
 	 */
 	senzaCodaDiClaude?: boolean;
 	/**
+	 * «Ritira» arriva quando Claude Code ha già letto il messaggio (#396, giudizio dell'app 5): la richiesta di toglierlo dalla fila trova la CLI che ha appena detto
+	 * `started`. Nella realtà la finestra è di pochi millisecondi; qui c'è sempre.
+	 */
+	ritiroTardi?: boolean;
+	/**
 	 * #354: Claude dice i limiti dell'abbonamento dopo ogni risposta, come la CLI 2.1.355 (`rate_limit_event` prima del `result`, camelCase,
 	 * `unifiedWindows` mappa, `utilization` 0-1, `resetsAt` in secondi). Per account (`base` è quello di sempre): una voce per risposta, la
 	 * prima alla prima risposta, e l'ultima vale per le seguenti. `tornaTraMin` è fra quanti minuti si rinnova la finestra. Senza,
@@ -1603,10 +1608,11 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							const i = t ? t.coda.findIndex((x) => x.id === args.messageId) : -1;
 							if (t && i >= 0) {
 								t.coda.splice(i, 1);
+								// la CLI lo ha letto un attimo prima della richiesta (`ritiroTardi`): risponde `started`, non `cancelled`
 								evento(t.canale, {
 									type: 'command_lifecycle',
 									command_uuid: args.messageId,
-									state: 'cancelled'
+									state: c.ritiroTardi ? 'started' : 'cancelled'
 								});
 							}
 							return Promise.resolve(!!vivi[String(args.sessionId)]);
