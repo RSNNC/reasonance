@@ -538,9 +538,9 @@ test('chiudere l’app con un messaggio in attesa: alla riapertura è nel campo 
 		.poll(() =>
 			page.evaluate(() => {
 				const a = JSON.parse(localStorage.getItem('finto.archivio') ?? '{"chats":{}}') as {
-					chats: Record<string, { attese?: string[] }>;
+					chats: Record<string, { attese?: { id: string; testo: string }[] }>;
 				};
-				return Object.values(a.chats).flatMap((c) => c.attese ?? []);
+				return Object.values(a.chats).flatMap((c) => (c.attese ?? []).map((x) => x.testo));
 			})
 		)
 		.toEqual(['Già che ci sei, metti anche il numero di telefono in alto.']);
@@ -587,9 +587,9 @@ test('chiudere l’app con un messaggio in attesa e riaprirla dal terminale in u
 		.poll(() =>
 			page.evaluate(() => {
 				const a = JSON.parse(localStorage.getItem('finto.archivio') ?? '{"chats":{}}') as {
-					chats: Record<string, { attese?: string[] }>;
+					chats: Record<string, { attese?: { id: string; testo: string }[] }>;
 				};
-				return Object.values(a.chats).flatMap((c) => c.attese ?? []);
+				return Object.values(a.chats).flatMap((c) => (c.attese ?? []).map((x) => x.testo));
 			})
 		)
 		.toEqual(['Già che ci sei, metti anche il numero di telefono in alto.']);

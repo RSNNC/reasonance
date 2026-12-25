@@ -568,7 +568,7 @@ function motivoDelSalto() {
 				return readdirSync(base).flatMap((d) => {
 					try {
 						const c = JSON.parse(readFileSync(join(base, d, 'chat.json'), 'utf8'));
-						return c.attese ?? [];
+						return (c.attese ?? []).map((a) => (typeof a === 'string' ? a : a.testo));
 					} catch {
 						return [];
 					}

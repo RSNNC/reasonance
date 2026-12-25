@@ -390,126 +390,130 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 		v = nasci({ store, archivio, id });
 	};
 
-	const passi: Array<[string, number, () => Promise<void> | void, () => boolean]> = [
+	// il movimento di un messaggio che la CLI ha già cominciato non è finito: la persona lascia la chat (o l'app muore) proprio adesso
+	const adottatoInAttesa = () =>
+		!lasciata && (v.turno.inTransito ?? []).some((x) => x.fase === 'apertura' && x.adottato);
+	const passi: Array<[string, number | (() => number), () => Promise<void> | void, () => boolean]> =
 		[
-			'scrive',
-			6,
-			() => {
-				// dei testi si ripetono apposta: «ok», e uno già scritto prima (che può essere già nella chat, in attesa, nel campo o salvato)
-				const ripete = scritti.length > 0 && caso() < 0.3;
-				const t = ripete ? (caso() < 0.5 ? 'ok' : scegli(scritti)) : `m${++k}`;
-				if (!scritti.includes(t)) scritti.push(t);
-				if (cartellaLenta && !v.turno.streaming && !proc().turniNuovi.length) inAvvio = t;
-				invii.set(t, (invii.get(t) ?? 0) + 1);
-				scrittoAl.set(t, passoN);
-				void v.turno.invia(t);
-			},
-			() => !lasciata
-		],
-		[
-			'ritira',
-			3,
-			() => {
-				const a = scegli(
-					v.turno.messaggiInAttesa.filter((x) => x.stato === 'attesa' && !x.nascosto)
-				);
-				traccia.push(`   (ritira «${a.testo}» ${a.chi}${a.inVolo ? ' inVolo' : ''})`);
-				nuovoEpisodio('ritira');
-				v.turno.ritira(a.id);
-			},
-			() => !lasciata && v.turno.messaggiInAttesa.some((x) => x.stato === 'attesa' && !x.nascosto)
-		],
-		[
-			'ferma',
-			3,
-			() => {
-				fermatoAl = passoN;
-				fermaAperta = true;
-				nuovoEpisodio('ferma');
-				// il messaggio che sta aprendo il primo turno (aspetta la cartella) parte lo stesso, e «Ferma» lo ferma appena c'è un processo: come ogni «Ferma» premuto mentre il processo parte
-				if (cartelle.length && inAvvio) scrittoAl.set(inAvvio, Infinity);
-				const prima = proc().chiamateInterrupt;
-				void v.turno.ferma();
-				// il campo mostra «Ferma» (il turno lavora, o il passaggio di «Ferma e manda ora» non è finito): chiederlo deve fermare, adesso o appena il turno è aperto
-				if (proc().chiamateInterrupt === prima)
-					fermaPendente = { passo: passoN, interruzioni: prima };
-			},
-			() => !lasciata && visibileFerma()
-		],
-		[
-			'manda ora',
-			3,
-			() => {
-				const a = scegli(
-					v.turno.messaggiInAttesa.filter((x) => x.stato === 'attesa' && !x.nascosto)
-				);
-				traccia.push(`   (manda ora «${a.testo}» ${a.chi}${a.inVolo ? ' inVolo' : ''})`);
-				mandatoOraAl.set(a.testo, passoN);
-				void v.turno.mandaOra(a.id);
-			},
-			() => !lasciata && v.turno.messaggiInAttesa.some((x) => x.stato === 'attesa' && !x.nascosto)
-		],
-		['il movimento finisce', 4, () => void latenze.shift()?.(), () => latenze.length > 0],
-		[
-			'lascia la chat',
-			1,
-			() => {
-				mirror();
-				// ciò che la CLI aveva detto di aver cominciato, quando la persona cambia chat
-				startedAlLascia = new Map(v.claude?.startedVisti ?? []);
-				lasciata = true;
-				turniAlLasciare = proc().turniNuovi.length;
-				nuovoEpisodio('lascia');
-				v.campo?.ferma();
-				// la persona è già in un'altra chat quando la schermata si smonta
-				v.store.newChat();
-				v.stacca();
-			},
-			() => !lasciata
-		],
-		['riapre la chat', 2, () => riapriLaChat(), () => lasciata],
-		['la cartella è pronta', 4, () => void cartelle.shift()?.(), () => cartelle.length > 0],
-		[
-			'l’app muore e si riapre',
-			1,
-			async () => {
-				// quel che c'è sul disco, adesso, basta a non perdere niente: ogni messaggio scritto c'è (nel file della chat, o nella bozza dopo la riapertura)
-				for (const t of scritti)
-					if (!sulDisco(t))
-						viola(`«${t}» è perso alla morte dell'app: sul disco non c'è da nessuna parte`);
-				for (const t of scritti) eseguitiPrima.set(t, esecuzioni(t));
-				const id = v.id;
-				v.archivio.morto = true;
-				v.campo?.ferma();
-				v.stacca();
-				latenze.length = 0;
-				cartelle.length = 0;
-				fermaPendente = undefined;
-				fermatoAl = -1;
-				fermaAperta = false;
-				lasciata = false;
-				startedAlLascia = new Map();
-				composerDraft.set('');
-				nuovoEpisodio('riapre');
-				// ciò che era tornato nel campo è una bozza come un'altra, adesso; e ciò che aspettava nel file ci torna riaprendo: sono le copie da non perdere
-				tuttiTornati.clear();
-				gruppi.length = 0;
-				gruppiVisti = 0;
-				// le copie da non perdere mentre l'app si riapre: quelle che la riapertura mette nella bozza, da ciò che c'è sul disco adesso
-				inTransito.clear();
-				for (const t of (dopoRiapertura().chats.find((c) => c.id === id)?.draft ?? '').split(
-					'\n\n'
-				))
-					if (t) fluisce(t);
-				const arc = new ArchivioFinto(disco);
-				const store = new ChatStore({ archivio: arc, chats: disco.leggi() });
-				store.select(id); // la persona riapre la chat
-				inTransito.clear();
-				v = nasci({ store, archivio: arc, id });
-			},
-			() => k > 0
-		]
-	];
+			[
+				'scrive',
+				6,
+				() => {
+					// dei testi si ripetono apposta: «ok», e uno già scritto prima (che può essere già nella chat, in attesa, nel campo o salvato)
+					const ripete = scritti.length > 0 && caso() < 0.3;
+					const t = ripete ? (caso() < 0.5 ? 'ok' : scegli(scritti)) : `m${++k}`;
+					if (!scritti.includes(t)) scritti.push(t);
+					if (cartellaLenta && !v.turno.streaming && !proc().turniNuovi.length) inAvvio = t;
+					invii.set(t, (invii.get(t) ?? 0) + 1);
+					scrittoAl.set(t, passoN);
+					void v.turno.invia(t);
+				},
+				() => !lasciata
+			],
+			[
+				'ritira',
+				3,
+				() => {
+					const a = scegli(
+						v.turno.messaggiInAttesa.filter((x) => x.stato === 'attesa' && !x.nascosto)
+					);
+					traccia.push(`   (ritira «${a.testo}» ${a.chi}${a.inVolo ? ' inVolo' : ''})`);
+					nuovoEpisodio('ritira');
+					v.turno.ritira(a.id);
+				},
+				() => !lasciata && v.turno.messaggiInAttesa.some((x) => x.stato === 'attesa' && !x.nascosto)
+			],
+			[
+				'ferma',
+				3,
+				() => {
+					fermatoAl = passoN;
+					fermaAperta = true;
+					nuovoEpisodio('ferma');
+					// il messaggio che sta aprendo il primo turno (aspetta la cartella) parte lo stesso, e «Ferma» lo ferma appena c'è un processo: come ogni «Ferma» premuto mentre il processo parte
+					if (cartelle.length && inAvvio) scrittoAl.set(inAvvio, Infinity);
+					const prima = proc().chiamateInterrupt;
+					void v.turno.ferma();
+					// il campo mostra «Ferma» (il turno lavora, o il passaggio di «Ferma e manda ora» non è finito): chiederlo deve fermare, adesso o appena il turno è aperto
+					if (proc().chiamateInterrupt === prima)
+						fermaPendente = { passo: passoN, interruzioni: prima };
+				},
+				() => !lasciata && visibileFerma()
+			],
+			[
+				'manda ora',
+				3,
+				() => {
+					const a = scegli(
+						v.turno.messaggiInAttesa.filter((x) => x.stato === 'attesa' && !x.nascosto)
+					);
+					traccia.push(`   (manda ora «${a.testo}» ${a.chi}${a.inVolo ? ' inVolo' : ''})`);
+					mandatoOraAl.set(a.testo, passoN);
+					void v.turno.mandaOra(a.id);
+				},
+				() => !lasciata && v.turno.messaggiInAttesa.some((x) => x.stato === 'attesa' && !x.nascosto)
+			],
+			['il movimento finisce', 4, () => void latenze.shift()?.(), () => latenze.length > 0],
+			[
+				'lascia la chat',
+				() => (adottatoInAttesa() ? 10 : cartelle.length ? 3 : 1),
+				() => {
+					mirror();
+					// ciò che la CLI aveva detto di aver cominciato, quando la persona cambia chat
+					startedAlLascia = new Map(v.claude?.startedVisti ?? []);
+					lasciata = true;
+					turniAlLasciare = proc().turniNuovi.length;
+					nuovoEpisodio('lascia');
+					v.campo?.ferma();
+					// la persona è già in un'altra chat quando la schermata si smonta
+					v.store.newChat();
+					v.stacca();
+				},
+				() => !lasciata
+			],
+			['riapre la chat', 2, () => riapriLaChat(), () => lasciata],
+			['la cartella è pronta', 4, () => void cartelle.shift()?.(), () => cartelle.length > 0],
+			[
+				'l’app muore e si riapre',
+				() => (adottatoInAttesa() ? 4 : 1),
+				async () => {
+					// quel che c'è sul disco, adesso, basta a non perdere niente: ogni messaggio scritto c'è (nel file della chat, o nella bozza dopo la riapertura)
+					for (const t of scritti)
+						if (!sulDisco(t))
+							viola(`«${t}» è perso alla morte dell'app: sul disco non c'è da nessuna parte`);
+					for (const t of scritti) eseguitiPrima.set(t, esecuzioni(t));
+					const id = v.id;
+					v.archivio.morto = true;
+					v.campo?.ferma();
+					v.stacca();
+					latenze.length = 0;
+					cartelle.length = 0;
+					fermaPendente = undefined;
+					fermatoAl = -1;
+					fermaAperta = false;
+					lasciata = false;
+					startedAlLascia = new Map();
+					composerDraft.set('');
+					nuovoEpisodio('riapre');
+					// ciò che era tornato nel campo è una bozza come un'altra, adesso; e ciò che aspettava nel file ci torna riaprendo: sono le copie da non perdere
+					tuttiTornati.clear();
+					gruppi.length = 0;
+					gruppiVisti = 0;
+					// le copie da non perdere mentre l'app si riapre: quelle che la riapertura mette nella bozza, da ciò che c'è sul disco adesso
+					inTransito.clear();
+					for (const t of (dopoRiapertura().chats.find((c) => c.id === id)?.draft ?? '').split(
+						'\n\n'
+					))
+						if (t) fluisce(t);
+					const arc = new ArchivioFinto(disco);
+					const store = new ChatStore({ archivio: arc, chats: disco.leggi() });
+					store.select(id); // la persona riapre la chat
+					inTransito.clear();
+					v = nasci({ store, archivio: arc, id });
+				},
+				() => k > 0
+			]
+		];
 	if (modo !== 'codex') {
 		passi.push(
 			['la CLI dichiara', 2, () => v.claude!.init(), () => v.claude!.vivo],
@@ -600,9 +604,10 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 		for (let i = 0; i < lunghezza; i++) {
 			const possibili = passi.filter(([, , , ok]) => ok());
 			if (!possibili.length) break;
-			const peso = possibili.reduce((s, p) => s + p[1], 0);
+			const pesoDi = (p: (typeof passi)[number]) => (typeof p[1] === 'function' ? p[1]() : p[1]);
+			const peso = possibili.reduce((s, p) => s + pesoDi(p), 0);
 			let r = caso() * peso;
-			const [nome, , fai] = possibili.find((p) => (r -= p[1]) < 0) ?? possibili.at(-1)!;
+			const [nome, , fai] = possibili.find((p) => (r -= pesoDi(p)) < 0) ?? possibili.at(-1)!;
 			passo = nome;
 			traccia.push(`${i + 1}. ${nome}`);
 			passoN = i + 1;
