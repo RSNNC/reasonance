@@ -30,6 +30,8 @@ import {
 // Codex:
 //  5. il messaggio entra subito («letto subito») e lo segue;
 //  6. «Ferma» durante un comando e un messaggio nuovo: il comando che finisce comunque, e il suo evento tardivo, non finiscono nel turno nuovo.
+// Il cambio d'AI (#345 con #396):
+//  9. Claude lavora, si sceglie Codex, si scrive: il messaggio non va a Claude, resta nella chat «Parte quando Claude ha finito», e alla fine del turno risponde Codex.
 //
 //   tools/collauda-senza-schermo.sh env REASONANCE_E2E_ACCOUNT_VERI=1 REASONANCE_FOTO_VERE_DIR=<cartella> \
 //     REASONANCE_E2E_ARGOMENTI='["<cartella-del-progetto-con-git>"]' REASONANCE_E2E_PROGETTO=<cartella-del-progetto-con-git> \
@@ -604,6 +606,60 @@ function motivoDelSalto() {
 			expect((await inAttesa()).length).toBe(0);
 			expect((await presi()).length).toBe(0);
 			await scatta('11-claude-chiude-l-app-e-riapre');
+		});
+
+		it('9 · Claude lavora, si sceglie Codex, si scrive: il messaggio non va a Claude, resta nella chat «Parte quando Claude ha finito» e alla fine del suo turno risponde Codex', async function () {
+			this.timeout(600_000);
+			await nuovaChat();
+			await browser.pause(1500);
+			await campo();
+			if (!(await aiDellaTestata()).startsWith('Claude')) await passaA('sub', 'Claude');
+			await modelloPiccolo('Claude', 'Haiku');
+			await scrivi(
+				'Nella cartella del progetto crea tre file, uno alla volta, ciascuno con la sua chiamata separata a Bash: `sleep 7; echo N > hN.txt` per N da 1 a 3. Non farli insieme. Poi rispondi con una riga di riepilogo.'
+			);
+			await browser.waitUntil(async () => dalDisco('h1.txt'), {
+				timeout: 120_000,
+				interval: 500,
+				timeoutMsg: 'il primo file non è comparso: Claude non sta lavorando'
+			});
+			await browser.waitUntil(occupata, { timeout: 5000 });
+			const prima = await turni();
+			// la persona sceglie Codex dal menu mentre Claude lavora: la scelta vale dalla richiesta dopo (#345)
+			await menu();
+			const riga = await $('#menu-ai [data-ai="cli:codex"]');
+			await riga.waitForDisplayed({ timeout: 10_000 });
+			await clicca(riga);
+			await browser.pause(800);
+			await scrivi('Rispondi con la sola parola PANDA, e basta.', { cartella: false });
+			// resta nella chat, in attesa: non nella fila di Claude (che direbbe «lo legge appena finisce il passo»), ma «Parte quando Claude ha finito»
+			if (!(await aspettaConto(SEL_ATTESA, 1, 8000)))
+				throw new Error('il messaggio non è comparso «in attesa»');
+			const dice = await testo((await inAttesa())[0]);
+			registra('cambio-ai', { attesa: dice });
+			expect(dice).toContain('Parte quando Claude ha finito');
+			expect(dice).not.toContain('lo legge appena finisce il passo');
+			await scatta('12-claude-lavora-scelto-codex-in-attesa');
+			// Claude finisce il suo turno (tutti e tre i file, senza il messaggio di Codex), e poi il messaggio parte con Codex: un turno nuovo, che risponde Codex
+			await browser.waitUntil(async () => (await turni()) === prima + 1 && !(await occupata()), {
+				timeout: 300_000,
+				interval: 1000,
+				timeoutMsg: 'il messaggio non è partito come turno nuovo'
+			});
+			const pagina = String(await (await $('#turni')).getProperty('textContent')).replace(
+				/\s+/g,
+				' '
+			);
+			registra('cambio-ai', { risposta: (await ultimaRisposta()).slice(0, 200) });
+			// il turno di Claude è finito per conto suo: i tre file ci sono
+			expect(dalDisco('h1.txt') && dalDisco('h2.txt') && dalDisco('h3.txt')).toBe(true);
+			// la riga del cambio dice chi risponde da qui, e la risposta è quella del messaggio (la sua parola)
+			expect(pagina).toContain('Da qui risponde Codex');
+			expect((await ultimaRisposta()).toUpperCase()).toContain('PANDA');
+			// il messaggio è stato letto una volta sola, non nel turno di Claude
+			expect((await presi()).length).toBe(0);
+			expect((await inAttesa()).length).toBe(0);
+			await scatta('13-codex-risponde');
 		});
 	}
 );

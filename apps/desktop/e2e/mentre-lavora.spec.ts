@@ -698,3 +698,42 @@ test('quinto giro, 1 · un messaggio scritto mentre parte il primo turno di una 
 	await expect(page.getByText('E metti il numero di telefono in alto.').first()).toBeVisible();
 	await expect(campo(page)).toHaveValue('');
 });
+
+test('sesto giro, 4 · Claude lavora, si sceglie un’altra AI e si scrive: il messaggio non va nella fila di Claude, resta nella chat «Parte quando Claude ha finito», e a fine turno parte con l’AI scelta', async ({
+	page
+}) => {
+	await apri(page, {
+		cli: {
+			claude: { installata: true, collegata: true },
+			antigravity: { installata: true, collegata: true }
+		},
+		ritmo: 1500
+	});
+	await manda(page, 'Fammi una pagina per il mio ristorante', true);
+	await alLavoro(page);
+	// la persona sceglie un'altra AI dal menu mentre Claude lavora: vale dalla richiesta dopo
+	await page.locator('.conversazione__dove .testata__scelta').nth(1).click();
+	await page.locator('#menu-ai [data-ai="cli:antigravity"]').click();
+	await expect(page.locator('#menu-ai')).toBeHidden();
+	await manda(page, 'Continua tu, per favore.');
+	const attesa = inAttesa(page);
+	await expect(attesa).toHaveCount(1);
+	// non è nella fila di Claude (che direbbe «lo legge appena finisce il passo»): lo tiene la chat
+	await expect(attesa.locator('.attesa__stato')).toContainText(
+		'in attesa Parte quando Claude ha finito'
+	);
+	await expect(attesa.locator('.attesa__stato')).not.toContainText('appena finisce il passo');
+	await expect(page.locator('.annunci')).toContainText('In attesa. Parte quando Claude ha finito.');
+	await expect(campo(page)).toHaveAttribute('placeholder', 'Parte quando Claude ha finito');
+	expect(await chiamate(page, 'agent_send'), 'nessun messaggio nella fila di Claude').toHaveLength(
+		0
+	);
+	// il turno di Claude finisce: il messaggio parte come turno suo, con l'altra AI
+	await expect
+		.poll(async () => (await chiamate(page, 'agent_start')).length, { timeout: 40_000 })
+		.toBe(2);
+	await expect(log(page)).toHaveAttribute('aria-busy', 'false', { timeout: 60_000 });
+	await expect(inAttesa(page)).toHaveCount(0);
+	await expect(turni(page)).toHaveCount(2);
+	await expect(page.locator('[data-cambio-ai] .evento-riga__chi b')).toHaveText('Antigravity');
+});
