@@ -456,8 +456,10 @@
 		inert={ui.cancello || elenco}
 		style:visibility={finestra.avvioInCorso ? 'hidden' : undefined}
 	>
+		<!-- la chat di questo ramo: `id` è presa quando il ramo nasce e non cambia più (senza `untrack` si ricalcola, e un turno che salva dopo che la persona è andata in un'altra chat
+		     scriverebbe in quella: #396, quinto giro) -->
 		{#key store.currentId}
-			{@const id = store.currentId}
+			{@const id = untrack(() => store.currentId)}
 			{#if id}
 				<Conversazione
 					bind:this={conversazione}
