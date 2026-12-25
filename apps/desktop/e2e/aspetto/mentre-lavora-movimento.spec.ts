@@ -270,6 +270,9 @@ test('la presa: la riga e il passo sfumano, poi LO STESSO messaggio sale al suo 
 	const attesaTop = [...campioni.slice(0, iPreso)]
 		.reverse()
 		.find((c) => c.attesaTop !== null)!.attesaTop!;
+	const passoRicompare = campioni.find(
+		(c, k) => k > iPreso && c.passo !== null && c.passo > 0.1 && c.passo < 1
+	);
 	salva(
 		'presa-fotogrammi',
 		campioni.map((c) => ({ ...c, t: Math.round(c.t - t0) }))
@@ -285,11 +288,7 @@ test('la presa: la riga e il passo sfumano, poi LO STESSO messaggio sale al suo 
 		finale,
 		due,
 		sovrapposti,
-		passoRicompareAlle: Math.round(
-			campioni.find(
-				(c, k) => k > i0 && c.passo !== null && c.passo > 0.1 && (c.passo ?? 0) < 1 && k > iPreso
-			)?.t! - t0
-		)
+		passoRicompareAlle: passoRicompare ? Math.round(passoRicompare.t - t0) : null
 	});
 	expect(due, 'fotogrammi con due copie del messaggio').toEqual([]);
 	expect(sovrapposti, 'fotogrammi con il passo sopra il messaggio che sale').toEqual([]);

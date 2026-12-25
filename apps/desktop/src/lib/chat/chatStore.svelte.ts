@@ -237,6 +237,7 @@ export class ChatStore {
 			// per id: uno che c'è già non si mette due volte, e due con lo stesso testo restano due. Quelli che passano alla bozza dicono in quale bozza (se l'app muore fra le due
 			// scritture, all'apertura si sa se il testo è già nella bozza o se va rimesso)
 			const bozza = this.bozzaDelleAttese.get(c.id) ?? c.draft ?? '';
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna, vive il tempo della scrittura
 			const passano = new Map(inSospeso.map((a) => [a.id, { ...a, nellaBozza: bozza }]));
 			const nelFile = fuori.attese ?? [];
 			fuori.attese = [
@@ -295,8 +296,10 @@ export class ChatStore {
 		const bozze: Record<string, string> = {};
 		for (const c of this.chats) if (c.draft) bozze[c.id] = c.draft;
 		// i testi che questa scrittura porta sul disco: solo quelli si tolgono dalle attese quando è fatta (un altro ritorno arrivato intanto aspetta la sua scrittura)
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna, vive il tempo della scrittura
 		const daTogliere = new Map<string, Set<string>>();
 		for (const [id, l] of this.attesePerLaBozza) {
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna, vive il tempo della scrittura
 			daTogliere.set(id, new Set(l.map((a) => a.id)));
 			this.bozzaDelleAttese.set(id, bozze[id] ?? '');
 		}
