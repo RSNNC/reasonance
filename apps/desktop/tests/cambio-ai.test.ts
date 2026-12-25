@@ -838,3 +838,41 @@ test('rev 8 · la cartella del progetto non c’è più: il file della chat non 
 	expect(errore2?.kind === 'error' ? errore2.code : undefined).toBe('folder_missing');
 	expect(y.turno.passaggio?.stato).not.toBe('non-riuscito');
 });
+
+test('settimo giro · scelte d’AI ripetute mentre il passaggio prepara la chat: un solo turno aperto per chat, il messaggio scritto prima aspetta e parte dopo', async () => {
+	let sciogli!: () => void;
+	const gate = new Promise<void>((r) => (sciogli = r));
+	const x = await conClaude({
+		scriviFile: async (_c, nome) => {
+			await gate;
+			return `.reasonance/chat/${nome}.md`;
+		}
+	});
+	const prima = x.trasporto.inviati.length;
+	// la persona sceglie Codex e scrive; poi sceglie di nuovo Claude (il passaggio non c'è più) e scrive: questa apre il turno subito
+	x.turno.scegliModello('cli:codex:gpt-5.5');
+	expect(x.turno.passaggio?.stato).toBe('prepara');
+	const primaRichiesta = x.turno.invia('Prima richiesta');
+	x.turno.scegliModello('sub:opus');
+	expect(x.turno.passaggio).toBeNull();
+	await x.turno.invia('Seconda richiesta');
+	expect(x.trasporto.inviati.slice(prima).map((o) => o.prompt)).toEqual(['Seconda richiesta']);
+	// il file si scrive e la prima richiesta si risveglia: la chat è occupata, e lei aspetta
+	sciogli();
+	await primaRichiesta;
+	await attesa();
+	expect(
+		x.trasporto.inviati.slice(prima).map((o) => o.prompt),
+		'nessun secondo turno aperto'
+	).toEqual(['Seconda richiesta']);
+	expect(x.turno.messaggiInAttesa.map((a) => a.testo)).toEqual(['Prima richiesta']);
+	// il turno finisce, e la richiesta che aspettava parte come turno suo
+	x.trasporto.manda(fine('claude-1'));
+	await attesa();
+	await attesa();
+	expect(x.trasporto.inviati.slice(prima).map((o) => o.prompt)).toEqual([
+		'Seconda richiesta',
+		'Prima richiesta'
+	]);
+	expect(x.turno.messaggiInAttesa).toHaveLength(0);
+});
