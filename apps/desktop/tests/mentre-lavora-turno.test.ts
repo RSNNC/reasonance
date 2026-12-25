@@ -1541,3 +1541,40 @@ test('sesto giro, 1 · la scrittura del file della chat fallisce mentre parte la
 	expect(composerDraft.text).toBe('Continua con Codex.\n\nE scrivi anche questo.');
 	expect(trasporto.inviati.map((i) => i.prompt)).toEqual(['Fai una pagina.']);
 });
+
+test('sesto giro · «Ferma» premuto mentre la richiesta aspetta il file della chat per l’AI nuova: la ferma appena parte (con la sessione di un turno di prima, non solo alla prima richiesta)', async () => {
+	let scrive: ((ok: boolean) => void) | undefined;
+	const { turno, trasporto } = nuovo(
+		'next-step',
+		{},
+		{
+			scriviFile: () =>
+				new Promise<string>((ok, no) => {
+					scrive = (bene) => (bene ? ok('chat.md') : no(new Error('il disco non scrive')));
+				})
+		}
+	);
+	const prima = turno.invia('Fai una pagina.');
+	await attesa();
+	scrive?.(true);
+	await prima;
+	trasporto.manda(ev('model', { model: 'claude-haiku-5' }));
+	trasporto.manda(fine());
+	await attesa();
+	turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	scrive?.(true);
+	await attesa();
+	await attesa();
+	// la richiesta per l'AI nuova aspetta di riscrivere il file; «Ferma» arriva adesso
+	const seconda = turno.invia('Continua con Codex.');
+	await attesa();
+	await turno.ferma();
+	expect(trasporto.interruzioni, 'non c’è ancora un turno da fermare').toHaveLength(0);
+	scrive?.(true);
+	await seconda;
+	await attesa();
+	// il turno è partito e subito fermato
+	expect(trasporto.inviati).toHaveLength(2);
+	expect(trasporto.interruzioni.length).toBeGreaterThanOrEqual(1);
+});
