@@ -585,6 +585,7 @@
 			{nomeAi}
 			tutti={tuttiInAttesa}
 			ultima={a.id === ultimaInAttesa}
+			sfumaSubito={passaggioRapido}
 			onRitira={(id) => onRitira?.(id)}
 			onMandaOra={(id) => onMandaOra?.(id)}
 		/>
@@ -973,9 +974,10 @@
 
 <style>
 	/* La presa (#396, `percorso-v1.8.47`): il passo sfuma in `--t-rapido` mentre la riga del messaggio sfuma, il messaggio sale in `--t-breve`, e il passo ricompare sotto di lui in
-	   `--t-rapido` dopo `--t-scatto` (come nel disegno: ~360 ms in tutto; con la curva d'ingresso, a `--t-scatto` il messaggio ha già fatto metà strada e i due non si passano sopra) */
+	   `--t-rapido` quando il messaggio è fermo (`--t-breve`): mentre il messaggio sale, la chat scende e il passo attraversa il posto del messaggio, e se ricomparisse prima i due testi
+	   si leggerebbero uno sull'altro (quinto giro: due fotogrammi di sovrapposizione col ritardo `--t-scatto` del disegno) */
 	.passo {
-		transition: opacity var(--t-rapido) var(--curva-dissolvenza) var(--t-scatto);
+		transition: opacity var(--t-rapido) var(--curva-dissolvenza) var(--t-breve);
 	}
 	.passo[data-presa] {
 		opacity: 0;

@@ -201,7 +201,10 @@ test('la presa: la riga e il passo sfumano, poi LO STESSO messaggio sale al suo 
 				preso: vis(p),
 				presoTop: vis(p) ? p!.getBoundingClientRect().top : null,
 				presoOpacita: vis(p) ? Number(getComputedStyle(p!).opacity) : null,
-				passo: pas ? Number(getComputedStyle(pas).opacity) : null
+				presoFondo: vis(p) ? p!.getBoundingClientRect().bottom : null,
+				passo: pas ? Number(getComputedStyle(pas).opacity) : null,
+				passoTop: pas ? pas.getBoundingClientRect().top : null,
+				passoFondo: pas ? pas.getBoundingClientRect().bottom : null
 			});
 			if (!w.__fine) requestAnimationFrame(passo);
 		};
@@ -217,7 +220,10 @@ test('la presa: la riga e il passo sfumano, poi LO STESSO messaggio sale al suo 
 		preso: boolean;
 		presoTop: number | null;
 		presoOpacita: number | null;
+		presoFondo: number | null;
 		passo: number | null;
+		passoTop: number | null;
+		passoFondo: number | null;
 	}
 	const campioni = await page.evaluate(() => {
 		const w = window as unknown as { __p: unknown[]; __fine: boolean };
@@ -245,6 +251,17 @@ test('la presa: la riga e il passo sfumano, poi LO STESSO messaggio sale al suo 
 	const fermoAlle = mosso.length ? Math.round(mosso.at(-1)!.t - t0) : null;
 	// mai due copie: il messaggio in attesa e quello preso non si vedono insieme in nessun fotogramma
 	const due = campioni.filter((c) => c.attesa && c.preso).map((c) => Math.round(c.t - t0));
+	// i testi non si sovrappongono mai: il passo non ricompare sotto il messaggio che lo sta ancora attraversando (si vedono tutti e due, più di un decimo, e i loro rettangoli si incrociano)
+	const sovrapposti = campioni
+		.filter(
+			(c) =>
+				c.preso &&
+				(c.presoOpacita ?? 0) > 0.1 &&
+				(c.passo ?? 0) > 0.1 &&
+				c.presoTop! < c.passoFondo! &&
+				c.passoTop! < c.presoFondo!
+		)
+		.map((c) => Math.round(c.t - t0));
 	// il passo sfuma (1 → 0) e ricompare (0 → 1)
 	const passo = campioni.map((c) => c.passo).filter((x): x is number => x !== null);
 	const minPasso = Math.min(...passo);
@@ -253,6 +270,10 @@ test('la presa: la riga e il passo sfumano, poi LO STESSO messaggio sale al suo 
 	const attesaTop = [...campioni.slice(0, iPreso)]
 		.reverse()
 		.find((c) => c.attesaTop !== null)!.attesaTop!;
+	salva(
+		'presa-fotogrammi',
+		campioni.map((c) => ({ ...c, t: Math.round(c.t - t0) }))
+	);
 	salva('presa-flip', {
 		rapido,
 		breve,
@@ -262,9 +283,16 @@ test('la presa: la riga e il passo sfumano, poi LO STESSO messaggio sale al suo 
 		parte,
 		attesaTop,
 		finale,
-		due
+		due,
+		sovrapposti,
+		passoRicompareAlle: Math.round(
+			campioni.find(
+				(c, k) => k > i0 && c.passo !== null && c.passo > 0.1 && (c.passo ?? 0) < 1 && k > iPreso
+			)?.t! - t0
+		)
 	});
 	expect(due, 'fotogrammi con due copie del messaggio').toEqual([]);
+	expect(sovrapposti, 'fotogrammi con il passo sopra il messaggio che sale').toEqual([]);
 	expect(minPasso, 'il passo sfuma').toBeLessThan(0.25);
 	expect(passo.at(-1), 'e ricompare').toBe(1);
 	// il messaggio preso parte da dove stava (la cima di «in attesa») e arriva al suo posto (sopra il passo)
@@ -463,6 +491,8 @@ interface Fotogramma {
 	esito: boolean;
 	/** Il turno di adesso lavora (ha il passo) */
 	lavora: boolean;
+	/** Il messaggio scelto sta sfumando sul posto dal clic (`data-sfuma`), senza aspettare la CLI */
+	sfuma: boolean;
 	/** L'esito del turno fermato: la sua opacità e dove sta (in alto), e dove sta il turno nuovo */
 	esitoOpacita: number;
 	esitoAlto: number;
@@ -510,6 +540,7 @@ async function campionaIlPassaggio(page: Page): Promise<void> {
 				ultimoOpacita: ultimo ? Number(getComputedStyle(ultimo).opacity) : 0,
 				esito: !!document.querySelector('#turni .turno__esito'),
 				lavora: !!document.querySelector('#turni .passo'),
+				sfuma: !!document.querySelector('#turni .attesa[data-sfuma]'),
 				esitoOpacita: (() => {
 					const e = document.querySelector('#turni .turno__esito');
 					return e ? Number(getComputedStyle(e).opacity) : 0;
@@ -604,7 +635,10 @@ for (const [nome, vista, tocco] of [
 		dopo.forEach((x, i) => {
 			if (i > 0 && x.scorre !== dopo[i - 1]!.scorre) ultimoScorrimento = Math.round(x.t - t0);
 		});
+		// il messaggio scelto comincia a sfumare nel clic, non quando la CLI risponde: il turno nuovo aspetta solo ciò che manca ai due fade (il passo e il messaggio), come nel disegno
+		const sfumaDalClic = tappa((x) => x.sfuma);
 		const tappe = {
+			sfumaDalClic,
 			inizio,
 			turnoNuovo: tappa((x) => x.turni === 2),
 			nuovoLavora: tappa((x) => x.turni === 2 && x.lavora),
@@ -623,6 +657,11 @@ for (const [nome, vista, tocco] of [
 		await contesto.close();
 		expect(falsi, 'fotogrammi in cui il campo dice che nessuno lavora').toEqual([]);
 		expect(sopra, 'fotogrammi con il messaggio in attesa sopra l’esito').toEqual([]);
+		expect(sfumaDalClic, 'il messaggio comincia a sfumare dal clic').not.toBeNull();
+		expect(
+			sfumaDalClic!,
+			'il messaggio comincia a sfumare dal clic, prima della risposta della CLI'
+		).toBeLessThanOrEqual(130);
 		expect(fine, 'il turno nuovo si vede tutto').not.toBeNull();
 		expect(inizio, 'il messaggio comincia a sfumare').not.toBeNull();
 		// il disegno: ≈333 ms al mouse, ≈440 al tocco (`--t-rapido` + `--t-breve`, più un paio di fotogrammi)

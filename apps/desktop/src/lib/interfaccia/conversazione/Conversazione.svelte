@@ -286,8 +286,15 @@
 							setTimeout(ok, ridotto() ? 0 : durata('--t-uscita') + durata('--t-entrata'))
 						),
 					// «Ferma e manda ora»: il turno nuovo comincia quando il passo fermato e il messaggio hanno sfumato (`--t-rapido`); l'esito sale intanto (#396)
-					dopoIlPassaggio: () =>
-						new Promise<void>((ok) => setTimeout(ok, ridotto() ? 0 : durata('--t-rapido'))),
+					dopoIlPassaggio: (dal) =>
+						new Promise<void>((ok) =>
+							setTimeout(
+								ok,
+								ridotto()
+									? 0
+									: Math.max(0, durata('--t-rapido') - (dal ? performance.now() - dal : 0))
+							)
+						),
 					// la presa: la riga del messaggio ha finito di sfumare (la fine della transizione, con una rete di sicurezza se non arriva)
 					dopoLaRiga: (id) =>
 						new Promise<void>((ok) => {
@@ -1287,6 +1294,7 @@
 			nomeAi={turno.ai.nome}
 			tutti={turno.messaggiInAttesa.length}
 			ultima={a.id === turno.messaggiInAttesa.at(-1)?.id}
+			sfumaSubito={turno.inPassaggio}
 			onRitira={ritiraDalCampo}
 			onMandaOra={mandaOraDalCampo}
 		/>

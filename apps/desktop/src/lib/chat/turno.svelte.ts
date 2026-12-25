@@ -234,7 +234,8 @@ export interface AgganciTurno {
 	 * «Ferma e manda ora» (#396): il passo che finisce e il messaggio che se ne va sfumano insieme (`--t-rapido`); il turno nuovo comincia dopo di loro, senza aspettare l'esito
 	 * (che sale intanto). La schermata dice quando.
 	 */
-	dopoIlPassaggio?: () => Promise<void>;
+	/** `dal`: da quando il passo e il messaggio hanno cominciato a sfumare (il clic, o la chiusura del turno fermato): il turno nuovo aspetta solo ciò che ne resta. */
+	dopoIlPassaggio?: (dal?: number) => Promise<void>;
 	/** La presa (#396): la riga di stato del messaggio in attesa con questo id ha finito di sfumare (con il passo, che sfuma alla stessa maniera). */
 	dopoLaRiga?: (idAttesa: string) => Promise<void>;
 	/** Dove sta adesso, sullo schermo, il messaggio in attesa con questo id (la cima, in pixel della finestra); `undefined` se non si vede. Per la presa (#396). */
@@ -531,6 +532,9 @@ export class Turno {
 	// l'invio di un turno è in corso (l'id della sessione non è ancora tornato), e «Ferma» premuto nel frattempo
 	#avvioInCorso = false;
 	#fermaInAttesa = false;
+	// «Ferma e manda ora»: quando la persona lo ha chiesto (il messaggio comincia a sfumare) e quando il turno fermato si è chiuso (il suo passo comincia a sfumare)
+	#passaggioDal = 0;
+	#chiusoIl = 0;
 	// la persona ha cambiato chat mentre l'AI lavorava (#382): la conversazione si smonta, il turno non ha più niente da dire
 	#lasciata = false;
 	/** La chat si è aperta con dei messaggi e senza che si sappia con quale AI: ha sempre ripreso con Claude (#195). */
@@ -2035,6 +2039,7 @@ export class Turno {
 	}
 
 	#finishTurn(): void {
+		this.#chiusoIl = performance.now();
 		clearTimeout(this.#interruptFallback);
 		for (const b of this.#streamBlocks.values()) this.#finalize(b);
 		// fermato prima che l'AI scrivesse qualcosa: la risposta vuota c'è lo stesso, così il turno dice «Fermato» e che cosa è rimasto
@@ -3227,6 +3232,7 @@ export class Turno {
 					this.#mandaOra = a.id;
 					// fino a che il turno nuovo non è cominciato il campo resta «al lavoro» (`inPassaggio`): lo chiude `started`, `cancelled` o la fine del processo
 					this.inPassaggio = true;
+					this.#passaggioDal = performance.now();
 					this.#fermataDelPassaggio = this.#interrompi({ sendNow: a.id });
 				}
 				break;
@@ -3235,6 +3241,7 @@ export class Turno {
 				if (a) {
 					this.#mandaOra = a.id;
 					this.inPassaggio = true;
+					this.#passaggioDal = performance.now();
 					// «Ferma» di questo gesto non toglie il messaggio che deve partire (`tieniParte`): lo toglierebbe invece un «Ferma» premuto dopo
 					this.#tieniParte = true;
 					// se la persona aveva già premuto «Ferma» (il turno si sta chiudendo), ciò che aspettava e non è stato scelto non resta in fila per il turno nuovo: torna nel campo
@@ -3444,6 +3451,11 @@ export class Turno {
 		);
 	}
 
+	/** Da quando il passo fermato e il messaggio scelto stanno sfumando: l'ultimo dei due a cominciare (il messaggio col clic, il passo quando la CLI ha chiuso il turno). */
+	#sfumaDal(): number {
+		return Math.max(this.#passaggioDal, this.#chiusoIl);
+	}
+
 	/**
 	 * Il turno nasce da un messaggio che era in attesa: la domanda, e da lì tutto come per `invia` (lo stato del turno, le frasi d'attesa, il punto di ripristino).
 	 * Aspetta che l'esito del turno finito sia arrivato (`dopoLEsito`): gli eventi che intanto arrivano si tengono e si applicano dopo, nell'ordine.
@@ -3454,7 +3466,9 @@ export class Turno {
 		this.#trattieni = true;
 		try {
 			// «Ferma e manda ora»: il turno nuovo non aspetta l'esito di quello fermato (sale intanto), solo che il passo e il messaggio abbiano sfumato
-			await (passaggio ? this.#agganci.dopoIlPassaggio : this.#agganci.dopoLEsito)?.();
+			await (passaggio
+				? this.#agganci.dopoIlPassaggio?.(this.#sfumaDal())
+				: this.#agganci.dopoLEsito?.());
 		} finally {
 			this.#trattieni = false;
 		}
@@ -3578,7 +3592,10 @@ export class Turno {
 		this.#aggiungiTransito(a, { fase: 'apertura' });
 		// «Ferma e manda ora»: il turno nuovo non aspetta l'esito di quello fermato (sale intanto), solo che il passo e il messaggio abbiano sfumato
 		// (a turno finito la persona ha chiesto di mandarlo adesso: l'esito è arrivato da un pezzo, non c'è niente da aspettare)
-		if (!subito) await (passaggio ? this.#agganci.dopoIlPassaggio : this.#agganci.dopoLEsito)?.();
+		if (!subito)
+			await (passaggio
+				? this.#agganci.dopoIlPassaggio?.(this.#sfumaDal())
+				: this.#agganci.dopoLEsito?.());
 		const t = this.inTransito.find((x) => x.id === a.id);
 		// la schermata si è smontata mentre aspettava (la chat è stata lasciata): non parte da qui, e resta salvato con la chat. Gli altri sono ancora nella lista
 		if (this.#smontata) {

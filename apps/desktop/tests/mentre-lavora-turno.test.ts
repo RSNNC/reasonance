@@ -339,14 +339,20 @@ test('«Ferma e manda ora»: dal turno fermato a quello nuovo il campo resta «a
 
 test('«Ferma e manda ora»: il turno nuovo non aspetta l’esito di quello fermato, solo che il passo e il messaggio abbiano sfumato (dopoIlPassaggio)', async () => {
 	let sfumati: (() => void) | undefined;
-	const dopoIlPassaggio = vi.fn(() => new Promise<void>((ok) => (sfumati = ok)));
+	const dopoIlPassaggio = vi.fn((_dal?: number) => new Promise<void>((ok) => (sfumati = ok)));
 	const dopoLEsito = vi.fn(() => Promise.resolve());
 	const { turno, trasporto } = await allavoro('next-step', { dopoIlPassaggio, dopoLEsito });
 	await turno.invia('Cambia piano.');
+	const prima = performance.now();
 	await turno.mandaOra(idDi({ turno, trasporto }));
 	await attesa();
+	const dopo = performance.now();
 	// il messaggio e il passo stanno sfumando: il turno nuovo non è ancora cominciato, e il campo è ancora al lavoro
 	expect(dopoIlPassaggio).toHaveBeenCalledTimes(1);
+	// il turno nuovo aspetta solo ciò che manca ai due fade: gli si dice da quando stanno sfumando (dal clic, o dalla chiusura del turno fermato), non quando la CLI ha risposto
+	const dal = dopoIlPassaggio.mock.calls[0]![0]!;
+	expect(dal).toBeGreaterThanOrEqual(prima);
+	expect(dal).toBeLessThanOrEqual(dopo);
 	expect(dopoLEsito, 'non aspetta l’esito').not.toHaveBeenCalled();
 	expect(turno.streaming).toBe(false);
 	expect(turno.inPassaggio).toBe(true);

@@ -9,6 +9,7 @@
 -->
 <script lang="ts">
 	import Icona from '../../aspetto/Icona.svelte';
+	import { durata } from '../../aspetto/movimento';
 	import { dissolviViaIn, esceInAltezzaIn, saleIn } from '../../aspetto/transizioni';
 	import type { MessaggioInAttesa } from '../../chat/turno.svelte';
 	import { ora as oraDi, quandoPreciso } from '../../chat/ore';
@@ -23,6 +24,7 @@
 		ultima = false,
 		tutti = 1,
 		inUscita = 'ritirato',
+		sfumaSubito = false,
 		onRitira,
 		onMandaOra
 	}: {
@@ -38,6 +40,8 @@
 		tutti?: number;
 		/** Perché se ne va: l'AI lo ha letto (si chiude in fretta, e un altro sale sopra il passo) o la persona lo ha ritirato. */
 		inUscita?: 'preso' | 'ritirato';
+		/** «Ferma e manda ora» è stato chiesto: il messaggio scelto sfuma sul posto dal clic, insieme al passo del turno fermato (il turno nuovo lo aspetta). */
+		sfumaSubito?: boolean;
 		onRitira: (id: string) => void;
 		onMandaOra: (id: string) => void;
 	} = $props();
@@ -60,11 +64,21 @@
 	// «Ferma e manda ora»: il messaggio sfuma sul posto insieme al passo del turno fermato; gli altri si chiudono
 	// La presa: nello stesso istante in cui se ne va (non si vede più: `visibility`), il messaggio che c'era già nascosto prende il suo posto sopra il passo (`MessaggioPreso`);
 	// il suo posto si chiude in `--t-breve` mentre l'altro sale, e la chat non si accorcia di colpo (il disegno chiude la riga di stato mentre il messaggio sale)
+	const sfuma = $derived(sfumaSubito && messaggio.stato === 'parte');
+	// da quando sfuma (la transizione del CSS parte col clic): quando la CLI risponde il messaggio lascia la lista, e deve restare finché ha finito di sfumare, senza ricominciare
+	let sfumaDal = 0;
+	$effect.pre(() => {
+		if (sfuma) sfumaDal ||= performance.now();
+		else sfumaDal = 0;
+	});
 	const uscita = (nodo: Element) =>
 		messaggio.stato === 'presa-via'
 			? esceInAltezzaIn(nodo, { tempo: '--t-breve' })
 			: messaggio.stato === 'parte'
-				? dissolviViaIn(nodo, { tempo: '--t-rapido' })
+				? sfuma
+					? // sta già sfumando dal clic (CSS): il nodo resta il tempo che manca, senza un secondo sfumare
+						{ duration: Math.max(0, durata('--t-rapido', nodo) - (performance.now() - sfumaDal)) }
+					: dissolviViaIn(nodo, { tempo: '--t-rapido' })
 				: esceInAltezzaIn(nodo, { tempo: inUscita === 'preso' ? '--t-rapido' : '--t-breve' });
 </script>
 
@@ -73,6 +87,7 @@
 	class={['attesa', fila && 'turno attesa--fila']}
 	data-ultima={ultima || undefined}
 	data-attesa={messaggio.id}
+	data-sfuma={sfuma || undefined}
 	data-presa={messaggio.stato === 'presa'
 		? 'riga'
 		: messaggio.stato === 'presa-via'
@@ -136,6 +151,12 @@
 <style>
 	/* La presa (#396, `percorso-v1.8.47`): la riga di stato sfuma in `--t-rapido` mentre il passo sfuma; il testo del messaggio resta, e sale al suo posto subito dopo */
 	.attesa[data-presa] > :global(.attesa__sotto) {
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity var(--t-rapido) var(--curva-sfuma-via);
+	}
+	/* «Ferma e manda ora»: il messaggio scelto sfuma sul posto dal clic, insieme al passo del turno fermato */
+	.attesa[data-sfuma] {
 		opacity: 0;
 		pointer-events: none;
 		transition: opacity var(--t-rapido) var(--curva-sfuma-via);
