@@ -356,9 +356,19 @@ for (const g of GRUPPI) {
 		console.log(`  ❌ ${r.status !== 0 ? `rosso (uscita ${r.status})` : ''}`);
 		for (const t of senzaMotivo) console.log(`  ❌ saltata senza motivo: ${t}`);
 	} else console.log('  ✅ verde');
-	rmSync(env.REASONANCE_E2E_HOME, { recursive: true, force: true });
-	if (env.REASONANCE_E2E_DA_FUORI)
-		rmSync(env.REASONANCE_E2E_DA_FUORI, { recursive: true, force: true });
+	// l'app e la CLI che ha acceso possono scrivere ancora nella casa mentre si toglie («ENOTEMPTY», visto il 25/12/2026 alla fine dell'ultimo gruppo: il giro intero moriva senza il suo
+	// verdetto): si riprova qualche volta, e se non va la casa resta in /tmp e il verdetto si dà lo stesso
+	const toglie = (cartella) => {
+		try {
+			rmSync(cartella, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+		} catch (e) {
+			console.log(
+				`  ⚠️  la cartella di prova ${cartella} non si è potuta togliere (${e.code ?? e})`
+			);
+		}
+	};
+	toglie(env.REASONANCE_E2E_HOME);
+	if (env.REASONANCE_E2E_DA_FUORI) toglie(env.REASONANCE_E2E_DA_FUORI);
 }
 
 let atspiNonGira = '';

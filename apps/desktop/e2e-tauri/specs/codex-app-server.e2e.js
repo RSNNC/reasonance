@@ -8,6 +8,7 @@ import {
 	campo,
 	chatInArchivio,
 	confermaCartella,
+	ferma,
 	itConCli,
 	nuovaChat,
 	perTesto,
@@ -173,7 +174,7 @@ async function aspettaRisposte(n, atteso = 'ok') {
 				});
 				await browser.waitUntil(occupata, { timeout: 10_000, timeoutMsg: 'la chat non lavora' });
 				const t0 = Date.now();
-				await (await perTesto('#turni button', 'Ferma')).click();
+				await ferma();
 				await browser.waitUntil(async () => !(await occupata()), {
 					timeout: 15_000,
 					timeoutMsg: '«Ferma» non ha fermato il turno in 15 s'

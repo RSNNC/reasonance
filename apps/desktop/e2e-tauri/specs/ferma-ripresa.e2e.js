@@ -7,6 +7,7 @@ import {
 	campo,
 	chatInArchivio,
 	confermaCartella,
+	ferma,
 	itConCli,
 	perTesto,
 	aspettaAi
@@ -133,7 +134,7 @@ async function aspettaTurni(n) {
 							await browser.pause(1_500);
 						}
 						try {
-							await (await perTesto('#turni button', 'Ferma')).click();
+							await ferma();
 							await browser.waitUntil(async () => !(await occupata()), {
 								timeout: 20_000,
 								timeoutMsg: '«Ferma» non ha fermato il turno'

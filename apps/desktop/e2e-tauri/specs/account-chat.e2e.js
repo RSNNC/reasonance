@@ -204,6 +204,15 @@ after(() => finto?.ferma());
 				{ timeout: 120_000, interval: 500, timeoutMsg: 'il secondo turno non è finito' }
 			);
 			// la stessa chat: la riga del cambio dice chi risponde da qui (#345)
+			// una riga sola: quella che la domanda ha salvato. La riga in fondo (la scelta, finché la richiesta non c'era) se n'è andata con la sua uscita; se restasse, sarebbe un doppione
+			// e la prova lo dice con le righe che vede
+			await browser
+				.waitUntil(async () => (await $$('[data-cambio-ai]')).length === 1, { timeout: 10_000 })
+				.catch(async () => {
+					const righe = [];
+					for (const r of await $$('[data-cambio-ai]')) righe.push(await testo(r));
+					throw new Error(`le righe del cambio non sono una: ${JSON.stringify(righe)}`);
+				});
 			expect(await testo(await $('[data-cambio-ai]'))).toContain('Account 3');
 			expect(sessioni(join(RADICE, 'claude', b.id)).length).toBe(1);
 			expect(sessioni(join(RADICE, 'claude', a.id)).length).toBe(1);

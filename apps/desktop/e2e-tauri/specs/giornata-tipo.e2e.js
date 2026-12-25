@@ -6,6 +6,7 @@ import {
 	aspettaAi,
 	campo,
 	conClaude,
+	ferma,
 	log,
 	nuovaChat,
 	perTesto,
@@ -1152,7 +1153,7 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 			{ timeout: 30_000, timeoutMsg: 'Codex non ha cominciato a lavorare' }
 		);
 		await pausa(1500);
-		await (await perTesto('#turni button', 'Ferma')).click();
+		await ferma();
 		await browser.waitUntil(
 			async () => (await (await log()).getAttribute('aria-busy')) === 'false',
 			{ timeout: 15_000, timeoutMsg: '«Ferma» non ha fermato Codex' }

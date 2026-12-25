@@ -655,7 +655,7 @@ for (const [nome, vista, tocco] of [
 			ultimoScorrimento
 		};
 		salva(`manda-ora-${nome.replace(' ', '-')}-fotogrammi`, dopo);
-		salva(`manda-ora-${nome.replace(' ', '-')}`, {
+		salva(`manda-ora-${nome.replace(' ', '-')}-${info.repeatEachIndex}`, {
 			rapido,
 			breve,
 			durataVisibile: inizio === null || fine === null ? null : fine - inizio,

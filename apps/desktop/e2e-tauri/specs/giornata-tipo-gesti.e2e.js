@@ -147,7 +147,7 @@ describe('La giornata tipo, i gesti sbagliati (#426)', () => {
 		await foto('ctrl-n-nella-casa-col-progetto');
 	});
 
-	it('mentre l’AI lavora: la domanda dopo si scrive, Invio non la perde, e parte quando l’AI ha finito', async () => {
+	it('mentre l’AI lavora: la domanda dopo si scrive, Invio la manda una volta sola e non la perde, e l’AI la legge (#396)', async () => {
 		await campo();
 		await conClaude();
 		await invia('PROVA-LENTO 12 Che cosa c’è in questa cartella?');
@@ -155,22 +155,44 @@ describe('La giornata tipo, i gesti sbagliati (#426)', () => {
 			timeout: 30_000,
 			timeoutMsg: 'l’AI non si è messa al lavoro'
 		});
-		// la persona non aspetta: scrive la domanda dopo, preme Invio, clicca Invia, guarda la cartella
+		// la persona non aspetta: scrive la domanda dopo, preme Invio, clicca anche Invia, guarda la cartella
 		const c = await campo();
 		await c.setValue('E quanti file ci sono?');
 		await browser.keys('Enter');
 		await (await $('button[aria-label="Invia"]')).click().catch(() => {});
+		// (#396) il messaggio sta nella chat «in attesa», una volta sola (Invio e il clic non lo mandano due volte), e il campo è libero per il prossimo
+		await browser.waitUntil(async () => (await $$('#turni .attesa')).length >= 1, {
+			timeout: 10_000,
+			timeoutMsg: 'il messaggio scritto mentre l’AI lavora non è nella chat'
+		});
+		expect((await $$('#turni .attesa')).length).toBe(1);
+		expect(await (await campo()).getValue()).toBe('');
 		const cartella = await perTesto('#palco [role="tab"]', 'La cartella').catch(() => null);
 		if (cartella) await cartella.click();
 		await foto('mentre-lavora');
-		expect((await domande()).length).toBe(1);
-		await aspettaRisposte(1);
-		// a lavoro finito la domanda scritta nel frattempo è ancora lì
-		expect(await (await campo()).getValue()).toBe('E quanti file ci sono?');
-		await (await $('button[aria-label="Invia"]')).click();
-		await aspettaRisposte(2);
-		expect((await domande()).length).toBe(2);
-		await foto('la-domanda-dopo-partita');
+		// l'AI lo legge: nello stesso turno (preso, dentro la risposta) o, finito quello, come un turno suo. Si aspetta che ogni turno abbia la sua risposta e che nessuno lavori
+		const letto = async () => {
+			const turni = await $$('#turni > li.turno');
+			return (
+				!(await occupata()) &&
+				(await $$('#turni .attesa:not(.attesa--presa)')).length === 0 &&
+				turni.length >= 1 &&
+				(await risposte()).length === turni.length
+			);
+		};
+		await browser.waitUntil(letto, {
+			timeout: 120_000,
+			interval: 500,
+			timeoutMsg: 'il messaggio scritto nel frattempo non è stato letto'
+		});
+		await pausa(1500);
+		await browser.waitUntil(letto, { timeout: 60_000, interval: 500 });
+		const testi = [];
+		for (const d of await domande()) testi.push(await testo(d));
+		await foto('la-domanda-dopo-letta');
+		expect(testi.filter((t) => t.includes('E quanti file ci sono?')).length).toBe(1);
+		expect(testi.length).toBe(2);
+		expect(await (await campo()).getValue()).toBe('');
 	});
 
 	it('chiusa a metà di un lavoro e riaperta: la chat torna, non resta «al lavoro» e si continua', async () => {

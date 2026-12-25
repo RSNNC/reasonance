@@ -168,6 +168,16 @@ export async function clicca(el) {
 	await el.click();
 }
 
+/**
+ * «Ferma» di chi lavora: sta nel campo, accanto a Invia (#396, `percorso-v1.8.47`), non più nel passo del turno. Si aspetta che il pulsante stia fermo (il campo cresce con
+ * il testo e «Ferma» si sposta) e si preme.
+ */
+export async function ferma() {
+	const f = await $('.campo__riga .campo__ferma');
+	await f.waitForDisplayed({ timeout: 10_000, timeoutMsg: 'nessun «Ferma» nel campo' });
+	await clicca(f);
+}
+
 /** Il benvenuto del primo avvio (interfaccia/Cancello.svelte) si mostra una volta: gli spec entrano senza fermarsi. */
 export const BENVENUTO = 'reasonance.benvenuto';
 
