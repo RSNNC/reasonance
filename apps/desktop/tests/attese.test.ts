@@ -254,3 +254,21 @@ test('finito bene, il primo messaggio della chat parte da solo; quello della CLI
 		transizione(attesaCli, { t: 'turno-finito', fine: 'bene', ruolo: 'primo' }, finito)
 	).toMatchObject({ stato: 'attesa', azioni: [] });
 });
+
+// ── Sesto giro: la richiesta di ritiro che non arriva alla CLI ──
+
+test('un ritiro che il lato Rust rifiuta (`ritiro-esito` «fallito»): il messaggio che la persona aveva ritirato torna «in attesa», non resta in «Ritira…»', () => {
+	const inRitiro: VistaAttesa = { stato: 'ritiro', chi: 'cli', ritiroPerche: 'ritira' };
+	const t = transizione(inRitiro, { t: 'ritiro-esito', esito: 'fallito' }, lavora);
+	expect(t.stato).toBe('attesa');
+	expect(t.azioni).toEqual([]);
+	// un messaggio che era in ritiro per un'interruzione («Ferma»): lo decidono gli eventi della CLI o la fine del processo, come sempre
+	const perFerma: VistaAttesa = { stato: 'ritiro', chi: 'cli', ritiroPerche: 'ferma' };
+	expect(transizione(perFerma, { t: 'ritiro-esito', esito: 'fallito' }, fermando).stato).toBe(
+		'ritiro'
+	);
+	// e uno che non era in ritiro non cambia
+	expect(transizione(attesaCli, { t: 'ritiro-esito', esito: 'fallito' }, lavora).stato).toBe(
+		'attesa'
+	);
+});

@@ -6,6 +6,7 @@ import { Turno } from '../src/lib/chat/turno.svelte';
 import { composerDraft } from '../src/lib/chat/composerDraft.svelte';
 import { preferences } from '../src/lib/preferences.svelte';
 import { TauriAdapter } from '../src/lib/transport/tauri-adapter';
+import { SwitchingAdapter } from '../src/lib/transport/switching-adapter';
 import { ChatStore } from '../src/lib/chat/chatStore.svelte';
 import { ProcessoClaude, ProcessoCodex } from './aiuti/processi-finti';
 import { ArchivioFinto, Disco } from './aiuti/archivio-finto';
@@ -28,6 +29,9 @@ import { montaCampo } from './aiuti/campo-montato.svelte';
 // 10. (quinto giro) chi salva è il turno, con la chat con cui è nato: la chiave che gli arriva dopo (la persona è già in un'altra chat) non conta;
 // 11. (quinto giro) ciò che la CLI ha detto di aver cominciato (`started`) prima che la chat fosse lasciata sta nella storia della chat, mai fra i messaggi in attesa che tornano nel campo;
 //     la chat lasciata si riapre (nello stesso store), e il primo turno di una chat nuova può aspettare la cartella con dei messaggi scritti intanto.
+// 12. (sesto giro) il cambio d'AI: un messaggio scritto dopo aver scelto un'altra AI, mentre una lavora, non va alla CLI che lavora: lo tiene la chat e parte con l'AI scelta (modo `cambio-ai`,
+//     con il vero `SwitchingAdapter` fra le due CLI finte); la scrittura del file della chat che fallisce (o che aspetta), un `cancel` che il lato Rust rifiuta, e `started` del messaggio
+//     di «Ferma e manda ora» detto prima o dopo il `result` del turno fermato (la CLI di serie non lo promette).
 // Il seme si stampa a ogni rosso: `VITE_PROPRIETA_SEME=<n> VITE_PROPRIETA_MODO=<modo>` rifà quella corsa sola, con il racconto dei passi.
 
 const SEMI = Number(import.meta.env.VITE_PROPRIETA_SEMI ?? 600);
@@ -53,7 +57,7 @@ function mulberry32(a: number) {
 	};
 }
 
-type Modo = 'claude-coda' | 'claude-chat' | 'codex';
+type Modo = 'claude-coda' | 'claude-chat' | 'codex' | 'cambio-ai';
 
 afterEach(() => {
 	composerDraft.set('');
@@ -62,7 +66,9 @@ afterEach(() => {
 });
 
 async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<string | null> {
-	const caso = mulberry32(seme * 7919 + (modo === 'codex' ? 3 : modo === 'claude-chat' ? 2 : 1));
+	const caso = mulberry32(
+		seme * 7919 + (modo === 'cambio-ai' ? 4 : modo === 'codex' ? 3 : modo === 'claude-chat' ? 2 : 1)
+	);
 	const scegli = <T>(l: T[]): T => l[Math.floor(caso() * l.length)]!;
 	const traccia: string[] = [];
 	vi.useFakeTimers();
@@ -89,6 +95,15 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 	let inAvvio: string | undefined; // il messaggio che apre il primo turno e aspetta la cartella
 	let startedAlLascia = new Map<string, number>(); // ciò che la CLI aveva detto di aver cominciato quando la chat è stata lasciata
 	const cartellaLenta = caso() < 0.35; // il primo turno della chat aspetta la cartella (e i messaggi scritti intanto)
+	// la CLI dice `started` del messaggio di «Ferma e manda ora» prima del `result` del turno fermato, in una corsa su tre
+	const sendNowInvertito = caso() < 0.35;
+	// la scrittura del file della chat nel progetto (cambio d'AI): ogni scrittura aspetta che il seme la lasci passare, e riesce o fallisce secondo il disco di quel momento
+	const scritture: Array<() => void> = [];
+	let discoRotto = false;
+	// i testi scritti dopo aver scelto un'altra AI mentre una lavorava: la CLI che lavorava non deve eseguirli
+	const dopoLaScelta = new Set<string>();
+	// i testi la cui richiesta aspetta che la chat sia preparata per l'AI nuova («Preparo la chat…»): finché dura non sono ancora in nessun posto, la richiesta li ha in mano
+	const inPreparazione = new Set<string>();
 	let episodio = 0;
 	const episodioTipo = new Map<number, string>();
 	let lasciata = false;
@@ -141,8 +156,9 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 		for (const t of chat.draft?.split('\n\n') ?? []) if (t) fluisce(t);
 		const claude = modo === 'codex' ? undefined : new ProcessoClaude();
 		if (claude && modo === 'claude-chat') claude.capacita = [];
-		const codex = modo === 'codex' ? new ProcessoCodex() : undefined;
-		const adapter: Adapter = claude
+		if (claude) claude.invertiSendNow = sendNowInvertito;
+		const codex = modo === 'codex' || modo === 'cambio-ai' ? new ProcessoCodex() : undefined;
+		const tauri = claude
 			? new TauriAdapter({
 					bridge: claude,
 					newSessionId: () => 'sess-1',
@@ -150,7 +166,12 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 					displayName: 'Claude',
 					midTurn: 'next-step'
 				})
-			: codex!;
+			: undefined;
+		// nel modo `cambio-ai` le due CLI stanno dietro lo smistatore vero, come nell'app: la chat comincia con Claude e può passare a Codex
+		const adapter: Adapter =
+			modo === 'cambio-ai'
+				? new SwitchingAdapter({ subscription: tauri!, api: tauri!, clis: { codex: codex! } })
+				: (tauri ?? codex!);
 		const campo = montaCampo({
 			valoreIniziale: chat.draft ?? '',
 			onBozza: (t) => store.setDraft(id, t)
@@ -163,6 +184,16 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 					return store.currentId ?? id;
 				},
 				modelSel: { channel: 'subscription', model: 'opus' },
+				...(modo === 'cambio-ai'
+					? {
+							scriviFile: () =>
+								new Promise<string>((ok, no) =>
+									scritture.push(() =>
+										discoRotto ? no(new Error('il disco non scrive')) : ok('chat.md')
+									)
+								)
+						}
+					: {}),
 				projectDir:
 					cartellaLenta && !chat.messages.length && !chat.sessionId
 						? undefined
@@ -179,8 +210,7 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 				onRestituisci: (chatId: string, t: AttesaSalvata[]) => {
 					if (chatId !== id)
 						viola(`il ritorno va alla chat «${chatId}», non a quella del turno «${id}»`);
-					if (lasciata)
-						viola(`scrive nella bozza dopo aver lasciato la chat: ${t.map((x) => x.testo)}`);
+					// (la chat lasciata può rimettere nella bozza della SUA chat la richiesta che non è partita: il controllo di sopra dice che è quella)
 					const testi = t.map((x) => x.testo);
 					for (const x of testi) fluisce(x);
 					gruppi.push([...testi]);
@@ -216,8 +246,12 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 		}
 	};
 
-	const proc = () => v.claude ?? v.codex!;
-	const esecuzioni = (t: string) => (eseguitiPrima.get(t) ?? 0) + (proc().esecuzioni.get(t) ?? 0);
+	const procs = () => [v.claude, v.codex].filter((x): x is ProcessoClaude | ProcessoCodex => !!x);
+	const somma = (f: (p: ProcessoClaude | ProcessoCodex) => number) =>
+		procs().reduce((n, p) => n + f(p), 0);
+	const turniNuoviTutti = () => procs().flatMap((p) => p.turniNuovi);
+	const esecuzioni = (t: string) =>
+		(eseguitiPrima.get(t) ?? 0) + somma((p) => p.esecuzioni.get(t) ?? 0);
 	const inApertura = (): { id: string; testo: string }[] =>
 		(
 			(v.turno as unknown as { inTransito?: { id: string; testo: string }[] }).inTransito ?? []
@@ -265,7 +299,9 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 	};
 	const numero = (t: string) => Number(t.slice(1));
 	const controlla = (dopo: string) => {
+		if (v.turno.passaggio?.stato !== 'prepara' && !scritture.length) inPreparazione.clear();
 		for (const t of scritti) {
+			if (inPreparazione.has(t)) continue;
 			const l = luoghi(t);
 			const n = invii.get(t) ?? 0;
 			if (l.tot !== n)
@@ -282,11 +318,42 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 					viola(
 						`«${t}»: la CLI lo aveva cominciato ${n} volte prima che la chat fosse lasciata, nella storia c'è ${nelleChat(t)} volte (dopo ${dopo})`
 					);
-		if (lasciata && proc().turniNuovi.length > turniAlLasciare)
+		if (lasciata && turniNuoviTutti().length > turniAlLasciare)
 			viola(`una chat lasciata ha aperto un turno dopo ${dopo}`);
+		// un messaggio che la CLI ha cominciato come turno nuovo per «Ferma e manda ora» non è «già letto» nel turno fermato, in nessuno dei due ordini di `started` e `result`
+		for (const t of v.claude?.sendNowRiusciti ?? [])
+			if (
+				(invii.get(t) ?? 0) === 1 && // (un testo scritto più volte non dice quale copia è quale)
+				v.turno.messages.some((m) => m.blocks.some((b) => b.kind === 'preso' && b.testo === t))
+			)
+				viola(
+					`«${t}» è il messaggio di «Ferma e manda ora» (la CLI lo ha cominciato come turno nuovo) ed è stato messo come letto nel turno fermato (dopo ${dopo})`
+				);
+		// un ritiro che il lato Rust rifiuta vale «non ritirato»: il messaggio torna in attesa, con «Ritira» di nuovo usabile (non resta in «Ritira…»)
+		for (const [id, esito] of v.claude?.cancelUltimo ?? [])
+			if (esito === 'rifiutato') {
+				const x = v.turno.messaggiInAttesa.find((y) => y.id === id);
+				if (x && x.stato === 'ritiro' && x.ritiroPerche === 'ritira')
+					viola(
+						`«${x.testo}»: la richiesta di ritiro è stata rifiutata e il messaggio resta in «Ritira…» (dopo ${dopo})`
+					);
+			}
+		// un messaggio scritto dopo aver scelto un'altra AI, mentre una lavorava, non va alla CLI che lavora
+		// (se alla fine il passaggio non riesce la chat resta con l'AI di prima e le dà un turno: va bene; non va bene che il messaggio entri nella fila della CLI che lavora)
+		for (const t of dopoLaScelta)
+			if (
+				(v.claude?.messaggiInFila.includes(t) ?? false) ||
+				(v.codex?.messaggiSteer.includes(t) ?? false)
+			)
+				viola(
+					`«${t}» è stato scritto dopo aver scelto un'altra AI mentre una lavorava, e la CLI che lavorava lo ha avuto nella sua fila (dopo ${dopo})`
+				);
+		// la scelta di un'altra AI vale finché il turno che lavora non è finito: dopo, o se non riesce, la chat dà un turno a chi ha scritto, con l'AI che ha
+		if (v.turno.passaggio?.stato !== 'dopo-turno') dopoLaScelta.clear();
 		// un turno nuovo che parte da solo con un messaggio scritto prima di «Ferma» (o dell'errore): la persona non l'ha chiesto; «Ferma e manda ora» vale solo se è dopo l'ultimo «Ferma»
-		const nuovi = proc().turniNuovi.slice(v.turniVisti);
-		v.turniVisti = proc().turniNuovi.length;
+		const tutti = turniNuoviTutti();
+		const nuovi = tutti.slice(v.turniVisti);
+		v.turniVisti = tutti.length;
 		for (const t of nuovi)
 			if (
 				fermatoAl >= 0 &&
@@ -295,9 +362,10 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 			)
 				viola(`«${t}» è partito da solo come turno nuovo dopo «Ferma» o un errore (dopo ${dopo})`);
 		// al più un turno aperto per chat: la CLI non riceve un turno nuovo mentre ne ha già uno, o dei messaggi in fila
-		if (proc().turniInsieme.length)
+		const insieme = procs().flatMap((p) => p.turniInsieme);
+		if (insieme.length)
 			viola(
-				`due turni aperti insieme: «${proc().turniInsieme[0]}» scritto mentre la CLI lavorava dopo ${dopo}`
+				`due turni aperti insieme: «${insieme[0]}» scritto mentre la CLI lavorava dopo ${dopo}`
 			);
 		// ogni risposta è del messaggio con cui la CLI ha cominciato il turno
 		if (v.claude)
@@ -317,15 +385,24 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 			});
 		// «Ferma» visibile ma senza effetto: il turno che si apre dopo non è stato fermato
 		// (il primo turno che aspetta ancora la cartella non ha un processo da fermare: «Ferma» lo ferma appena parte)
-		if (fermaPendente && v.turno.streaming && !v.turno.inPassaggio && !cartelle.length) {
-			if (proc().chiamateInterrupt === fermaPendente.interruzioni)
+		if (
+			fermaPendente &&
+			v.turno.streaming &&
+			!v.turno.inPassaggio &&
+			!cartelle.length &&
+			// (nemmeno la richiesta che aspetta la scrittura del file della chat per l'AI nuova ha un turno da fermare: «Ferma» lo ferma appena parte)
+			!scritture.length
+		) {
+			if (somma((p) => p.chiamateInterrupt) === fermaPendente.interruzioni)
 				viola(
 					`«Ferma» (al passo ${fermaPendente.passo}) era visibile ma non ha fermato niente: il turno è partito lo stesso, dopo ${dopo}`
 				);
 			else fermaPendente = undefined;
 		}
-		if (fermaPendente && proc().chiamateInterrupt > fermaPendente.interruzioni)
+		if (fermaPendente && somma((p) => p.chiamateInterrupt) > fermaPendente.interruzioni)
 			fermaPendente = undefined;
+		// il turno su cui «Ferma» era stato premuto è finito (senza essere mai partito, per esempio: il file della chat non si scrive): la richiesta di fermare non vale per quello di dopo
+		if (fermaPendente && !v.turno.streaming) fermaPendente = undefined;
 		// i messaggi tornati nel campo: nell'ordine in cui erano stati scritti, e la frase li conta tutti; il campo e la bozza della chat dicono la stessa cosa
 		if (!lasciata && v.campo) {
 			const bozza = bozzaItems();
@@ -365,7 +442,7 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 			}
 		}
 	};
-	const vivo = () => proc().vivo;
+	const vivo = () => procs().some((p) => p.vivo);
 	const nuovoEpisodio = (tipo: string) => {
 		episodio++;
 		episodioTipo.set(episodio, tipo);
@@ -378,6 +455,8 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 		const { store, archivio, id } = v;
 		latenze.length = 0;
 		cartelle.length = 0;
+		// (le scritture del file della chat in corso finiscono lo stesso: la richiesta di una chat lasciata, quando il file è scritto, rimette il suo testo nella bozza della sua chat)
+		dopoLaScelta.clear();
 		fermaPendente = undefined;
 		fermatoAl = -1;
 		fermaAperta = false;
@@ -394,129 +473,183 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 	};
 
 	// il movimento di un messaggio che la CLI ha già cominciato non è finito: la persona lascia la chat (o l'app muore) proprio adesso
+	// nel cambio d'AI la persona non lascia la chat e l'app non muore mentre il file della chat si scrive o il passaggio aspetta: lì la finestra è di millisecondi, e la prova non la allarga
+	const quieta = () =>
+		modo !== 'cambio-ai' ||
+		(!scritture.length &&
+			v.turno.passaggio?.stato !== 'prepara' &&
+			v.turno.passaggio?.stato !== 'dopo-turno');
 	const adottatoInAttesa = () =>
 		!lasciata && (v.turno.inTransito ?? []).some((x) => x.fase === 'apertura' && x.adottato);
-	const passi: Array<[string, number | (() => number), () => Promise<void> | void, () => boolean]> =
+	type Passo = [string, number | (() => number), () => Promise<void> | void, () => boolean];
+	const passi: Passo[] = [
 		[
-			[
-				'scrive',
-				6,
-				() => {
-					// dei testi si ripetono apposta: «ok», e uno già scritto prima (che può essere già nella chat, in attesa, nel campo o salvato)
-					const ripete = scritti.length > 0 && caso() < 0.3;
-					const t = ripete ? (caso() < 0.5 ? 'ok' : scegli(scritti)) : `m${++k}`;
-					if (!scritti.includes(t)) scritti.push(t);
-					if (cartellaLenta && !v.turno.streaming && !proc().turniNuovi.length) inAvvio = t;
-					invii.set(t, (invii.get(t) ?? 0) + 1);
-					scrittoAl.set(t, passoN);
-					void v.turno.invia(t);
-				},
-				() => !lasciata
-			],
-			[
-				'ritira',
-				3,
-				() => {
-					const a = scegli(
-						v.turno.messaggiInAttesa.filter((x) => x.stato === 'attesa' && !x.nascosto)
-					);
-					traccia.push(`   (ritira «${a.testo}» ${a.chi}${a.inVolo ? ' inVolo' : ''})`);
-					nuovoEpisodio('ritira');
-					v.turno.ritira(a.id);
-				},
-				() => !lasciata && v.turno.messaggiInAttesa.some((x) => x.stato === 'attesa' && !x.nascosto)
-			],
-			[
-				'ferma',
-				3,
-				() => {
-					fermatoAl = passoN;
-					fermaAperta = true;
-					nuovoEpisodio('ferma');
-					// il messaggio che sta aprendo il primo turno (aspetta la cartella) parte lo stesso, e «Ferma» lo ferma appena c'è un processo: come ogni «Ferma» premuto mentre il processo parte
-					if (cartelle.length && inAvvio) scrittoAl.set(inAvvio, Infinity);
-					const prima = proc().chiamateInterrupt;
-					void v.turno.ferma();
-					// il campo mostra «Ferma» (il turno lavora, o il passaggio di «Ferma e manda ora» non è finito): chiederlo deve fermare, adesso o appena il turno è aperto
-					if (proc().chiamateInterrupt === prima)
-						fermaPendente = { passo: passoN, interruzioni: prima };
-				},
-				() => !lasciata && visibileFerma()
-			],
-			[
-				'manda ora',
-				3,
-				() => {
-					const a = scegli(
-						v.turno.messaggiInAttesa.filter((x) => x.stato === 'attesa' && !x.nascosto)
-					);
-					traccia.push(`   (manda ora «${a.testo}» ${a.chi}${a.inVolo ? ' inVolo' : ''})`);
-					mandatoOraAl.set(a.testo, passoN);
-					void v.turno.mandaOra(a.id);
-				},
-				() => !lasciata && v.turno.messaggiInAttesa.some((x) => x.stato === 'attesa' && !x.nascosto)
-			],
-			['il movimento finisce', 4, () => void latenze.shift()?.(), () => latenze.length > 0],
-			[
-				'lascia la chat',
-				() => (adottatoInAttesa() ? 10 : cartelle.length ? 3 : 1),
-				() => {
-					mirror();
-					// ciò che la CLI aveva detto di aver cominciato, quando la persona cambia chat
-					startedAlLascia = new Map(v.claude?.startedVisti ?? []);
-					lasciata = true;
-					turniAlLasciare = proc().turniNuovi.length;
-					nuovoEpisodio('lascia');
-					v.campo?.ferma();
-					// la persona è già in un'altra chat quando la schermata si smonta
-					v.store.newChat();
-					v.stacca();
-				},
-				() => !lasciata
-			],
-			['riapre la chat', 2, () => riapriLaChat(), () => lasciata],
-			['la cartella è pronta', 4, () => void cartelle.shift()?.(), () => cartelle.length > 0],
-			[
-				'l’app muore e si riapre',
-				() => (adottatoInAttesa() ? 4 : 1),
-				async () => {
-					// quel che c'è sul disco, adesso, basta a non perdere niente: ogni messaggio scritto c'è (nel file della chat, o nella bozza dopo la riapertura)
-					for (const t of scritti)
-						if (!sulDisco(t))
-							viola(`«${t}» è perso alla morte dell'app: sul disco non c'è da nessuna parte`);
-					for (const t of scritti) eseguitiPrima.set(t, esecuzioni(t));
-					const id = v.id;
-					v.archivio.morto = true;
-					v.campo?.ferma();
-					v.stacca();
-					latenze.length = 0;
-					cartelle.length = 0;
-					fermaPendente = undefined;
-					fermatoAl = -1;
-					fermaAperta = false;
-					lasciata = false;
-					startedAlLascia = new Map();
-					composerDraft.set('');
-					nuovoEpisodio('riapre');
-					// ciò che era tornato nel campo è una bozza come un'altra, adesso; e ciò che aspettava nel file ci torna riaprendo: sono le copie da non perdere
-					tuttiTornati.clear();
-					gruppi.length = 0;
-					gruppiVisti = 0;
-					// le copie da non perdere mentre l'app si riapre: quelle che la riapertura mette nella bozza, da ciò che c'è sul disco adesso
-					inTransito.clear();
-					for (const t of (dopoRiapertura().chats.find((c) => c.id === id)?.draft ?? '').split(
-						'\n\n'
-					))
-						if (t) fluisce(t);
-					const arc = new ArchivioFinto(disco);
-					const store = new ChatStore({ archivio: arc, chats: disco.leggi() });
-					store.select(id); // la persona riapre la chat
-					inTransito.clear();
-					v = nasci({ store, archivio: arc, id });
-				},
-				() => k > 0
-			]
-		];
+			'scrive',
+			// mentre la chat si prepara per l'AI nuova (il file della chat sta per essere scritto) la persona scrive di più: è il tratto in cui un messaggio può restare senza turno
+			() => (scritture.length && v.turno.streaming ? 16 : 6),
+			() => {
+				// dei testi si ripetono apposta: «ok», e uno già scritto prima (che può essere già nella chat, in attesa, nel campo o salvato)
+				const ripete = scritti.length > 0 && caso() < 0.3;
+				const t = ripete ? (caso() < 0.5 ? 'ok' : scegli(scritti)) : `m${++k}`;
+				if (!scritti.includes(t)) scritti.push(t);
+				if (cartellaLenta && !v.turno.streaming && !turniNuoviTutti().length) inAvvio = t;
+				// la stessa richiesta mentre la chat si prepara per l'AI nuova è la stessa richiesta (un doppio clic): la seconda non conta
+				// (una richiesta diversa, mentre la prima aspetta, torna nel campo: c'è)
+				const inPrep = v.turno.passaggio?.stato === 'prepara';
+				const doppia = inPrep && inPreparazione.has(t);
+				if (!doppia) invii.set(t, (invii.get(t) ?? 0) + 1);
+				scrittoAl.set(t, passoN);
+				if (inPrep && !inPreparazione.size) inPreparazione.add(t);
+				// la scelta di un'altra AI aspetta la fine del turno che lavora: ciò che si scrive adesso è per quella, non per la CLI al lavoro
+				if (v.turno.passaggio?.stato === 'dopo-turno' && invii.get(t) === 1) dopoLaScelta.add(t);
+				else dopoLaScelta.delete(t);
+				void v.turno.invia(t);
+			},
+			() => !lasciata
+		],
+		[
+			'ritira',
+			3,
+			() => {
+				const a = scegli(
+					v.turno.messaggiInAttesa.filter((x) => x.stato === 'attesa' && !x.nascosto)
+				);
+				traccia.push(`   (ritira «${a.testo}» ${a.chi}${a.inVolo ? ' inVolo' : ''})`);
+				nuovoEpisodio('ritira');
+				v.turno.ritira(a.id);
+			},
+			() => !lasciata && v.turno.messaggiInAttesa.some((x) => x.stato === 'attesa' && !x.nascosto)
+		],
+		[
+			'ferma',
+			3,
+			() => {
+				fermatoAl = passoN;
+				fermaAperta = true;
+				nuovoEpisodio('ferma');
+				// il messaggio che sta aprendo il primo turno (aspetta la cartella) parte lo stesso, e «Ferma» lo ferma appena c'è un processo: come ogni «Ferma» premuto mentre il processo parte
+				if (cartelle.length && inAvvio) scrittoAl.set(inAvvio, Infinity);
+				const prima = somma((p) => p.chiamateInterrupt);
+				void v.turno.ferma();
+				// il campo mostra «Ferma» (il turno lavora, o il passaggio di «Ferma e manda ora» non è finito): chiederlo deve fermare, adesso o appena il turno è aperto
+				if (somma((p) => p.chiamateInterrupt) === prima)
+					fermaPendente = { passo: passoN, interruzioni: prima };
+			},
+			() => !lasciata && visibileFerma()
+		],
+		[
+			'manda ora',
+			3,
+			() => {
+				const a = scegli(
+					v.turno.messaggiInAttesa.filter((x) => x.stato === 'attesa' && !x.nascosto)
+				);
+				traccia.push(`   (manda ora «${a.testo}» ${a.chi}${a.inVolo ? ' inVolo' : ''})`);
+				mandatoOraAl.set(a.testo, passoN);
+				void v.turno.mandaOra(a.id);
+			},
+			() => !lasciata && v.turno.messaggiInAttesa.some((x) => x.stato === 'attesa' && !x.nascosto)
+		],
+		['il movimento finisce', 4, () => void latenze.shift()?.(), () => latenze.length > 0],
+		[
+			'lascia la chat',
+			() => (adottatoInAttesa() ? 10 : cartelle.length ? 3 : 1),
+			() => {
+				mirror();
+				// ciò che la CLI aveva detto di aver cominciato, quando la persona cambia chat
+				startedAlLascia = new Map(v.claude?.startedVisti ?? []);
+				lasciata = true;
+				turniAlLasciare = turniNuoviTutti().length;
+				nuovoEpisodio('lascia');
+				v.campo?.ferma();
+				// la persona è già in un'altra chat quando la schermata si smonta
+				v.store.newChat();
+				v.stacca();
+			},
+			() => !lasciata && quieta()
+		],
+		['riapre la chat', 2, () => riapriLaChat(), () => lasciata],
+		...(modo === 'cambio-ai'
+			? ([
+					[
+						'sceglie un’altra AI',
+						4,
+						() => {
+							// una scelta nuova (anche tornare all'AI che lavora) ricomincia: contano i testi scritti dopo di lei
+							dopoLaScelta.clear();
+							const adesso = v.turno.sceltoNelMenu;
+							v.turno.scegliModello(
+								adesso.startsWith('cli:codex') ? 'sub:opus' : 'cli:codex:gpt-5.5'
+							);
+						},
+						// la fila della CLI al lavoro è un'altra storia (ciò che ha già in mano lo finisce lei): si sceglie quando non ne ha
+						() =>
+							!lasciata &&
+							!scritture.length &&
+							v.turno.messaggiInAttesa.every((x) => x.chi !== 'cli') &&
+							!v.claude!.coda.length &&
+							v.turno.aiFissa
+					],
+					['il disco risponde', 3, () => void scritture.shift()?.(), () => scritture.length > 0],
+					[
+						'il disco si rompe o si aggiusta',
+						() => (scritture.length ? 10 : 2),
+						() => {
+							discoRotto = !discoRotto;
+						},
+						() => !lasciata
+					]
+				] as unknown as Passo[])
+			: []),
+		['la cartella è pronta', 4, () => void cartelle.shift()?.(), () => cartelle.length > 0],
+		[
+			'l’app muore e si riapre',
+			() => (adottatoInAttesa() ? 4 : 1),
+			async () => {
+				// quel che c'è sul disco, adesso, basta a non perdere niente: ogni messaggio scritto c'è (nel file della chat, o nella bozza dopo la riapertura)
+				for (const t of scritti)
+					// (la richiesta che aspetta che la chat si prepari per l'AI nuova è ancora in mano alla richiesta: il suo messaggio non è nel file della chat finché non parte)
+					if (!inPreparazione.has(t) && !sulDisco(t))
+						viola(`«${t}» è perso alla morte dell'app: sul disco non c'è da nessuna parte`);
+				// la richiesta che aspettava la chat preparata muore con l'app: non è mai partita, e non c'è un messaggio da ritrovare
+				for (const t of inPreparazione) invii.set(t, Math.max(0, (invii.get(t) ?? 0) - 1));
+				inPreparazione.clear();
+				for (const t of scritti) eseguitiPrima.set(t, esecuzioni(t));
+				const id = v.id;
+				v.archivio.morto = true;
+				v.campo?.ferma();
+				v.stacca();
+				latenze.length = 0;
+				cartelle.length = 0;
+				scritture.length = 0;
+				dopoLaScelta.clear();
+				inPreparazione.clear();
+				fermaPendente = undefined;
+				fermatoAl = -1;
+				fermaAperta = false;
+				lasciata = false;
+				startedAlLascia = new Map();
+				composerDraft.set('');
+				nuovoEpisodio('riapre');
+				// ciò che era tornato nel campo è una bozza come un'altra, adesso; e ciò che aspettava nel file ci torna riaprendo: sono le copie da non perdere
+				tuttiTornati.clear();
+				gruppi.length = 0;
+				gruppiVisti = 0;
+				// le copie da non perdere mentre l'app si riapre: quelle che la riapertura mette nella bozza, da ciò che c'è sul disco adesso
+				inTransito.clear();
+				for (const t of (dopoRiapertura().chats.find((c) => c.id === id)?.draft ?? '').split(
+					'\n\n'
+				))
+					if (t) fluisce(t);
+				const arc = new ArchivioFinto(disco);
+				const store = new ChatStore({ archivio: arc, chats: disco.leggi() });
+				store.select(id); // la persona riapre la chat
+				inTransito.clear();
+				v = nasci({ store, archivio: arc, id });
+			},
+			() => k > 0 && quieta()
+		]
+	];
 	if (modo !== 'codex') {
 		passi.push(
 			['la CLI dichiara', 2, () => v.claude!.init(), () => v.claude!.vivo],
@@ -551,6 +684,15 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 				() => v.claude!.vivo && v.claude!.turnoInCorso
 			],
 			['la CLI dice una riga', 7, () => void v.claude!.dici(), () => v.claude!.uscita.length > 0],
+			// il lato Rust rifiuta la prossima richiesta di togliere un messaggio dalla fila (il canale si sta chiudendo)
+			[
+				'il cancel fallisce',
+				2,
+				() => {
+					v.claude!.rifiutaCancel++;
+				},
+				() => v.claude!.vivo
+			],
 			[
 				'il processo muore',
 				1,
@@ -561,7 +703,8 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 				() => v.claude!.vivo
 			]
 		);
-	} else {
+	}
+	if (modo === 'codex' || modo === 'cambio-ai') {
 		passi.push(
 			[
 				'l’app-server risponde allo steer',
@@ -590,7 +733,7 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 			],
 			['Codex dice una riga', 6, () => void v.codex!.dici(), () => v.codex!.uscita.length > 0],
 			[
-				'il processo muore',
+				'il processo di Codex muore',
 				1,
 				() => {
 					nuovoEpisodio('muore');
@@ -625,7 +768,7 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 								`${x.testo}:${x.stato}/${x.chi}${x.inVolo ? '/inVolo' : ''}${x.dopoFerma ? '/dopoFerma' : ''}`
 						)
 						.join(' ') || '—'
-				}; campo: ${v.campo?.campo.valore.replace(/\n\n/g, ' | ') || bozzaItems().join(' | ') || '—'}; turni: ${proc().turniNuovi.join(' ')}`
+				}; campo: ${v.campo?.campo.valore.replace(/\n\n/g, ' | ') || bozzaItems().join(' | ') || '—'}; turni: ${turniNuoviTutti().join(' ')}`
 			);
 			controlla(nome);
 			if (violazioni.length) break;
@@ -640,22 +783,28 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 				if (cartelle.length) {
 					cartelle.shift()!();
 					fatto = true;
+				} else if (scritture.length) {
+					scritture.shift()!();
+					fatto = true;
 				} else if (latenze.length) {
 					latenze.shift()!();
 					fatto = true;
-				} else if (v.claude) {
-					if (v.claude.leggiStdin()) fatto = true;
-					else if (v.claude.dici()) fatto = true;
-					else if (!muore && v.claude.vivo && v.claude.turnoInCorso) {
-						v.claude.passo();
-						v.claude.fine();
-						fatto = true;
+				} else {
+					for (const p of procs()) {
+						if (p instanceof ProcessoClaude) {
+							if (p.leggiStdin() || p.dici()) fatto = true;
+							else if (!muore && p.vivo && p.turnoInCorso) {
+								p.passo();
+								p.fine();
+								fatto = true;
+							}
+						} else if (p.rispondiSteer() || p.dici()) fatto = true;
+						else if (!muore && p.turnoInCorso) {
+							p.fine();
+							fatto = true;
+						}
+						if (fatto) break;
 					}
-				} else if (v.codex!.rispondiSteer()) fatto = true;
-				else if (v.codex!.dici()) fatto = true;
-				else if (!muore && v.codex!.turnoInCorso) {
-					v.codex!.fine();
-					fatto = true;
 				}
 				await settle();
 				controlla(passo);
@@ -664,11 +813,11 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 					traccia.push(
 						`   ~ ${v.turno.streaming ? 'in corso' : 'fermo'}${v.turno.inPassaggio ? ' (passaggio)' : ''}; lista: ${
 							v.turno.messaggiInAttesa.map((x) => `${x.testo}:${x.stato}/${x.chi}`).join(' ') || '—'
-						}; transito: ${(v.turno.inTransito ?? []).map((x) => `${x.testo}:${x.fase}`).join(' ') || '—'}; latenze: ${latenze.length}; turni: ${proc().turniNuovi.join(' ')}`
+						}; transito: ${(v.turno.inTransito ?? []).map((x) => `${x.testo}:${x.fase}`).join(' ') || '—'}; latenze: ${latenze.length}; turni: ${turniNuoviTutti().join(' ')}`
 					);
 				if (!fatto) {
 					if (muore && vivo()) {
-						proc().muori();
+						for (const p of procs()) p.muori();
 						continue;
 					}
 					break;
@@ -710,7 +859,7 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 	return `${violazioni[0]}${racconta ? `\n${traccia.join('\n')}` : ''}\n   [ultimo passo: ${passo}]`;
 }
 
-for (const modo of ['claude-coda', 'claude-chat', 'codex'] as const) {
+for (const modo of ['claude-coda', 'claude-chat', 'codex', 'cambio-ai'] as const) {
 	test(
 		`prova a proprietà · ${modo}: ogni messaggio finisce in un posto solo, mai perso, mai doppio, nessuno fermo per sempre (${SEMI} semi)`,
 		async () => {

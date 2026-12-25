@@ -75,8 +75,11 @@ class Trasporto implements Adapter {
 	esitoRitiro: WithdrawOutcome | undefined;
 	/** La CLI non risponde al ritiro: la richiesta resta aperta finché non arriva un evento o il processo finisce. */
 	ritiraSenzaEvento = false;
+	/** La richiesta di ritiro non arriva alla CLI: il lato Rust la rifiuta. */
+	withdrawRifiuta = false;
 	async withdraw(_sid: string, id: string): Promise<WithdrawOutcome> {
 		this.ritirati.push(id);
+		if (this.withdrawRifiuta) throw new Error('rust_agent_non_accetta_input');
 		if (this.ritiraSenzaEvento) return new Promise<WithdrawOutcome>(() => {});
 		const esito = this.esitoRitiro ?? (this.togliDallaFila ? 'removed' : 'taken');
 		// la CLI dice com'è andata, come negli eventi della sua fila
@@ -1443,4 +1446,98 @@ test('quinto giro, 1 · «Ferma» semplice dopo «Ferma e manda ora» mentre par
 	await attesa();
 	expect(trasporto.inviati.map((i) => i.prompt)).toEqual(['Fai una pagina.']);
 	expect(composerDraft.text).toBe('Cambia piano.');
+});
+
+// ── Sesto giro (quinta revisione, 5eab0bb) ──
+
+test('sesto giro, 4 · scelta un’altra AI mentre Claude lavora, il messaggio scritto dopo non va nella fila di Claude: lo tiene la chat («Parte quando Claude ha finito») e parte con l’AI scelta', async () => {
+	const { turno, trasporto } = await allavoro();
+	turno.scegliModello('cli:codex:gpt-5.5');
+	expect(turno.passaggio?.stato).toBe('dopo-turno');
+	// l'invito del campo e le parole dicono che cosa succede: aspetta la fine del lavoro di chi sta lavorando
+	expect(turno.modoMentreLavora).toBe('after-turn');
+	await turno.invia('Continua tu.');
+	expect(trasporto.steers, 'nessun messaggio nella fila della CLI che lavora').toHaveLength(0);
+	expect(turno.messaggiInAttesa).toHaveLength(1);
+	expect(turno.messaggiInAttesa[0]).toMatchObject({ chi: 'chat', stato: 'attesa' });
+	expect(annunci(turno)).toContain('In attesa. Parte quando Claude ha finito.');
+	// il turno finisce: il messaggio parte con l'AI scelta (il passaggio di #345)
+	trasporto.manda(fine());
+	await attesa();
+	await attesa();
+	await attesa();
+	expect(trasporto.inviati).toHaveLength(2);
+	expect(trasporto.inviati[1]).toMatchObject({ channel: 'cli', cli: 'codex' });
+	expect(trasporto.inviati[1]!.prompt).toContain('Continua tu.');
+	expect(turno.messaggiInAttesa).toHaveLength(0);
+});
+
+test('sesto giro, 4 · tornata l’AI che lavora (stessa scelta di prima), ciò che si scrive è di nuovo per lei: va nella sua fila', async () => {
+	const { turno, trasporto } = await allavoro();
+	turno.scegliModello('cli:codex:gpt-5.5');
+	turno.scegliModello('sub:opus');
+	expect(turno.passaggio).toBeNull();
+	expect(turno.modoMentreLavora).toBe('next-step');
+	await turno.invia('Anche questo.');
+	expect(trasporto.steers.map((x) => x.prompt)).toEqual(['Anche questo.']);
+});
+
+test('sesto giro, 3 · la richiesta di ritiro che il lato Rust rifiuta: il messaggio torna «in attesa» con «Ritira» di nuovo usabile, e un messaggio nuovo non si mette in fila dietro un ritiro che non c’è più', async () => {
+	const { turno, trasporto } = await allavoro();
+	await turno.invia('Metti il telefono.');
+	const id = idDi({ turno, trasporto });
+	trasporto.withdrawRifiuta = true;
+	turno.ritira(id);
+	await attesa();
+	await attesa();
+	expect(turno.messaggiInAttesa).toHaveLength(1);
+	expect(turno.messaggiInAttesa[0]).toMatchObject({ id, stato: 'attesa', chi: 'cli' });
+	expect(turno.messaggiInAttesa[0]!.ritiroPerche).toBeUndefined();
+	// «Ritira» si può rifare, e questa volta la CLI risponde
+	trasporto.withdrawRifiuta = false;
+	turno.ritira(id);
+	await attesa();
+	await attesa();
+	expect(composerDraft.text).toBe('Metti il telefono.');
+	expect(turno.messaggiInAttesa).toHaveLength(0);
+});
+
+test('sesto giro, 1 · la scrittura del file della chat fallisce mentre parte la richiesta di un’altra AI: ciò che si è scritto intanto torna nel campo dopo la richiesta, nell’ordine; niente resta «in attesa» senza un turno', async () => {
+	let scrive: ((ok: boolean) => void) | undefined;
+	const { turno, trasporto } = nuovo(
+		'next-step',
+		{},
+		{
+			scriviFile: () =>
+				new Promise<string>((ok, no) => {
+					scrive = (bene) => (bene ? ok('chat.md') : no(new Error('il disco non scrive')));
+				})
+		}
+	);
+	const prima = turno.invia('Fai una pagina.');
+	await attesa();
+	scrive?.(true); // (la scrittura di un'altra AI non c'è ancora: la chat comincia con Claude)
+	await prima;
+	trasporto.manda(ev('model', { model: 'claude-haiku-5' }));
+	trasporto.manda(fine());
+	await attesa();
+	// la persona sceglie Codex a turno finito: la chat si prepara (scrive il file), poi la richiesta
+	turno.scegliModello('cli:codex:gpt-5.5');
+	await attesa();
+	scrive?.(true);
+	await attesa();
+	await attesa();
+	const secondo = turno.invia('Continua con Codex.');
+	await attesa();
+	// il file della chat si riscrive prima che parta la richiesta: nel frattempo la persona scrive ancora
+	await turno.invia('E scrivi anche questo.');
+	expect(turno.messaggiInAttesa).toHaveLength(1);
+	expect(turno.messaggiInAttesa[0]).toMatchObject({ chi: 'chat', stato: 'attesa' });
+	scrive?.(false);
+	await secondo;
+	await attesa();
+	expect(turno.streaming).toBe(false);
+	expect(turno.messaggiInAttesa, 'nessuno resta in attesa senza un turno').toHaveLength(0);
+	expect(composerDraft.text).toBe('Continua con Codex.\n\nE scrivi anche questo.');
+	expect(trasporto.inviati.map((i) => i.prompt)).toEqual(['Fai una pagina.']);
 });

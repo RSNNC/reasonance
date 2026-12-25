@@ -531,6 +531,8 @@ export class Turno {
 	#fileEsiste = false;
 	// l'invio di un turno è in corso (l'id della sessione non è ancora tornato), e «Ferma» premuto nel frattempo
 	#avvioInCorso = false;
+	// la richiesta è stata data al trasporto (`send`) e aspetta che risponda: da qui un `interrupt` la segue, e non la precede
+	#sendInCorso = false;
 	#fermaInAttesa = false;
 	// ... e se quel «Ferma» è quello di «Ferma e manda ora»: il messaggio scelto resta, e parte appena il turno è fermato
 	#fermaTieneIlScelto = false;
@@ -902,6 +904,7 @@ export class Turno {
 		const ora = parseSelection(this.selectedModelId);
 		const annullato = this.passaggio !== null && this.aiFissa;
 		this.passaggio = null;
+		this.#aggiornaModo(); // tornata l'AI che lavora, ciò che si scrive di nuovo è per lei
 		this.chosenModelId = id;
 		if (annullato)
 			this.annuncia(
@@ -1000,6 +1003,7 @@ export class Turno {
 			file: this.#puoScrivere()
 		};
 		this.passaggio = p;
+		this.#aggiornaModo(); // durante un turno ciò che si scrive adesso aspetta la fine del turno: l'invito del campo lo dice
 		if (p.stato === 'dopo-turno') {
 			this.annuncia(
 				m.chat_cambio_annuncio_dopo_il_turno({
@@ -1112,8 +1116,40 @@ export class Turno {
 	): void {
 		const domanda = this.messages.at(-1);
 		if (domanda?.role === 'user') this.messages.pop();
-		// tutto ciò che la richiesta portava torna dov'era: il testo, le immagini, i documenti allegati e le parti della pagina indicate
-		composerDraft.set(c.prompt, c.images, c.docs);
+		// la schermata è stata lasciata mentre la richiesta si preparava: non scrive nel campo di un'altra chat. Il testo torna nella bozza della sua; ciò che la chat teneva resta salvato con lei
+		if (this.#smontata) {
+			if (c.prompt)
+				this.#p.onRestituisci?.(this.#chatId, [{ id: crypto.randomUUID(), testo: c.prompt }]);
+			this.#lastSessionId = c.prima.id;
+			this.#chiaveSessione = c.prima.chiave;
+			this.#avvioInCorso = false;
+			this.#sendInCorso = false;
+			this.#fermaInAttesa = false;
+			this.#persisti();
+			return;
+		}
+		// ciò che la chat teneva (scritto mentre la richiesta si preparava) non resta «in attesa» senza un turno: torna nel campo, dopo la richiesta che non è partita, nell'ordine in cui era
+		// stato scritto (#396, sesto giro)
+		const tenuti = this.messaggiInAttesa.some(
+			(x) => x.chi === 'chat' && x.stato !== 'presa' && x.stato !== 'presa-via'
+		);
+		// la richiesta torna subito nella bozza della sua chat (non fra `RITARDO_BOZZE_MS`): se l'app muore adesso non si perde
+		if (c.prompt)
+			this.#p.onRestituisci?.(this.#chatId, [{ id: crypto.randomUUID(), testo: c.prompt }]);
+		this.#fermaInAttesa = false;
+		if (tenuti) {
+			this.#turnHadError = true;
+			this.#sistemaLeAttese();
+		}
+		// tutto ciò che la richiesta portava torna dov'era: il testo, le immagini, i documenti allegati e le parti della pagina indicate. Come ogni testo che torna nel campo: prima di ciò che c'è già
+		// (e dopo di lui ciò che la chat teneva), lo stesso ordine nella bozza della chat e nel campo
+		composerDraft.set(c.prompt, c.images, c.docs, {
+			prima: true,
+			n: c.prompt ? 1 : 0,
+			gruppo: 'rinuncia',
+			avviso: tenuti ? composerDraft.avviso : '',
+			...(tenuti && composerDraft.avvisoDi ? { avvisoDi: composerDraft.avvisoDi } : {})
+		});
 		if (c.parti) this.#agganci.rimettiLeParti?.();
 		this.#lastSessionId = c.prima.id;
 		this.#chiaveSessione = c.prima.chiave;
@@ -2397,7 +2433,16 @@ export class Turno {
 			// una richiesta aspetta già la stessa preparazione (doppio clic su «Riprova la stessa domanda», dettatura e Invio): la seconda non fa un secondo turno. Se dice
 			// un'altra cosa, torna nel campo e la persona la manda dopo
 			if (this.#inAttesaDelPassaggio !== undefined) {
-				if (prompt.trim() !== this.#inAttesaDelPassaggio) composerDraft.set(prompt, images, docs);
+				if (prompt.trim() !== this.#inAttesaDelPassaggio) {
+					// la richiesta diversa torna nel campo, e subito nella bozza della sua chat (come ogni testo che torna): se l'app muore adesso non si perde
+					if (prompt)
+						this.#p.onRestituisci?.(this.#chatId, [{ id: crypto.randomUUID(), testo: prompt }]);
+					composerDraft.set(prompt, images, docs, {
+						prima: true,
+						n: prompt ? 1 : 0,
+						gruppo: 'rinuncia'
+					});
+				}
 				return;
 			}
 			this.#inAttesaDelPassaggio = prompt.trim();
@@ -2405,6 +2450,12 @@ export class Turno {
 				await this.#preparazione;
 			} finally {
 				this.#inAttesaDelPassaggio = undefined;
+			}
+			// la persona ha lasciato la chat mentre la preparava: la richiesta non parte da una schermata che non c'è più, e il suo testo resta nella bozza della sua chat
+			if (this.#smontata) {
+				if (prompt)
+					this.#p.onRestituisci?.(this.#chatId, [{ id: crypto.randomUUID(), testo: prompt }]);
+				return;
 			}
 		}
 		this.#turnoDettato = opts?.dettato ?? false;
@@ -2673,6 +2724,7 @@ export class Turno {
 			this.#chiaveSessione = chiave;
 			const lastSessionId = sessioneDelTurno;
 			inInvio = true;
+			this.#sendInCorso = true;
 			this.#lastSessionId = await p.adapter.send({
 				prompt: transportPrompt,
 				...(images.length || opts?.parti?.immagini?.length
@@ -2685,6 +2737,7 @@ export class Turno {
 				...(history.length ? { history } : {})
 			});
 			inInvio = false;
+			this.#sendInCorso = false;
 			this.#avvioInCorso = false;
 			// il turno è partito: ciò che la persona ha scritto intanto si dà alla CLI che lo sa prendere (#396)
 			this.#consegnaLeAttese();
@@ -2731,6 +2784,7 @@ export class Turno {
 				await fermata;
 			}
 		} catch (e) {
+			this.#sendInCorso = false;
 			this.#avvioInCorso = false;
 			this.#fermaInAttesa = false;
 			// un'altra AI che non parte (#345): la richiesta torna nel campo e la chat resta con l'AI di prima, con «Riprova» sulla riga
@@ -2775,6 +2829,9 @@ export class Turno {
 
 	/** Che cosa farà la CLI di un messaggio scritto adesso, dal processo vivo se c'è; se no dalla ricetta. Da qui si decide a chi dare il messaggio. */
 	#calcolaModo(): MidTurnMode {
+		// scelta un'altra AI mentre una lavora (#345): ciò che si scrive adesso è per l'AI scelta, non per quella al lavoro. Lo tiene la chat («Parte quando {nome} ha finito») e parte
+		// alla fine del turno col passaggio, non nella fila di una CLI che lo leggerebbe nel suo turno (#396, sesto giro)
+		if (this.passaggio?.stato === 'dopo-turno') return 'after-turn';
 		const vivo = this.#lastSessionId && !this.#avvioInCorso;
 		if (vivo) return this.#p.adapter.midTurn?.(this.#lastSessionId) ?? 'after-turn';
 		return this.#modoDellaRicetta();
@@ -2789,6 +2846,7 @@ export class Turno {
 	 */
 	#modoMostrato(): MidTurnMode {
 		const vero = this.#calcolaModo();
+		if (this.passaggio?.stato === 'dopo-turno') return vero;
 		return vero === 'after-turn' && !this.#initVisto ? this.#modoDellaRicetta() : vero;
 	}
 	#aggiornaModo(): void {
@@ -3369,7 +3427,8 @@ export class Turno {
 				// `removed` e `closed` sono lo stesso: la CLI non lo leggerà mai
 				esito = r === 'taken' ? 'preso' : 'tolto';
 			} catch {
-				return;
+				// la richiesta non è arrivata alla CLI (il lato Rust la rifiuta: il canale si sta chiudendo): il messaggio non è stato ritirato, è ancora nella sua fila (#396, sesto giro)
+				esito = 'fallito';
 			}
 		}
 		this.#evento(a.id, { t: 'ritiro-esito', esito });
@@ -3805,7 +3864,9 @@ export class Turno {
 			if (sessione) await this.#p.adapter.interrupt(sessione, { dropQueued: true }).catch(() => {});
 			return;
 		}
-		if (!this.#lastSessionId && this.#avvioInCorso) {
+		// (anche se la chat ha già la sessione di un'altra AI, o la sua di un turno di prima: finché la richiesta non è stata scritta alla CLI non c'è un turno da interrompere, e un `interrupt`
+		// adesso non ferma quello che parte un attimo dopo: #396, sesto giro)
+		if (this.#avvioInCorso && (!this.#sendInCorso || !this.#lastSessionId)) {
 			// la chat nuova non ha ancora l'id della sua sessione (le CLI che lo assegnano lo dicono alla prima riga): il
 			// processo sta partendo, e chiudere il turno solo a schermo lo lascerebbe lavorare. Si ferma appena c'è l'id.
 			this.#fermaInAttesa = true;

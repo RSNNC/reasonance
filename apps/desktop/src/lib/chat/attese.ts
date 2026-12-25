@@ -34,7 +34,8 @@ export type StatoAttesa = 'attesa' | 'ritiro' | 'parte' | 'presa' | 'presa-via';
 export type PercheRitiro = 'ritira' | 'ferma' | 'errore' | 'domanda';
 
 /** Com'è andato un ritiro (`WithdrawOutcome` del trasporto: `removed` e `closed` sono lo stesso, il messaggio non partirà). */
-export type EsitoRitiro = 'tolto' | 'preso';
+/** `fallito`: la richiesta di ritiro non è arrivata alla CLI: il messaggio è dov'era, «non ritirato». */
+export type EsitoRitiro = 'tolto' | 'preso' | 'fallito';
 
 /** Come finisce un turno, per chi aspetta. */
 /** `domanda`: il turno è finito perché Claude ha fatto una domanda alla persona. */
@@ -227,6 +228,12 @@ export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttes
 		case 'ritiro-esito': {
 			if (m.stato !== 'ritiro') return resta(m);
 			if (ev.esito === 'tolto') return esce([{ a: 'torna', perche: m.ritiroPerche ?? 'ritira' }]);
+			// la richiesta non è arrivata alla CLI: il messaggio è ancora nella sua fila. Se lo aveva ritirato la persona torna «in attesa», con «Ritira» di nuovo usabile; se era un'interruzione
+			// (la CLI toglie la fila con la sua) lo decidono i suoi eventi o la fine del processo, come sempre
+			if (ev.esito === 'fallito')
+				return m.ritiroPerche === 'ritira' || m.ritiroPerche === undefined
+					? { stato: 'attesa', azioni: [] }
+					: resta(m);
 			// la CLI lo aveva già letto: resta nella chat come letto, e la persona lo sa. Se il turno è finito lo ha cominciato lei (`started` lo adotta)
 			return {
 				stato: ctx.streaming ? 'presa' : 'ritiro',

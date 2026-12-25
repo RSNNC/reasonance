@@ -188,6 +188,10 @@ interface SessionState {
 	readonly ritiri: Map<string, (esito: WithdrawOutcome) => void>;
 	/** I messaggi che la CLI ha tolto dalla fila (`cancelled`): un ritiro chiesto dopo lo sa (non è «già letto»: manca dalla fila perché è stato tolto). */
 	readonly tolti: Set<string>;
+	/** I messaggi che `interrupt` ha chiesto di cominciare subito («Ferma e manda ora», `send_now`): il loro `started` è del turno nuovo, qualunque sia l'ordine con il `result` del turno fermato. */
+	readonly sendNow: Set<string>;
+	/** I loro `started`, arrivati prima del `result` del turno fermato, nell'ordine: se ne dice uno per ogni turno che finisce, dopo il suo `done`, perché chi ascolta li veda come l'inizio di un turno nuovo e non come una lettura nel turno fermato. */
+	readonly startedTenuti: Array<Extract<AgentEvent, { type: 'message' }>>;
 }
 
 /** Automatico si scrive in due modi: niente modello o `'default'`. */
@@ -268,7 +272,9 @@ export class TauriAdapter implements Adapter {
 			accessoPerso: false,
 			infila: new Set(),
 			ritiri: new Map(),
-			tolti: new Set()
+			tolti: new Set(),
+			sendNow: new Set(),
+			startedTenuti: []
 		};
 		// Un processo vecchio sulla stessa sessione (cambio di modello per riavvio) lo sostituisce il lato
 		// Rust; le sue ultime righe non arrivano più a questo stato (`onLine` guarda chi è il vivo).
@@ -341,7 +347,10 @@ export class TauriAdapter implements Adapter {
 		options?: { readonly dropQueued?: boolean; readonly sendNow?: string }
 	): Promise<void> {
 		const state = this.sessions.get(sessionId);
-		if (state) state.interrupted = true;
+		if (state) {
+			state.interrupted = true;
+			if (options?.sendNow) state.sendNow.add(options.sendNow);
+		}
 		if (this.interruptStyle === 'kill') {
 			await this.bridge.stop(sessionId);
 			return;
@@ -404,6 +413,10 @@ export class TauriAdapter implements Adapter {
 		let mandato = false;
 		try {
 			mandato = (await this.bridge.cancelMessage?.(sessionId, messageId)) ?? false;
+		} catch (e) {
+			// la richiesta non è arrivata (il lato Rust la rifiuta): nessuno risponderà, e il messaggio resta nella fila della CLI. Chi chiama lo sa dall'errore
+			state.ritiri.delete(messageId);
+			throw e;
 		} finally {
 			// non c'è un processo a cui chiedere
 			if (!mandato) state.ritiri.get(messageId)?.('closed');
@@ -431,8 +444,10 @@ export class TauriAdapter implements Adapter {
 					state.inFlight = false;
 					if (event.status === 'ok') state.riuscita = true;
 				}
-				if (event.type === 'message') this.laFila(state, event);
+				if (event.type === 'message' && this.laFila(state, event) === 'tieni') continue;
 				this.dispatch(event);
+				// il turno fermato da «Ferma e manda ora» è chiuso: adesso comincia il messaggio che la CLI aveva già cominciato (se ha detto `started` prima del `result`)
+				if (event.type === 'done' && state.startedTenuti.length) this.cominciaIlTenuto(state);
 			}
 		} else if (line.kind === 'stderr') {
 			if (!state.accessoPerso) this.accessoPerso(sessionId, state, line.line);
@@ -481,6 +496,7 @@ export class TauriAdapter implements Adapter {
 					motivo: 'processo-chiuso'
 				});
 			}
+			state.startedTenuti.length = 0;
 			// chi aspettava la risposta a un ritiro la ha
 			for (const ok of state.ritiri.values()) ok('closed');
 			this.sessions.delete(sessionId);
@@ -491,9 +507,19 @@ export class TauriAdapter implements Adapter {
 	 * Ciò che la CLI dice di un messaggio che teneva in fila (#396). Se lo prende dopo che il turno è finito è un turno nuovo che ha
 	 * cominciato da sola: da qui un turno è di nuovo in corso (un'uscita del processo adesso è un errore, e «Ferma» lo ferma).
 	 */
-	private laFila(state: SessionState, e: Extract<AgentEvent, { type: 'message' }>): void {
-		if (!state.infila.has(e.messageId)) return;
+	private laFila(
+		state: SessionState,
+		e: Extract<AgentEvent, { type: 'message' }>
+	): 'tieni' | undefined {
+		if (!state.infila.has(e.messageId)) return undefined;
 		if (e.state === 'started') {
+			// «Ferma e manda ora»: se la CLI dice che ha cominciato il messaggio scelto mentre il turno fermato non ha ancora detto il suo `result`, quel `started` è del turno nuovo: si dice
+			// dopo il `result`, e non prima (prima sarebbe una lettura a metà del turno fermato, e il `done` che segue chiuderebbe il turno che sta cominciando)
+			if (state.sendNow.has(e.messageId) && state.inFlight) {
+				state.startedTenuti.push(e);
+				return 'tieni';
+			}
+			state.sendNow.delete(e.messageId);
 			state.ritiri.get(e.messageId)?.('taken'); // lo aveva già preso: non si ritira più
 			state.infila.delete(e.messageId);
 			if (!state.inFlight) {
@@ -501,10 +527,24 @@ export class TauriAdapter implements Adapter {
 				state.interrupted = false;
 			}
 		} else if (e.state === 'cancelled') {
+			state.sendNow.delete(e.messageId);
 			state.ritiri.get(e.messageId)?.('removed');
 			state.infila.delete(e.messageId);
 			state.tolti.add(e.messageId);
 		}
+		return undefined;
+	}
+
+	/** Il `started` tenuto del messaggio di «Ferma e manda ora»: il turno fermato è chiuso, quello nuovo comincia con lui. */
+	private cominciaIlTenuto(state: SessionState): void {
+		const e = state.startedTenuti.shift();
+		if (!e) return;
+		state.sendNow.delete(e.messageId);
+		state.ritiri.get(e.messageId)?.('taken');
+		state.infila.delete(e.messageId);
+		state.inFlight = true;
+		state.interrupted = false;
+		this.dispatch(e);
 	}
 
 	/**

@@ -518,7 +518,7 @@
 	{#if domanda}
 		<span class="solo-lettore">{m.conversazione_turno_tu()}</span>
 		<p class="turno__domanda">
-			{#each domanda.parti ?? [] as parte (parte)}<span class="parte"
+			{#each domanda.parti ?? [] as parte, i (`${i}-${parte}`)}<span class="parte"
 					><Icona nome="indica" />{parte}</span
 				>{/each}{testoDomanda}
 		</p>

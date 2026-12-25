@@ -36,6 +36,7 @@ function claude(opts: { dichiara?: string[] | null; midTurn?: 'next-step' | 'aft
 		cancels: [] as Array<[string, string]>
 	};
 	let rispondeAlRitiro: ((id: string) => void) | undefined;
+	let rifiutaIlRitiro = false;
 	const bridge: TauriBridge = {
 		start: async (_args, cb) => {
 			onLine = cb;
@@ -48,6 +49,7 @@ function claude(opts: { dichiara?: string[] | null; midTurn?: 'next-step' | 'aft
 		},
 		cancelMessage: async (sessionId, messageId) => {
 			calls.cancels.push([sessionId, messageId]);
+			if (rifiutaIlRitiro) throw new Error('rust_agent_non_accetta_input');
 			rispondeAlRitiro?.(messageId);
 			return true;
 		},
@@ -72,6 +74,8 @@ function claude(opts: { dichiara?: string[] | null; midTurn?: 'next-step' | 'aft
 		calls,
 		events,
 		stdout,
+		/** Il lato Rust rifiuta la richiesta di togliere un messaggio dalla fila (il canale si sta chiudendo). */
+		rifiutaRitiri: () => (rifiutaIlRitiro = true),
 		/** Claude risponde al ritiro come la CLI vera: `cancelled` (o `started`, se lo aveva già preso). */
 		alRitiro: (f: (id: string) => string) => (rispondeAlRitiro = (id) => stdout(f(id))),
 		avvia: async () => {
@@ -327,4 +331,58 @@ test('la ricetta di Claude parte come la coda dei messaggi la vuole: stdin vivo,
 		expect(argv, flag).toContain(flag);
 	expect(r.turnDelivery).toBe('stdin-stream-json');
 	expect(r.interrupt).toBe('control-line');
+});
+
+// ── Sesto giro (quinta revisione, 5eab0bb) ──
+
+test('Claude, il lato Rust rifiuta la richiesta di ritiro: l’errore arriva a chi chiama, e la voce non resta aperta (il messaggio resta nella fila: «non ritirato»)', async () => {
+	const c = claude();
+	await c.avvia();
+	await c.adapter.steer({ sessionId: 'sess-1', messageId: U2, prompt: 'Aggiungi il telefono.' });
+	c.rifiutaRitiri();
+	await expect(c.adapter.withdraw('sess-1', U2)).rejects.toThrow('rust_agent_non_accetta_input');
+	// nessuno aspetta più una risposta per lui: la CLI lo prende (era ancora in fila) e lo dice, o lo toglie un ritiro nuovo
+	c.stdout(ciclo(U2, 'started'));
+	expect(c.messaggi().map((e) => e.state)).toContain('started');
+});
+
+test('Claude, «Ferma e manda ora» con `started` del messaggio scelto PRIMA del `result` del turno fermato: chi ascolta vede prima la fine del turno fermato e poi l’inizio del nuovo, mai il contrario', async () => {
+	const c = claude();
+	await c.avvia();
+	await c.adapter.steer({ sessionId: 'sess-1', messageId: U2, prompt: 'Cambia piano.' });
+	c.stdout(ciclo(U2, 'queued'));
+	await c.adapter.interrupt('sess-1', { sendNow: U2 });
+	const visti = () =>
+		c.events
+			.filter((e) => e.type === 'done' || (e.type === 'message' && e.state === 'started'))
+			.map((e) => (e.type === 'done' ? `done:${e.status}` : 'started'));
+	// la CLI dice `started` e solo dopo il `result` del turno che ha fermato
+	c.stdout(ciclo(U2, 'started'));
+	expect(
+		visti(),
+		'il `started` aspetta il turno fermato: non è una lettura a metà di quello'
+	).toEqual([]);
+	c.stdout(
+		JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, usage: {} })
+	);
+	expect(visti()[0]).toMatch(/^done:/);
+	expect(visti()[1]).toBe('started');
+	// il turno nuovo è in corso: un'uscita del processo adesso è un errore, e «Ferma» lo ferma
+	c.exit(1);
+	expect(c.events.some((e) => e.type === 'error')).toBe(true);
+});
+
+test('Claude, «Ferma e manda ora» con l’ordine di sempre (`result` e poi `started`): non cambia niente', async () => {
+	const c = claude();
+	await c.avvia();
+	await c.adapter.steer({ sessionId: 'sess-1', messageId: U2, prompt: 'Cambia piano.' });
+	await c.adapter.interrupt('sess-1', { sendNow: U2 });
+	c.stdout(
+		JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, usage: {} })
+	);
+	c.stdout(ciclo(U2, 'started'));
+	const nomi = c.events
+		.filter((e) => e.type === 'done' || (e.type === 'message' && e.state === 'started'))
+		.map((e) => e.type);
+	expect(nomi).toEqual(['done', 'message']);
 });

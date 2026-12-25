@@ -67,7 +67,7 @@
 	in:saleIn={{ tempo: arriva ? '--t-breve' : '--t-rapido', senza: nascitaConGesto }}
 >
 	<p class="turno__domanda">
-		{#each blocco.parti ?? [] as parte (parte)}<span class="parte"
+		{#each blocco.parti ?? [] as parte, i (`${i}-${parte}`)}<span class="parte"
 				><Icona nome="indica" />{nome(parte)}</span
 			>{/each}{blocco.testo}
 	</p>

@@ -37,6 +37,10 @@ export class ProcessoClaude implements TauriBridge {
 	turnoDi = '';
 	/** Quante volte l'app ha chiesto di interrompere (al momento della richiesta, non della lettura). */
 	chiamateInterrupt = 0;
+	/** Le prossime richieste di togliere un messaggio dalla fila che il lato Rust rifiuta (`rust_agent_non_accetta_input`, il canale è chiuso). */
+	rifiutaCancel = 0;
+	/** Con `send_now` la CLI dice `started` del messaggio scelto prima del `result` del turno fermato (non si sa quale ordine abbiano le versioni della CLI). */
+	invertiSendNow = false;
 	/** I turni nuovi che l'app ha scritto mentre la CLI aveva già un turno o dei messaggi in fila: due turni aperti insieme, o un messaggio che entra nel turno sbagliato. */
 	turniInsieme: string[] = [];
 	#onLine: ((l: AgentLine) => void) | undefined;
@@ -65,9 +69,12 @@ export class ProcessoClaude implements TauriBridge {
 		this.turnoDi = args.prompt;
 		this.turniNuovi.push(args.prompt);
 	}
+	/** I testi che l'app ha scritto nella fila della CLI (con un id) mentre un turno lavorava. */
+	messaggiInFila: string[] = [];
 	send(_sid: string, text: string, _i?: unknown, _d?: unknown, messageId?: string): Promise<void> {
 		// un turno nuovo lo apre l'app quando scrive, non quando la CLI legge la riga
 		if (!messageId) this.turniNuovi.push(text);
+		else this.messaggiInFila.push(text);
 		return this.#scrivi(() => {
 			if (messageId) {
 				this.#testi.set(messageId, text);
@@ -98,6 +105,10 @@ export class ProcessoClaude implements TauriBridge {
 				if (i > 0) this.coda.unshift(...this.coda.splice(i, 1));
 			}
 			if (!this.turnoInCorso) return;
+			// l'altro ordine possibile: la CLI dice che ha cominciato il messaggio scelto, e poi chiude il turno fermato
+			const prima = !!sendNow && this.invertiSendNow && this.coda[0]?.id === sendNow;
+			if (sendNow && this.coda[0]?.id === sendNow) this.sendNowRiusciti.push(this.coda[0].testo);
+			if (prima) this.#ciclo(sendNow, 'started');
 			this.#stdout({
 				type: 'result',
 				subtype: 'error_during_execution',
@@ -108,10 +119,23 @@ export class ProcessoClaude implements TauriBridge {
 			this.nelTurno = [];
 			this.turnoInCorso = false;
 			const prossimo = this.coda.shift();
-			if (prossimo) this.#cominciaDa(prossimo);
+			if (prossimo) this.#cominciaDa(prossimo, prima);
 		}, true);
 	}
-	cancelMessage = (_sid: string, id: string): Promise<boolean> =>
+	/** Com'è andata l'ultima richiesta di togliere un messaggio dalla fila, per id: rifiutata dal lato Rust, o mandata alla CLI. */
+	cancelUltimo = new Map<string, 'rifiutato' | 'mandato'>();
+	/** I testi che `send_now` ha trovato nella fila e la CLI ha cominciato come turno nuovo (nessuno di loro è «già letto» nel turno fermato). */
+	sendNowRiusciti: string[] = [];
+	cancelMessage = (_sid: string, id: string): Promise<boolean> => {
+		if (this.rifiutaCancel > 0) {
+			this.rifiutaCancel--;
+			this.cancelUltimo.set(id, 'rifiutato');
+			return Promise.reject(new Error('rust_agent_non_accetta_input'));
+		}
+		this.cancelUltimo.set(id, 'mandato');
+		return this.#cancella(id);
+	};
+	#cancella = (id: string): Promise<boolean> =>
 		this.vivo
 			? this.#scrivi(() => {
 					const i = this.coda.findIndex((q) => q.id === id);
@@ -145,8 +169,8 @@ export class ProcessoClaude implements TauriBridge {
 	}
 
 	/** La CLI comincia un messaggio che aspettava: è un turno nuovo. */
-	#cominciaDa(q: { id: string; testo: string }): void {
-		if (q.id) this.#ciclo(q.id, 'started');
+	#cominciaDa(q: { id: string; testo: string }, senzaStarted = false): void {
+		if (q.id && !senzaStarted) this.#ciclo(q.id, 'started');
 		this.turnoInCorso = true;
 		this.nelTurno = q.id ? [q.id] : [];
 		this.turnoDi = q.testo;
@@ -282,7 +306,10 @@ export class ProcessoCodex implements Adapter {
 	midTurn(): MidTurnMode {
 		return 'immediate';
 	}
+	/** I testi che l'app ha dato con `turn/steer` al turno che lavora. */
+	messaggiSteer: string[] = [];
 	steer(m: MidTurnMessage): Promise<MidTurnOutcome> {
+		this.messaggiSteer.push(m.prompt);
 		return new Promise((ok, no) => {
 			if (!this.vivo) return no(new Error('processo chiuso'));
 			this.steerInVolo.push({

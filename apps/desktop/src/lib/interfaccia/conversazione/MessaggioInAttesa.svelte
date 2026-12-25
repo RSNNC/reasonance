@@ -103,7 +103,7 @@
 	}}
 >
 	<p class="turno__domanda">
-		{#each parti as parte (parte)}<span class="parte"
+		{#each parti as parte, i (`${i}-${parte}`)}<span class="parte"
 				><Icona nome="indica" />{parte.charAt(0).toUpperCase() + parte.slice(1)}</span
 			>{/each}{messaggio.testo}
 	</p>
