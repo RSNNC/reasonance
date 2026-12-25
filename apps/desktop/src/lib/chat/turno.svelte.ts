@@ -1580,18 +1580,8 @@ export class Turno {
 
 	// ---------- Gli eventi dell'AI ----------
 
-	/** La sessione di questo evento è quella di un'altra AI della chat (non di quella che sta lavorando adesso)? */
-	#eDiUnAltraAi(sessionId: string): boolean {
-		return Object.entries(this.#sessioni).some(
-			([chiave, s]) => s.sessionId === sessionId && chiave !== this.#chiaveSessione
-		);
-	}
-
 	#handleEvent(e: AgentEvent): void {
 		if (this.#lastSessionId && e.sessionId !== this.#lastSessionId) return;
-		// il turno di un'altra AI sta partendo e non ha ancora l'id della sua sessione: ciò che dice ancora il processo dell'AI di prima (la fine del suo turno, un errore all'uscita) non è del turno
-		// nuovo, e non lo chiude (#396, settimo giro)
-		if (!this.#lastSessionId && this.#eDiUnAltraAi(e.sessionId)) return;
 		// la richiesta non è ancora stata data al trasporto (aspetta la cartella, i profili, il file della chat): non c'è un turno suo di cui sentire, e ciò che arriva è di quello di prima (il
 		// `done` di un processo che è morto, una riga in ritardo) e non lo chiude
 		if (this.#avvioInCorso && !this.#sendInCorso) return;
