@@ -52,7 +52,12 @@
 		tieniFermaLaCasa
 	} from '../../aspetto/passaggi';
 	import type { EsempiDellaCasa, StatoProgetto } from '../../lavoro/progetto';
-	import { esceInAltezza, quantoMancaAUscire, sale } from '../../aspetto/transizioni';
+	import {
+		esceInAltezza,
+		postoNellaLista,
+		quantoMancaAUscire,
+		sale
+	} from '../../aspetto/transizioni';
 	import * as ripristino from '../../file/ripristino.svelte';
 	import { ora as oraDi } from '../../chat/ore';
 	import Testata from './Testata.svelte';
@@ -312,11 +317,12 @@
 								{ once: true }
 							);
 						}),
-					// la presa: da dove sale il messaggio che l'AI ha letto (#396)
-					postoDelMessaggio: (id) =>
-						document
-							.querySelector<HTMLElement>(`[data-attesa="${CSS.escape(id)}"]`)
-							?.getBoundingClientRect().top
+					// la presa: da dove sale il messaggio che l'AI ha letto (la sua cima) e quanto posto teneva la sua riga (la sua altezza e lo spazio che la separa dal passo) (#396)
+					postoDelMessaggio: (id) => {
+						const riga = document.querySelector<HTMLElement>(`[data-attesa="${CSS.escape(id)}"]`);
+						if (!riga) return undefined;
+						return { cima: riga.getBoundingClientRect().top, posto: postoNellaLista(riga) };
+					}
 				}
 			)
 	);

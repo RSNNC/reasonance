@@ -62,8 +62,9 @@
 	// l'ora e il disegno: come la riga dell'esito, il segno è un anello fermo (un messaggio che aspetta non lavora)
 	const ora = $derived(oraDi(messaggio.at));
 	// «Ferma e manda ora»: il messaggio sfuma sul posto insieme al passo del turno fermato; gli altri si chiudono
-	// La presa: nello stesso istante in cui se ne va (non si vede più: `visibility`), il messaggio che c'era già nascosto prende il suo posto sopra il passo (`MessaggioPreso`);
-	// il suo posto si chiude in `--t-breve` mentre l'altro sale, e la chat non si accorcia di colpo (il disegno chiude la riga di stato mentre il messaggio sale)
+	// La presa: la riga di stato sfuma (CSS), poi nello stesso aggiornamento questo posto se ne va, senza uscita, e il messaggio che c'era già nascosto prende il suo posto sopra il
+	// passo (`MessaggioPreso`). Il posto che questo teneva lo chiude l'animazione del messaggio che sale, la sola che si muove (`saliAlSuoPosto`): due animazioni, una qui e una là,
+	// partivano da fotogrammi diversi e il messaggio saliva fuori dal suo percorso
 	const sfuma = $derived(sfumaSubito && messaggio.stato === 'parte');
 	// da quando sfuma (la transizione del CSS parte col clic): quando la CLI risponde il messaggio lascia la lista, e deve restare finché ha finito di sfumare, senza ricominciare
 	let sfumaDal = 0;
@@ -72,8 +73,8 @@
 		else sfumaDal = 0;
 	});
 	const uscita = (nodo: Element) =>
-		messaggio.stato === 'presa-via'
-			? esceInAltezzaIn(nodo, { tempo: '--t-breve' })
+		messaggio.stato === 'presa'
+			? { duration: 0 }
 			: messaggio.stato === 'parte'
 				? sfuma
 					? // sta già sfumando dal clic (CSS): il nodo resta il tempo che manca, senza un secondo sfumare
@@ -88,11 +89,7 @@
 	data-ultima={ultima || undefined}
 	data-attesa={messaggio.id}
 	data-sfuma={sfuma || undefined}
-	data-presa={messaggio.stato === 'presa'
-		? 'riga'
-		: messaggio.stato === 'presa-via'
-			? 'via'
-			: undefined}
+	data-presa={messaggio.stato === 'presa' ? 'riga' : undefined}
 	hidden={messaggio.nascosto || undefined}
 	in:saleIn={{ tempo: '--t-medio' }}
 	out:uscita
@@ -160,9 +157,5 @@
 		opacity: 0;
 		pointer-events: none;
 		transition: opacity var(--t-rapido) var(--curva-sfuma-via);
-	}
-	/* il messaggio è salito: questo posto non si vede più, e si chiude in `--t-breve` */
-	.attesa[data-presa='via'] {
-		visibility: hidden;
 	}
 </style>

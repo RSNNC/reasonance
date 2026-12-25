@@ -11,7 +11,7 @@
  * Si crea mentre la schermata nasce (una conversazione per chat, come prima: la schermata si rimonta a ogni chat), poi
  * `collega()` durante l'inizializzazione e `ascolta()` al montaggio.
  */
-import { tick, untrack } from 'svelte';
+import { untrack } from 'svelte';
 import { SvelteMap } from 'svelte/reactivity';
 import type {
 	Adapter,
@@ -239,7 +239,7 @@ export interface AgganciTurno {
 	/** La presa (#396): la riga di stato del messaggio in attesa con questo id ha finito di sfumare (con il passo, che sfuma alla stessa maniera). */
 	dopoLaRiga?: (idAttesa: string) => Promise<void>;
 	/** Dove sta adesso, sullo schermo, il messaggio in attesa con questo id (la cima, in pixel della finestra); `undefined` se non si vede. Per la presa (#396). */
-	postoDelMessaggio?: (id: string) => number | undefined;
+	postoDelMessaggio?: (id: string) => { cima: number; posto: number } | undefined;
 }
 
 /**
@@ -262,7 +262,7 @@ export interface MessaggioInAttesa {
 	 * quando il turno finisce).
 	 */
 	chi: 'cli' | 'chat';
-	/** `parte`: «Ferma e manda ora» l'ha scelto, parte appena il turno è fermato. `ritira`: «Ritira» ha chiesto alla CLI di toglierlo dalla fila e aspetta la sua risposta. `presa`: l'AI l'ha letto, e la riga sfuma prima che il messaggio salga; `presa-via`: il messaggio è salito, e questo posto, che non si vede più, si chiude. */
+	/** `parte`: «Ferma e manda ora» l'ha scelto, parte appena il turno è fermato. `ritira`: «Ritira» ha chiesto alla CLI di toglierlo dalla fila e aspetta la sua risposta. `presa`: l'AI l'ha letto, e la riga sfuma prima che il messaggio salga e questo posto se ne vada. */
 	stato: StatoAttesa;
 	/** La domanda del turno a cui aspetta (l'id del suo messaggio): la conversazione lo mette sotto quel turno. */
 	turno: string;
@@ -438,7 +438,7 @@ export class Turno {
 	 */
 	presiInAttesaDiSalire = $state.raw<string[]>([]);
 	/** Da dove sale ogni messaggio preso: la cima che aveva «in attesa», in pixel della finestra. Lo legge il blocco `preso` quando si vede. */
-	presaDa = new SvelteMap<string, number>();
+	presaDa = new SvelteMap<string, { cima: number; posto: number }>();
 	copiedId = $state('');
 	readingId = $state('');
 	/** La cartella scelta per la chat: un progetto della persona, una nuova, o una che c'è già (#194). */
@@ -1128,9 +1128,7 @@ export class Turno {
 		}
 		// ciò che la chat teneva (scritto mentre la richiesta si preparava) non resta «in attesa» senza un turno: torna nel campo, dopo la richiesta che non è partita, nell'ordine in cui era
 		// stato scritto (#396, sesto giro)
-		const tenuti = this.messaggiInAttesa.some(
-			(x) => x.chi === 'chat' && x.stato !== 'presa' && x.stato !== 'presa-via'
-		);
+		const tenuti = this.messaggiInAttesa.some((x) => x.chi === 'chat' && x.stato !== 'presa');
 		// la richiesta torna subito nella bozza della sua chat (non fra `RITARDO_BOZZE_MS`): se l'app muore adesso non si perde
 		if (c.prompt)
 			this.#p.onRestituisci?.(this.#chatId, [{ id: crypto.randomUUID(), testo: c.prompt }]);
@@ -2889,7 +2887,7 @@ export class Turno {
 		if (!forza && (this.#smontata || this.#lasciata)) return;
 		this.#ultimeAttese = [
 			...this.messaggiInAttesa
-				.filter((x) => x.stato !== 'presa' && x.stato !== 'presa-via')
+				.filter((x) => x.stato !== 'presa')
 				.map((x) => ({ id: x.id, testo: x.testo })),
 			// per id: un messaggio con lo stesso testo di uno già nella chat è un altro messaggio
 			...this.inTransito
@@ -3038,9 +3036,7 @@ export class Turno {
 
 	/** La CLI ha messaggi in fila (o in ritiro, o in volo verso di lei) che non ha ancora letto. I messaggi di Codex in volo non sono una fila: entrano nel turno in corso, e se non c'è lo dice la risposta. */
 	#cliInFila(): boolean {
-		return this.messaggiInAttesa.some(
-			(x) => x.chi === 'cli' && !x.subito && x.stato !== 'presa' && x.stato !== 'presa-via'
-		);
+		return this.messaggiInAttesa.some((x) => x.chi === 'cli' && !x.subito && x.stato !== 'presa');
 	}
 
 	/** «In attesa. Claude lo legge appena finisce il passo in corso.» (voce 11), con il numero da due in su. */
@@ -3196,14 +3192,13 @@ export class Turno {
 	async #sali(idAttesa: string, idBlocco: string): Promise<void> {
 		// la riga e il passo sfumano in `--t-rapido`: si aspetta che la riga abbia finito (la schermata lo sa dalla transizione, non da un conto di millisecondi)
 		await this.#agganci.dopoLaRiga?.(idAttesa);
-		const cima = this.#agganci.postoDelMessaggio?.(idAttesa);
-		if (cima !== undefined) this.presaDa.set(idBlocco, cima);
-		// nello stesso fotogramma il messaggio preso si vede e il posto del messaggio in attesa non si vede più (ma c'è ancora: si chiude poi, in `--t-breve`)
-		if (this.#trova(idAttesa)) this.#cambia(idAttesa, { stato: 'presa-via' });
+		const da = this.#agganci.postoDelMessaggio?.(idAttesa);
+		if (da) this.presaDa.set(idBlocco, da);
+		// in un solo aggiornamento della schermata (un solo fotogramma) la riga se ne va e il messaggio preso si vede: da lì c'è un'animazione sola, quella del messaggio, che porta con sé
+		// anche il posto che la riga teneva (`saliAlSuoPosto`); due animazioni che partono da fotogrammi diversi, una per la riga e una per il messaggio, tenevano la chat fuori posto
 		this.presiInAttesaDiSalire = this.presiInAttesaDiSalire.filter((x) => x !== idBlocco);
-		this.version++;
-		await tick();
 		this.#togli(idAttesa);
+		this.version++;
 	}
 
 	/** Ciò che Claude Code dice di un messaggio che teneva in fila (`message`): lo ha preso, è tolto dalla fila, o lo ha cominciato da sola. Un evento della macchina (`attese.ts`). */
@@ -3413,9 +3408,7 @@ export class Turno {
 		this.#partiAlTurnoFinito = false;
 		if (partenza) {
 			const { a, passaggio, subito } = partenza;
-			const altri = this.messaggiInAttesa.filter(
-				(x) => x.id !== a.id && x.stato !== 'presa' && x.stato !== 'presa-via'
-			);
+			const altri = this.messaggiInAttesa.filter((x) => x.id !== a.id && x.stato !== 'presa');
 			// parte da solo (voce 15), non dopo «Ferma» né dopo «Ferma e manda ora» (che ha la sua frase)
 			if (!passaggio && !a.dopoFerma) this.#annunciaCheParte(altri.length + 1);
 			void this.#faiPartire(a, altri, { passaggio, subito });
@@ -3769,8 +3762,7 @@ export class Turno {
 		}
 		// la schermata non c'è più: niente parte, i messaggi restano salvati con la chat
 		if (this.#smontata) return;
-		const inAttesa = () =>
-			this.messaggiInAttesa.filter((a) => a.stato !== 'presa' && a.stato !== 'presa-via');
+		const inAttesa = () => this.messaggiInAttesa.filter((a) => a.stato !== 'presa');
 		const scelto = sceltoId
 			? inAttesa().find((a) => a.id === sceltoId && a.stato === 'parte' && !a.ritiroPerche)
 			: undefined;

@@ -142,6 +142,11 @@ function spazioFraGliElementi(nodo: Element): number {
 	return lista ? parseFloat(getComputedStyle(lista).rowGap) || 0 : 0;
 }
 
+/** Il posto che un elemento tiene nella lista: la sua altezza e lo spazio che lo separa dal vicino. */
+export function postoNellaLista(nodo: Element): number {
+	return nodo.getBoundingClientRect().height + spazioFraGliElementi(nodo);
+}
+
 /**
  * Una riga della conversazione che nasce da un gesto (la riga del cambio d'AI, #345, `percorso-v1.8.45`): sale e sfuma come la riga del cambio di modello, in `--t-medio`
  * (300 ms) con `--curva-entrata`: la riga è alta tre righe e la lista scende di più, e con `--t-entrata` tutto durava più del doppio della gemella. Anche l'altezza
@@ -297,32 +302,42 @@ export function esceInAltezzaIn(
 }
 
 /**
- * La presa (#396, `percorso-v1.8.47`, `sposta()` del disegno): il messaggio che l'AI ha letto sale da dove stava «in attesa» (`da`, la sua cima di prima) al suo posto sopra il passo, in
- * `--t-breve` con `--curva-entrata`. È lo stesso messaggio che si sposta, e non si vede due volte. Il suo posto nella lista cresce da zero con la curva che chiude il posto di
- * quello che «in attesa» se ne va (`esceInAltezzaIn`): una cresce di quanto l'altro cala, e la chat non salta di un'altezza intera né sale per scendere. Con meno movimento niente.
+ * La presa (#396, `percorso-v1.8.47`, `sposta()` del disegno): il messaggio che l'AI ha letto sale da dove stava «in attesa» (`da.cima`) al suo posto sopra il passo, in
+ * `--t-breve` con `--curva-sfuma-via`. È lo stesso messaggio che si sposta, e non si vede due volte.
+ *
+ * Un'animazione sola, che parte nel fotogramma in cui la riga «in attesa» se ne va (la schermata la toglie e mostra il messaggio nello stesso aggiornamento). Porta tre cose
+ * con la stessa curva `w = via(1 − p)`:
+ * - lo spostamento: nel punto p il messaggio sta a `cima·w + arrivo·(1 − w)`;
+ * - il posto che la riga teneva e che adesso non c'è più (`da.posto`, meno il suo): sotto il messaggio un vuoto che si chiude, e la chat sopra non salta di quanto era alta la riga
+ *   né sale per scendere: cala come calava il posto della riga, e quella in fondo, che sta ferma, non lo sa;
+ * - nient'altro: niente seconda animazione sullo stesso elemento, niente animazione sulla riga che se n'è andata. Il tempo è uno, e il messaggio non può restare indietro
+ *   rispetto al suo posto (la riga e il messaggio, due animazioni partite da fotogrammi diversi, lasciavano il messaggio una dozzina di pixel fuori dal percorso per tutta la salita,
+ *   e poi lo facevano scattare: 4 volte su 12 sul computer finto).
+ *
+ * Partenza e arrivo si misurano qui, nello stesso fotogramma, con la lista già impaginata come sarà al primo istante (il vuoto aperto): non c'è una misura fatta prima e una dopo.
+ * Con meno movimento niente.
  */
-export function saliAlSuoPosto(nodo: HTMLElement, da: number): void {
+export function saliAlSuoPosto(nodo: HTMLElement, da: { cima: number; posto: number }): void {
 	if (ridotto() || typeof nodo.animate !== 'function') return;
 	const t = durata('--t-breve', nodo);
 	if (t <= 0) return;
-	const posto = nodo.getBoundingClientRect().height + spazioFraGliElementi(nodo);
 	const via = curva('--curva-sfuma-via', nodo);
+	// quanto posto teneva la riga più di quanto ne tiene il messaggio: è il vuoto che sta sotto di lui al primo istante, e che si chiude
+	const vuoto = da.posto - postoNellaLista(nodo);
+	// la sua cima di partenza si misura con il vuoto aperto, com'è al primo istante (lo si mette un momento, si legge, e si toglie)
+	nodo.style.marginBottom = `${vuoto}px`;
+	const d = da.cima - nodo.getBoundingClientRect().top;
+	nodo.style.marginBottom = '';
 	const passi = 12;
 	nodo.animate(
 		Array.from({ length: passi + 1 }, (_, k) => {
 			const p = k / passi;
-			return { marginBottom: `${-posto * via(1 - p)}px`, offset: p };
-		}),
-		{ duration: t, easing: 'linear' }
-	);
-	// Lo spostamento ha la stessa curva dei due posti: nel punto p il messaggio sta a `da·w + arrivo·(1 − w)`, con `w = via(1 − p)`, la stessa misura con cui il posto cala e cresce.
-	// Con un'altra curva la chat in fondo (che scende di quanto il posto si accorcia) lo porterebbe oltre l'arrivo e di nuovo indietro: sale, scende, si ferma
-	const d = da - nodo.getBoundingClientRect().top;
-	if (Math.abs(d) < 1) return;
-	nodo.animate(
-		Array.from({ length: passi + 1 }, (_, k) => {
-			const p = k / passi;
-			return { transform: `translateY(${d * via(1 - p)}px)`, offset: p };
+			const w = via(1 - p);
+			return {
+				marginBottom: `${vuoto * w}px`,
+				...(Math.abs(d) >= 1 ? { transform: `translateY(${d * w}px)` } : {}),
+				offset: p
+			};
 		}),
 		{ duration: t, easing: 'linear' }
 	);

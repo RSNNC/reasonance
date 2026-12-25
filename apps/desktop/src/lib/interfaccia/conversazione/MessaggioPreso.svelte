@@ -20,7 +20,7 @@
 		vivo = false,
 		arriva = true,
 		inAttesaDiSalire = false,
-		daY
+		da
 	}: {
 		blocco: PresoUiBlock;
 		/** I blocchi `image` e `file` che seguono il messaggio: gli allegati che portava. */
@@ -31,8 +31,8 @@
 		arriva?: boolean;
 		/** La presa (#396): la riga di «in attesa» e il passo stanno ancora sfumando, il messaggio c'è ma non si vede. */
 		inAttesaDiSalire?: boolean;
-		/** Da dove sale (la cima che aveva «in attesa»): quando si vede, parte da lì e arriva al suo posto. */
-		daY?: number | undefined;
+		/** Da dove sale (la cima che aveva «in attesa») e quanto posto teneva la sua riga: quando si vede, parte da lì e arriva al suo posto. */
+		da?: { cima: number; posto: number } | undefined;
 	} = $props();
 
 	const immagini = $derived(allegati.flatMap((b) => (b.kind === 'image' ? b.images : [])));
@@ -44,9 +44,9 @@
 	const nascitaConGesto = untrack(() => inAttesaDiSalire);
 	let sceso = false;
 	$effect(() => {
-		if (inAttesaDiSalire || sceso || !el || daY === undefined) return;
+		if (inAttesaDiSalire || sceso || !el || !da) return;
 		sceso = true;
-		saliAlSuoPosto(el, daY);
+		saliAlSuoPosto(el, da);
 	});
 
 	// «letto subito» (Codex): per `--t-avviso`, poi se ne va; solo se il messaggio è nato mentre si guardava

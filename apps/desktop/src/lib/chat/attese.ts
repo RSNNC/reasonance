@@ -22,13 +22,13 @@
  *      ├──interruzione (CLI)─▶ ritiro ──cancelled──▶ torna nel campo (con la frase del perché)
  *      ├──manda ora (CLI)────▶ parte ──started──▶ il turno nuovo è il suo (la CLI lo comincia dopo aver fermato l'altro)
  *      ├──manda ora (chat)───▶ parte ──fine del turno fermato──▶ parte come turno nuovo
- *      ├──started────────────▶ presa ──sfumata──▶ presa-via ──▶ (fuori dalla lista)
+ *      ├──started────────────▶ presa ──sfumata──▶ (fuori dalla lista: sale il messaggio preso)
  *      └──fine del turno─────▶ (chat) parte / torna nel campo; (CLI) aspetta ciò che la CLI dice
  *
- * Una cosa non c'è mai due volte: un messaggio già `presa` o `presa-via` non diventa «preso» un'altra volta (l'ordine in cui arrivano `started` e l'esito del ritiro non conta).
+ * Una cosa non c'è mai due volte: un messaggio già `presa` non diventa «preso» un'altra volta (l'ordine in cui arrivano `started` e l'esito del ritiro non conta).
  */
 
-export type StatoAttesa = 'attesa' | 'ritiro' | 'parte' | 'presa' | 'presa-via';
+export type StatoAttesa = 'attesa' | 'ritiro' | 'parte' | 'presa';
 
 /** Perché si è chiesto alla CLI di togliere il messaggio dalla fila: che cosa dire quando torna nel campo. */
 export type PercheRitiro = 'ritira' | 'ferma' | 'errore' | 'domanda';
@@ -140,7 +140,7 @@ export function transizioneSenzaMessaggio(ev: EventoAttesa): Azione[] {
  */
 export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttese): Transizione {
 	// già letto: è nella risposta una volta sola, qualunque cosa arrivi dopo (`started` e l'esito del ritiro si incrociano in tutti e due gli ordini)
-	if (m.stato === 'presa' || m.stato === 'presa-via')
+	if (m.stato === 'presa')
 		return resta(m, ev.t === 'ritiro-esito' && ev.esito === 'preso' ? [{ a: 'avviso-tardi' }] : []);
 
 	switch (ev.t) {

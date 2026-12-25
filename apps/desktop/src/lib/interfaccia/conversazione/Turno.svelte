@@ -171,7 +171,7 @@
 		passaggioRapido?: boolean;
 		/** La presa (#396): i blocchi `preso` che aspettano di salire (la riga e il passo stanno sfumando) e da dove salgono (la cima che avevano «in attesa»). */
 		presiInAttesaDiSalire?: readonly string[];
-		presaDa?: ReadonlyMap<string, number> | undefined;
+		presaDa?: ReadonlyMap<string, { cima: number; posto: number }> | undefined;
 		/** Questo turno è nato da «Ferma e manda ora»: arriva sfumando al posto del messaggio che se n'è andato, senza salire. */
 		soloSfuma?: boolean;
 		/** L'esito di questo turno lo ha scritto «Ferma e manda ora»: l'annuncio dice «Fermato dopo N secondi» e il messaggio che parte, e non anche ciò che resta dei file. */
@@ -545,7 +545,7 @@
 			vivo={inCorso}
 			arriva={vistoLavorare && !presiAlMontaggio?.has(p.blocco.id)}
 			inAttesaDiSalire={presiInAttesaDiSalire.includes(p.blocco.id)}
-			daY={presaDa?.get(p.blocco.id)}
+			da={presaDa?.get(p.blocco.id)}
 		/>
 	{/each}
 

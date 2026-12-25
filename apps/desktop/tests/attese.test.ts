@@ -20,7 +20,7 @@ const azioni = (m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttese) =>
 	transizione(m, ev, ctx).azioni.map((a) => a.a);
 
 test('un messaggio già letto non diventa «preso» due volte, qualunque cosa arrivi dopo', () => {
-	for (const stato of ['presa', 'presa-via'] as const) {
+	for (const stato of ['presa'] as const) {
 		const m: VistaAttesa = { stato, chi: 'cli' };
 		expect(azioni(m, { t: 'cli', stato: 'started' }, lavora)).toEqual([]);
 		// l'esito del ritiro dice solo «già letto», e basta
