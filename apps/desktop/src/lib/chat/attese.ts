@@ -41,7 +41,9 @@ export type EsitoRitiro = 'tolto' | 'preso';
 export type FineDelTurno = 'bene' | 'fermato' | 'errore' | 'domanda';
 
 /** Che parte ha un messaggio della chat alla fine di un turno. */
-export type RuoloAllaFine = 'scelto' | 'primo' | 'altro' | 'dopo-ferma' | 'dietro';
+/** `prima-di-ferma`: la persona ha premuto «Ferma» dopo averlo scritto: qualunque cosa succeda, torna nel campo. */
+export type RuoloAllaFine =
+	'scelto' | 'primo' | 'altro' | 'dopo-ferma' | 'dietro' | 'prima-di-ferma';
 
 /** Ciò che serve sapere del messaggio per decidere (un pezzo di `MessaggioInAttesa`). */
 export interface VistaAttesa {
@@ -160,7 +162,9 @@ export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttes
 				// «Ferma» premuto durante il passaggio di «Ferma e manda ora»), si ferma subito
 				return esce([
 					{ a: 'adotta' },
-					...((m.stato === 'ritiro' || m.stato === 'parte') && m.ritiroPerche && m.ritiroPerche !== 'ritira'
+					...((m.stato === 'ritiro' || m.stato === 'parte') &&
+					m.ritiroPerche &&
+					m.ritiroPerche !== 'ritira'
 						? ([{ a: 'ferma-subito' }] as Azione[])
 						: [])
 				]);
@@ -281,12 +285,16 @@ export function transizione(m: VistaAttesa, ev: EventoAttesa, ctx: ContestoAttes
 		}
 
 		case 'turno-finito': {
+			// scritto prima di «Ferma»: la persona ha fermato tutto, e un messaggio della chat non parte da solo, comunque finisca il turno
+			if (ev.ruolo === 'prima-di-ferma' && m.chi === 'chat' && m.stato === 'attesa')
+				return esce([{ a: 'torna', perche: ev.fine === 'errore' ? 'errore' : 'ferma' }]);
 			if (ev.fine === 'bene') {
 				if (ev.ruolo !== 'primo') return resta(m);
 				return m.chi === 'chat' ? resta(m, [{ a: 'parte', passaggio: false }]) : resta(m);
 			}
 			// fermato o con un errore. Quello che la CLI aveva in fila lo toglie lei (`cancelled`); il messaggio scelto da «Ferma e manda ora» parte; chi sta dietro aspetta il turno nuovo
-			if (m.chi === 'cli' || m.stato === 'ritiro' || ev.ruolo === 'dietro') return resta(m);
+			if (m.chi === 'cli' || m.stato === 'ritiro') return resta(m);
+			if (ev.ruolo === 'dietro') return resta(m);
 			const perche = ev.fine === 'errore' ? 'errore' : ev.fine === 'domanda' ? 'domanda' : 'ferma';
 			if (ev.ruolo === 'scelto' && m.stato === 'parte')
 				return resta(m, [{ a: 'parte', passaggio: true }]);

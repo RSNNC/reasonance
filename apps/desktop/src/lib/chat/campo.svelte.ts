@@ -166,9 +166,12 @@ export class Campo {
 				// frase li conta tutti (quarto giro)
 				if (testo && prima && gruppo) {
 					const t = this.#tornati;
-					const intatto = t !== undefined && t.gruppo === gruppo && this.valore.startsWith(t.blocco);
+					const intatto =
+						t !== undefined && t.gruppo === gruppo && this.valore.startsWith(t.blocco);
 					const blocco = intatto ? `${t.blocco}\n\n${testo}` : testo;
-					const resto = intatto ? this.valore.slice(t.blocco.length).replace(/^\n\n/, '') : this.valore;
+					const resto = intatto
+						? this.valore.slice(t.blocco.length).replace(/^\n\n/, '')
+						: this.valore;
 					const totale = (intatto ? t.n : 0) + n;
 					this.valore = [blocco, resto].filter(Boolean).join('\n\n');
 					this.#tornati = { gruppo, blocco, n: totale };
