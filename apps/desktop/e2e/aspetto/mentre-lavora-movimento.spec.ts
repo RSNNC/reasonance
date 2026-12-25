@@ -173,7 +173,7 @@ test('il messaggio in attesa sale e sfuma in --t-medio; la lista scende con lui'
 
 test('la presa: la riga e il passo sfumano, poi LO STESSO messaggio sale al suo posto (il gesto del disegno), mai due copie, tutto entro ~400 ms', async ({
 	page
-}) => {
+}, info) => {
 	await apri(page);
 	await campo(page).fill('Già che ci sei, metti anche il numero di telefono in alto.');
 	await campo(page).press('Enter');
@@ -204,7 +204,13 @@ test('la presa: la riga e il passo sfumano, poi LO STESSO messaggio sale al suo 
 				presoFondo: vis(p) ? p!.getBoundingClientRect().bottom : null,
 				passo: pas ? Number(getComputedStyle(pas).opacity) : null,
 				passoTop: pas ? pas.getBoundingClientRect().top : null,
-				passoFondo: pas ? pas.getBoundingClientRect().bottom : null
+				passoFondo: pas ? pas.getBoundingClientRect().bottom : null,
+				campoAlto:
+					(document.querySelector('#domanda') as HTMLElement | null)?.getBoundingClientRect().top ??
+					null,
+				listaScroll: document.querySelector('#turni')?.scrollTop ?? null,
+				listaAltezza: document.querySelector('#turni')?.scrollHeight ?? null,
+				primoTurnoAlto: document.querySelector('#turni > li')?.getBoundingClientRect().top ?? null
 			});
 			if (!w.__fine) requestAnimationFrame(passo);
 		};
@@ -224,6 +230,10 @@ test('la presa: la riga e il passo sfumano, poi LO STESSO messaggio sale al suo 
 		passo: number | null;
 		passoTop: number | null;
 		passoFondo: number | null;
+		campoAlto: number | null;
+		listaScroll: number | null;
+		listaAltezza: number | null;
+		primoTurnoAlto: number | null;
 	}
 	const campioni = await page.evaluate(() => {
 		const w = window as unknown as { __p: unknown[]; __fine: boolean };
@@ -274,7 +284,7 @@ test('la presa: la riga e il passo sfumano, poi LO STESSO messaggio sale al suo 
 		(c, k) => k > iPreso && c.passo !== null && c.passo > 0.1 && c.passo < 1
 	);
 	salva(
-		'presa-fotogrammi',
+		`presa-fotogrammi-${info.repeatEachIndex}`,
 		campioni.map((c) => ({ ...c, t: Math.round(c.t - t0) }))
 	);
 	salva('presa-flip', {
