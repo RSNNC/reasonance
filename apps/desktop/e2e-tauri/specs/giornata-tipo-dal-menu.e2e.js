@@ -355,10 +355,10 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 		});
 	});
 
-	// #421: nel progetto nato dalla prima domanda, una chat con Codex (un processo per chat, `codex app-server`): due domande nello stesso
-	// processo, la seconda scritta mentre la prima è in corso (Invio a metà non la manda: parte a lavoro finito, e non apre un secondo processo).
+	// #421, #396: nel progetto nato dalla prima domanda, una chat con Codex (un processo per chat, `codex app-server`): la seconda domanda scritta mentre la prima è in corso
+	// non aspetta nel campo, entra nel lavoro (Codex la legge subito, `turn/steer`) senza aprire un secondo processo; e una domanda dopo il lavoro va allo stesso processo.
 	const CON_CODEX =
-		'una chat con Codex nel progetto nuovo: la seconda domanda scritta mentre lavora parte dopo, nello stesso processo (#421)';
+		'una chat con Codex nel progetto nuovo: la domanda scritta mentre lavora entra nel lavoro, e una dopo va nello stesso processo (#421, #396)';
 	it(CON_CODEX, async function () {
 		if (!sulPath('codex')) saltaPerCli(this, 'codex', CON_CODEX);
 		await nuovaChat();
@@ -374,14 +374,18 @@ describe('La giornata tipo dal menu (#426): l’app aperta senza cartella, il pr
 			async () => (await (await log()).getAttribute('aria-busy')) === 'true',
 			{ timeout: 30_000, timeoutMsg: 'Codex non ha cominciato a lavorare' }
 		);
-		// la seconda domanda scritta mentre lavora, e Invio
+		// la seconda domanda scritta mentre lavora, e Invio: entra nel lavoro, il campo è libero, e il processo è sempre quello
 		await (await campo()).setValue('E quanti file ci sono?');
 		await browser.keys('Enter');
 		await aspettaRisposta(1, { contiene: 'ok' });
-		// Invio a metà non la perde e non la manda: a lavoro finito è ancora nel campo, e parte allo stesso processo
-		expect(await (await campo()).getValue()).toBe('E quanti file ci sono?');
+		expect(await (await campo()).getValue()).toBe('');
+		const testi = [];
+		for (const d of await domande()) testi.push(await testo(d));
+		expect(testi.filter((t) => t.includes('E quanti file ci sono?'))).toHaveLength(1);
 		const primo = processiAppServer();
 		expect(primo).toHaveLength(1);
+		// una domanda dopo il lavoro è una risposta nuova, allo stesso processo
+		await (await campo()).setValue('E di che colore è?');
 		await (await $('button[aria-label="Invia"]')).click();
 		await aspettaRisposta(2, { contiene: 'ok' });
 		expect(processiAppServer()).toEqual(primo);

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
 	aiDellaChat,
+	azzeraChat,
 	campo,
 	confermaCartella,
 	impostazioni,
@@ -142,6 +143,9 @@ after(() => finto?.ferma());
 		});
 
 		it('la chat nuova: una riga per account nel menu, si sceglie «Lavoro», la frase lo dice', async () => {
+			// una chat nuova davvero: nella casa del gruppo (le prove di prima) c'è la chat dell'ultimo spec, che l'app riapre; con la sua storia la prima richiesta sarebbe già un passaggio
+			// (una riga «Da qui risponde Claude · Lavoro» sulla prima domanda, oltre a quella di «Account 3» sulla seconda: due righe, tutte e due giuste)
+			await azzeraChat();
 			await campo();
 			const scelta = (await $$('.conversazione__dove .testata__scelta'))[1];
 			await scelta.waitForClickable({ timeout: 30_000 });
