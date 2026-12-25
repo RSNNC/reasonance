@@ -471,8 +471,8 @@
 					initialDraft={store.current?.draft}
 					attesaTornata={store.current?.attesaTornata}
 					onAttesaTornataDetta={() => store.attesaTornataDetta(id)}
-					onAttese={(t) => store.setAttese(id, t)}
-					onRestituisci={(t) => store.rimettiNellaBozza(id, t)}
+					onAttese={(chatId, t) => store.setAttese(chatId, t)}
+					onRestituisci={(chatId, t) => store.rimettiNellaBozza(chatId, t)}
 					progetti={finestra.progetti}
 					statoProgetto={finestra.statoProgetto}
 					documenti={finestra.documentiNellaCartella}

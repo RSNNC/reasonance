@@ -29,6 +29,8 @@ export class ProcessoClaude implements TauriBridge {
 	nelTurno: string[] = [];
 	/** Quante volte la CLI ha eseguito un testo (letto come messaggio o cominciato come turno): più di una è un messaggio dato due volte all'AI. */
 	esecuzioni = new Map<string, number>();
+	/** Quante volte l'app ha saputo (la riga `started` le è arrivata) che la CLI ha cominciato un testo: da lì in poi quel messaggio non è più «in attesa» per nessuno. */
+	startedVisti = new Map<string, number>();
 	/** Le scritture sullo stdin di un turno nuovo (senza id) dopo che la schermata è stata lasciata. */
 	turniNuovi: string[] = [];
 	/** Il testo del messaggio con cui è cominciato il turno che la CLI sta facendo: la sua risposta è «risposta a …», e chi la riceve deve averla attribuita a quel turno. */
@@ -215,6 +217,12 @@ export class ProcessoClaude implements TauriBridge {
 	dici(): boolean {
 		const l = this.uscita.shift();
 		if (!l) return false;
+		if (l.kind === 'stdout') {
+			const o = JSON.parse(l.line) as { type?: string; state?: string; command_uuid?: string };
+			const testo = o.command_uuid ? this.#testi.get(o.command_uuid) : undefined;
+			if (o.type === 'command_lifecycle' && o.state === 'started' && testo)
+				this.startedVisti.set(testo, (this.startedVisti.get(testo) ?? 0) + 1);
+		}
 		this.#onLine?.(l);
 		return true;
 	}

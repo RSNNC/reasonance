@@ -17,7 +17,7 @@
 	import type { Adapter } from '@reasonance/transport-contract';
 	import Conferma from '../../aspetto/Conferma.svelte';
 	import { createAdapter } from '../../transport/adapter';
-	import type { UiMessage } from '../../chat/types';
+	import type { AttesaSalvata, UiMessage } from '../../chat/types';
 	import type { SessioneAi, SessioniAi } from '../../chat/sessioniAi';
 	import {
 		accountDellaScelta,
@@ -143,9 +143,9 @@
 		/** La chat ha detto che sono tornati nel campo. */
 		onAttesaTornataDetta?: () => void;
 		/** I messaggi in attesa di adesso, per salvarli con la chat finché aspettano (#396). */
-		onAttese?: (testi: string[]) => void;
+		onAttese?: (chatId: string, attese: AttesaSalvata[]) => void;
 		/** I messaggi in attesa tornano nel campo: i testi vanno subito nella bozza della chat (#396). */
-		onRestituisci?: (testi: string[]) => void;
+		onRestituisci?: (chatId: string, tornati: AttesaSalvata[]) => void;
 		/** I progetti della persona (Dove lavoriamo, le tessere della casa). */
 		progetti?: readonly Progetto[];
 		/** Che cosa mostra il risultato del progetto prima della prima domanda (#426): la figurina del telefono lo dice. */

@@ -176,6 +176,8 @@ export function ricevutoDi(p: {
 
 export interface UiMessage {
 	id: string;
+	/** Solo sulle domande nate da un messaggio che aspettava (#396): l'id che quel messaggio aveva fra quelli in attesa. Un messaggio in attesa si riconosce dall'id, mai dal testo. */
+	daId?: string;
 	role: 'user' | 'assistant';
 	blocks: UiBlock[];
 	/** Timestamp (ms epoch) di creazione del messaggio; assente nelle trascrizioni pre-v0.0.4. */
@@ -214,3 +216,14 @@ export interface UiMessage {
 
 /** Blocchi che accumulano testo in streaming. */
 export type StreamingBlock = TextUiBlock | ThinkingUiBlock;
+
+/** Un messaggio in attesa com'è nel file della chat e nel ritorno nel campo (#396): si riconosce dal suo id, e il testo può essere uguale a quello di un altro o di uno già nella chat. */
+export interface AttesaSalvata {
+	id: string;
+	testo: string;
+	/**
+	 * Solo nel file della chat, mentre il testo passa alla bozza: il testo intero della bozza in cui è stato messo. Se all'apertura la bozza è ancora quella, il testo c'è già (l'app è
+	 * morta fra le due scritture) e non si rimette; se no si rimette. Mai un confronto fra testi: due messaggi uguali sono due.
+	 */
+	nellaBozza?: string;
+}

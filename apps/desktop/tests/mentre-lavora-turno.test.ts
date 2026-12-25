@@ -125,7 +125,8 @@ afterEach(() => {
 
 function nuovo(
 	modo: MidTurnMode = 'next-step',
-	agganci: ConstructorParameters<typeof Turno>[1] = {}
+	agganci: ConstructorParameters<typeof Turno>[1] = {},
+	extra: Partial<ConstructorParameters<typeof Turno>[0]> = {}
 ) {
 	const trasporto = new Trasporto();
 	trasporto.modo = modo;
@@ -135,7 +136,8 @@ function nuovo(
 			adapter: trasporto,
 			chatKey: 'ab12cd34-0000-4000-8000-000000000001',
 			modelSel: { channel: 'subscription', model: 'opus' },
-			projectDir: '/progetti/officina'
+			projectDir: '/progetti/officina',
+			...extra
 		},
 		agganci
 	);
@@ -146,9 +148,10 @@ function nuovo(
 /** Un turno che lavora: la domanda è partita, l'AI ha fatto un passo. */
 async function allavoro(
 	modo: MidTurnMode = 'next-step',
-	agganci?: ConstructorParameters<typeof Turno>[1]
+	agganci?: ConstructorParameters<typeof Turno>[1],
+	extra?: Partial<ConstructorParameters<typeof Turno>[0]>
 ) {
-	const x = nuovo(modo, agganci);
+	const x = nuovo(modo, agganci, extra);
 	await x.turno.invia('Fai una pagina per la ciclofficina');
 	// `system/init` è arrivato: la CLI ha detto che cosa sa fare con la sua fila (o che non lo sa)
 	x.trasporto.manda(ev('model', { model: 'claude-haiku-5' }));
@@ -1001,7 +1004,7 @@ test('G · la schermata si smonta mentre un messaggio sta per partire (dopo la f
 			chatKey: 'ab12cd34-0000-4000-8000-000000000002',
 			modelSel: { channel: 'subscription', model: 'opus' },
 			projectDir: '/progetti/officina',
-			onAttese: (t) => salvati.push(t)
+			onAttese: (_chat, t) => salvati.push(t.map((x) => x.testo))
 		},
 		{ dopoLEsito: () => new Promise<void>((ok) => (finito = ok)) }
 	);
@@ -1086,7 +1089,7 @@ test('seconda revisione, 9 · il testo che torna nel campo è già nella bozza d
 		chatKey: 'ab12cd34-0000-4000-8000-000000000003',
 		modelSel: { channel: 'subscription', model: 'opus' },
 		projectDir: '/progetti/officina',
-		onRestituisci: (t: string[]) => bozze.push(t)
+		onRestituisci: (_chat: string, t: { testo: string }[]) => bozze.push(t.map((x) => x.testo))
 	} as ConstructorParameters<typeof Turno>[0]);
 	stacca = turno.ascolta();
 	await turno.invia('Fai una pagina.');
@@ -1170,4 +1173,210 @@ test('terza revisione, 5 · la CLI ha ancora messaggi in fila a turno finito e l
 	expect(trasporto.inviati, 'nessun turno nuovo mentre X è in fila').toHaveLength(1);
 	expect(trasporto.steers.map((x) => x.prompt)).toEqual(['X, in fila.', 'Y, subito dopo.']);
 	expect(turno.messaggiInAttesa.map((a) => a.testo)).toEqual(['X, in fila.', 'Y, subito dopo.']);
+});
+
+// ── Quinto giro (quarta revisione, 063dc6b) ──
+
+const CHIAVE = 'ab12cd34-0000-4000-8000-000000000001';
+
+test('quinto giro, 2 · due messaggi con lo stesso testo («ok») sono due: quello che aspetta il movimento resta salvato anche se un «ok» è già nella chat', async () => {
+	const salvati: Array<{ chat: string; attese: { id: string; testo: string }[] }> = [];
+	let sfumato: (() => void) | undefined;
+	const { turno, trasporto } = await allavoro(
+		'next-step',
+		{ dopoLEsito: () => new Promise<void>((ok) => (sfumato = ok)) },
+		{ onAttese: (chat, attese) => salvati.push({ chat, attese: attese.map((a) => ({ ...a })) }) }
+	);
+	await turno.invia('ok');
+	const primo = idDi({ turno, trasporto });
+	trasporto.manda(preso(primo)); // letto a metà turno: è nella chat
+	await attesa();
+	expect(blocchiPresi(turno).map((b) => b.testo)).toEqual(['ok']);
+	await turno.invia('ok');
+	const secondo = turno.messaggiInAttesa.at(-1)!.id;
+	expect(secondo).not.toBe(primo);
+	turno.salvaLeAttese(); // la schermata lo fa a ogni cambio della lista
+	expect(salvati.at(-1)).toEqual({ chat: CHIAVE, attese: [{ id: secondo, testo: 'ok' }] });
+	trasporto.manda(fine());
+	trasporto.manda(preso(secondo)); // la CLI lo comincia da sola: aspetta il movimento
+	await attesa();
+	expect(sfumato).toBeDefined();
+	// il testo è uguale a quello già nella chat, il messaggio no: se la chat si chiudesse adesso tornerebbe nel campo
+	expect(salvati.at(-1)).toEqual({ chat: CHIAVE, attese: [{ id: secondo, testo: 'ok' }] });
+});
+
+test('quinto giro, 2 · lasciare la chat con un messaggio che aspetta e un altro uguale già nella lista: tutti e due restano salvati, ciascuno con il suo id', async () => {
+	const salvati: Array<{ id: string; testo: string }[]> = [];
+	const { turno } = await allavoro(
+		'next-step',
+		{},
+		{ onAttese: (_chat, attese) => salvati.push(attese.map((a) => ({ ...a }))) }
+	);
+	await turno.invia('ok');
+	await turno.invia('ok');
+	const ids = turno.messaggiInAttesa.map((a) => a.id);
+	expect(new Set(ids).size).toBe(2);
+	turno.salvaLeAttese();
+	expect(salvati.at(-1)).toEqual(ids.map((id) => ({ id, testo: 'ok' })));
+	stacca?.();
+	stacca = undefined;
+	expect(salvati.at(-1)).toEqual(ids.map((id) => ({ id, testo: 'ok' })));
+});
+
+test('quinto giro, 4 · il turno salva le attese della sua chat, quella con cui è nato: qualunque chat sia diventata la «corrente» quando lo smontaggio gira', async () => {
+	let corrente = CHIAVE;
+	const visti: Array<{ chat: string; testi: string[]; porta: string }> = [];
+	const trasporto = new Trasporto();
+	const props = {
+		adapter: trasporto,
+		get chatKey() {
+			return corrente;
+		},
+		modelSel: { channel: 'subscription' as const, model: 'opus' },
+		projectDir: '/progetti/officina',
+		onAttese: (chat: string, attese: { testo: string }[]) =>
+			visti.push({ chat, testi: attese.map((a) => a.testo), porta: corrente }),
+		onRestituisci: (chat: string, tornati: { testo: string }[]) =>
+			visti.push({ chat, testi: tornati.map((a) => a.testo), porta: corrente })
+	} as ConstructorParameters<typeof Turno>[0];
+	const turno = new Turno(props);
+	stacca = turno.ascolta();
+	await turno.invia('Fai una pagina.');
+	trasporto.manda(ev('model', { model: 'claude-haiku-5' }));
+	await turno.invia('Aspetto.');
+	// la persona passa a un'altra chat: chi monta il turno ha già un'altra chiave quando lo smontaggio gira
+	corrente = 'ab12cd34-0000-4000-8000-0000000000ff';
+	turno.salvaLeAttese();
+	stacca?.();
+	stacca = undefined;
+	await attesa();
+	expect(visti.length).toBeGreaterThan(0);
+	expect(visti.every((v) => v.chat === CHIAVE)).toBe(true);
+	expect(visti.at(-1)).toMatchObject({ chat: CHIAVE, testi: ['Aspetto.'] });
+});
+
+test('quinto giro, 3 · la chat è lasciata appena la CLI ha cominciato il messaggio (e un secondo con lei): non tornano nel campo come «in attesa», sono nella storia', async () => {
+	let sfumato: (() => void) | undefined;
+	const salvati: Array<{ id: string; testo: string }[]> = [];
+	const restituiti: string[][] = [];
+	const { turno, trasporto } = await allavoro(
+		'next-step',
+		{ dopoLEsito: () => new Promise<void>((ok) => (sfumato = ok)) },
+		{
+			onAttese: (_chat, attese) => salvati.push(attese.map((a) => ({ ...a }))),
+			onRestituisci: (_chat, tornati) => restituiti.push(tornati.map((a) => a.testo))
+		}
+	);
+	await turno.invia('Primo.');
+	await turno.invia('Secondo.');
+	await turno.invia('Terzo, che la CLI non ha cominciato.');
+	const [a, b] = turno.messaggiInAttesa.map((x) => x.id);
+	turno.salvaLeAttese();
+	trasporto.manda(fine());
+	trasporto.manda(preso(a!)); // la CLI comincia il primo da sola: la schermata aspetta il movimento
+	trasporto.manda(preso(b!)); // e legge il secondo: la riga è tenuta fino all'apertura del turno
+	await attesa();
+	expect(sfumato).toBeDefined();
+	expect(salvati.at(-1)?.map((x) => x.testo)).toContain('Primo.');
+	// la persona cambia chat in questo momento
+	stacca?.();
+	stacca = undefined;
+	await attesa();
+	const domande = turno.messages.filter((m) => m.role === 'user').map((m) => m.daId ?? '');
+	expect(domande).toContain(a);
+	expect(blocchiPresi(turno).map((x) => x.testo)).toEqual(['Secondo.']);
+	// salvato con la chat resta solo ciò che la CLI non ha cominciato
+	expect(salvati.at(-1)?.map((x) => x.testo)).toEqual(['Terzo, che la CLI non ha cominciato.']);
+	sfumato?.();
+	await attesa();
+	await attesa();
+	expect(salvati.at(-1)?.map((x) => x.testo)).toEqual(['Terzo, che la CLI non ha cominciato.']);
+	expect(restituiti.flat()).not.toContain('Primo.');
+	expect(restituiti.flat()).not.toContain('Secondo.');
+	expect(turno.messages.at(-1)).toMatchObject({ role: 'assistant', lasciata: true });
+});
+
+test('quinto giro, 3 · un messaggio consegnato alla CLI che non ha ancora detto di averlo cominciato resta salvato: lo decide la fine del processo', async () => {
+	const salvati: Array<{ id: string; testo: string }[]> = [];
+	const { turno, trasporto } = await allavoro(
+		'next-step',
+		{},
+		{ onAttese: (_chat, attese) => salvati.push(attese.map((a) => ({ ...a }))) }
+	);
+	let rispondi: (() => void) | undefined;
+	trasporto.steerAttende = new Promise<void>((ok) => (rispondi = ok));
+	void turno.invia('La CLI lo sta ricevendo.');
+	await attesa();
+	turno.salvaLeAttese();
+	stacca?.();
+	stacca = undefined;
+	expect(salvati.at(-1)?.map((x) => x.testo)).toEqual(['La CLI lo sta ricevendo.']);
+	rispondi?.();
+	await attesa();
+	expect(salvati.at(-1)?.map((x) => x.testo)).toEqual(['La CLI lo sta ricevendo.']);
+});
+
+test('quinto giro, 1 · un messaggio scritto mentre parte il primo turno di una chat nuova resta della chat e parte con il turno: la chat non resta ferma', async () => {
+	let cartellaPronta: ((d: string) => void) | undefined;
+	const { turno, trasporto } = nuovo(
+		'next-step',
+		{},
+		{
+			projectDir: undefined,
+			onEnsureProject: () => new Promise<string | undefined>((ok) => (cartellaPronta = ok))
+		}
+	);
+	const primo = turno.invia('Fai una pagina.');
+	await attesa();
+	expect(turno.streaming).toBe(true);
+	expect(trasporto.inviati).toHaveLength(0); // la cartella non c'è ancora: il processo non è partito
+	await turno.invia('Scrivo mentre parte.');
+	// niente processo, niente fila della CLI: il messaggio è della chat (non «in fila» a una CLI che non c'è)
+	expect(turno.messaggiInAttesa).toHaveLength(1);
+	expect(turno.messaggiInAttesa[0]).toMatchObject({ chi: 'chat', stato: 'attesa' });
+	expect(trasporto.steers).toHaveLength(0);
+	cartellaPronta?.('/progetti/officina');
+	await primo;
+	expect(trasporto.inviati).toHaveLength(1);
+	// `system/init`: la CLI ha detto che cosa sa fare, e il messaggio le si dà
+	trasporto.manda(ev('model', { model: 'claude-haiku-5' }));
+	await attesa();
+	expect(trasporto.steers.map((s) => s.prompt)).toEqual(['Scrivo mentre parte.']);
+	const id = turno.messaggiInAttesa[0]!.id;
+	// la CLI finisce il turno, comincia il messaggio in fila: la chat va avanti
+	trasporto.manda(fine());
+	trasporto.manda(preso(id));
+	await attesa();
+	await attesa();
+	expect(turno.messaggiInAttesa).toHaveLength(0);
+	expect(
+		turno.messages.filter((m) => m.role === 'user').map((m) => m.blocks[0]?.kind)
+	).toHaveLength(2);
+});
+
+test('quinto giro, 1 · lo stesso, ma la CLI non dice niente della sua fila e il primo turno finisce: il messaggio non resta fermo, parte come turno suo', async () => {
+	let cartellaPronta: ((d: string) => void) | undefined;
+	const { turno, trasporto } = nuovo(
+		'next-step',
+		{},
+		{
+			projectDir: undefined,
+			onEnsureProject: () => new Promise<string | undefined>((ok) => (cartellaPronta = ok))
+		}
+	);
+	trasporto.fila = false;
+	const primo = turno.invia('Fai una pagina.');
+	await attesa();
+	await turno.invia('Scrivo mentre parte.');
+	cartellaPronta?.('/progetti/officina');
+	await primo;
+	trasporto.manda(fine());
+	await attesa();
+	await attesa();
+	await attesa();
+	expect(trasporto.inviati.map((i) => i.prompt)).toEqual([
+		'Fai una pagina.',
+		'Scrivo mentre parte.'
+	]);
+	expect(turno.messaggiInAttesa.filter((a) => a.stato !== 'presa')).toHaveLength(0);
 });

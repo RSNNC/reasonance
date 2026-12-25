@@ -29,7 +29,13 @@ import { ora as oraDi } from './ore';
 import { composerDraft } from './composerDraft.svelte';
 import { startupState } from '../transport/startupState.svelte';
 import { extractSentences } from './sentences';
-import { ricevutoDi, type UiMessage, type UiBlock, type StreamingBlock } from './types';
+import {
+	ricevutoDi,
+	type AttesaSalvata,
+	type UiMessage,
+	type UiBlock,
+	type StreamingBlock
+} from './types';
 import { preferences } from '../preferences.svelte';
 import { pickWorkingPhrase } from './workingPhrases';
 import { activityLog, toDetail } from './activityLog.svelte';
@@ -158,12 +164,12 @@ export interface PropsTurno {
 	 * I testi dei messaggi in attesa, nell'ordine (#396): servono a salvarli con la chat quando un messaggio sta per partire e la schermata si smonta prima che parta, dopo che
 	 * la schermata ha smesso di guardare la lista.
 	 */
-	onAttese?: ((testi: string[]) => void) | undefined;
+	onAttese?: ((chatId: string, attese: AttesaSalvata[]) => void) | undefined;
 	/**
 	 * I messaggi in attesa tornano nel campo (#396): i loro testi vanno nella bozza della **loro** chat, subito, nello stesso passo in cui tornano (il campo che si vede, se c'è,
 	 * li prende dopo, e il movimento non porta dati). Una schermata che si è smontata non scrive da nessuna parte: i suoi messaggi sono salvati con la chat (`onAttese`).
 	 */
-	onRestituisci?: ((testi: string[]) => void) | undefined;
+	onRestituisci?: ((chatId: string, tornati: AttesaSalvata[]) => void) | undefined;
 }
 
 /**
@@ -288,6 +294,8 @@ export interface InTransito extends MessaggioInAttesa {
 	perche?: PercheRitiro;
 	/** Lo ha già cominciato la CLI (`started`): se «Ferma» arriva adesso il suo turno si apre e si ferma subito. */
 	adottato?: boolean;
+	/** Il turno nasce da «Ferma e manda ora» (serve se la chat viene lasciata mentre aspetta il movimento: il turno si apre lo stesso, per scriverlo nella storia). */
+	passaggio?: boolean;
 	/** «Ferma» è arrivato mentre aspettava di partire: non parte, torna nel campo. */
 	fermato?: boolean;
 }
@@ -408,7 +416,9 @@ export class Turno {
 	inTransito = $state.raw<InTransito[]>([]);
 	#seq = 0;
 	/** Ciò che l'ultima volta ho detto di salvare con la chat: una chat lasciata aggiunge a questo, non lo sostituisce (#396). */
-	#ultimeAttese: string[] = [];
+	#ultimeAttese: AttesaSalvata[] = [];
+	/** La chat di questo turno, presa quando il turno è nato: i messaggi si salvano nella sua chat, qualunque cosa decida chi lo ha montato dopo (#396, quinto giro). */
+	readonly #chatId: string;
 	/**
 	 * Che cosa farebbe la CLI di adesso con un messaggio scritto in questo momento (#396): lo dice il processo vivo, e finché non c'è la ricetta. Il campo ne scrive l'invito
 	 * («Claude lo legge appena finisce questo passo»).
@@ -551,6 +561,7 @@ export class Turno {
 	#ultimaNotizia = 0;
 
 	constructor(p: PropsTurno, agganci: AgganciTurno = {}) {
+		this.#chatId = untrack(() => p.chatKey ?? '');
 		this.#p = p;
 		this.#agganci = agganci;
 		// Le chat di prima della #350 avevano un modello solo per tutta la vita, quello salvato: i loro messaggi lo
@@ -1465,6 +1476,15 @@ export class Turno {
 			off();
 			// da adesso nessun messaggio in attesa parte più da questa schermata, e nessuno scrive in un campo (#396): i messaggi sono salvati con la chat, e tornano nel suo campo
 			// quando la si riapre (la CLI si è fermata)
+			// ciò che la CLI ha già cominciato (`started`) e aspettava solo il movimento non si salva come «in attesa»: andrebbe due volte. Il suo turno si apre adesso (con ciò che la CLI
+			// aveva già detto, tenuto da parte), e subito si lascia come ogni turno di una chat lasciata: sta nella storia come mandato, con la risposta fermata dal cambio di chat. Ciò
+			// che la CLI non ha cominciato resta salvato com'era: la fine del processo (la CLI si ferma lasciando la chat) lo decide, e torna nel campo
+			const adottato = this.inTransito.find((x) => x.adottato && x.fase === 'apertura');
+			if (adottato) {
+				this.#trattieni = false;
+				this.#apriIlTurno(adottato, adottato.passaggio === true, true);
+				this.#salvaAttese(true);
+			}
 			this.#smontata = true;
 			if (this.streaming) {
 				turnoFinisce();
@@ -2428,6 +2448,7 @@ export class Turno {
 		const idDomanda = this.#nid();
 		messages.push({
 			id: idDomanda,
+			...(opts?.apertura ? { daId: opts.apertura } : {}),
 			role: 'user',
 			blocks,
 			at: Date.now(),
@@ -2501,6 +2522,9 @@ export class Turno {
 		if (preferences.verbosity === 'interval') this.#startInterval();
 		// l'invio vero e proprio è in corso: se l'AI nuova non parte, è il passaggio che non è riuscito (#345)
 		let inInvio = false;
+		// da qui il processo sta partendo, anche se ancora aspetta la cartella o il controllo dei profili: un messaggio scritto adesso aspetta il processo (non è «in fila» a una CLI che
+		// non c'è), e «Ferma» premuto adesso ferma il turno appena c'è (#396, quinto giro)
+		this.#avvioInCorso = true;
 		try {
 			if (!this.#currentProjectDir && p.onEnsureProject)
 				this.#currentProjectDir = await p.onEnsureProject(chosenFolderName ?? prompt);
@@ -2533,6 +2557,7 @@ export class Turno {
 							})
 				))
 					this.#apply(e);
+				this.#avvioInCorso = false;
 				this.version++;
 				return;
 			}
@@ -2769,24 +2794,25 @@ export class Turno {
 		this.#salvaAttese();
 	}
 	/** I messaggi salvati con la chat: quelli che aspettano, e quelli in transito che non sono ancora altrove (#396). */
-	#salvaAttese(): void {
+	#salvaAttese(forza = false): void {
 		// la chat lasciata ha già tolto la lista: i messaggi restano salvati com'erano, e tornano nel campo quando la chat si riapre
-		if (this.#smontata || this.#lasciata) return;
-		const inChat = (t: string) =>
-			this.messages.some((m) =>
-				m.blocks.some(
-					(b) =>
-						(b.kind === 'text' && b.role === 'user' && b.sentences.join(' ') === t) ||
-						(b.kind === 'preso' && b.testo === t)
-				)
-			);
+		if (!forza && (this.#smontata || this.#lasciata)) return;
 		this.#ultimeAttese = [
 			...this.messaggiInAttesa
 				.filter((x) => x.stato !== 'presa' && x.stato !== 'presa-via')
-				.map((x) => x.testo),
-			...this.inTransito.map((x) => x.testo).filter((t) => !inChat(t))
+				.map((x) => ({ id: x.id, testo: x.testo })),
+			// per id: un messaggio con lo stesso testo di uno già nella chat è un altro messaggio
+			...this.inTransito
+				.filter((x) => !this.#giaNellaChat(x.id))
+				.map((x) => ({ id: x.id, testo: x.testo }))
 		];
-		this.#p.onAttese?.(this.#ultimeAttese);
+		this.#p.onAttese?.(this.#chatId, this.#ultimeAttese);
+	}
+	/** Il messaggio che aspettava con questo id è già nella chat (come domanda o come letto)? Il testo non c'entra: due «ok» sono due messaggi. */
+	#giaNellaChat(id: string): boolean {
+		return this.messages.some(
+			(m) => m.daId === id || m.blocks.some((b) => b.kind === 'preso' && b.daId === id)
+		);
 	}
 
 	/** La schermata lo chiama quando la lista o i messaggi in transito cambiano: i messaggi che aspettano si salvano con la chat. */
@@ -2879,8 +2905,14 @@ export class Turno {
 		// il processo non c'è ancora (il turno sta partendo), non ha ancora detto che cosa sa fare (`system/init`) o il turno si sta chiudendo: lo tiene la chat, e appena si sa
 		// si dà alla CLI che lo sa prendere (`#consegnaLeAttese`). Se uno aspetta già così, anche i successivi: la fila della CLI deve avere l'ordine in cui sono stati scritti
 		const inConsegna = this.messaggiInAttesa.some((x) => x.chi === 'chat' && !x.dopoFerma);
+		// senza sessione (la prima domanda di una chat nuova sta ancora aspettando la cartella o il controllo dei profili: `streaming` è già vero, il processo non c'è) la CLI non ha
+		// niente a cui dare il messaggio: resta della chat, e `#consegnaLeAttese` lo dà quando il processo è partito (#396, quinto giro)
 		const modo =
-			(this.#interrupting && this.streaming) || this.inPassaggio || this.#avvioInCorso || inConsegna
+			(this.#interrupting && this.streaming) ||
+			this.inPassaggio ||
+			this.#avvioInCorso ||
+			!this.#lastSessionId ||
+			inConsegna
 				? 'after-turn'
 				: this.#calcolaModo();
 		if (modo === 'immediate') {
@@ -2939,7 +2971,11 @@ export class Turno {
 	/** Il messaggio va a Claude Code: la CLI lo tiene in fila e dirà con i suoi eventi quando lo legge. Com'è andato il passaggio torna come evento (`consegna`). */
 	async #allaCli(a: MessaggioInAttesa): Promise<void> {
 		const sessione = this.#lastSessionId;
-		if (!sessione) return;
+		if (!sessione) {
+			// niente a cui darlo: torna alla chat, che lo darà quando il processo c'è. Non resta «della CLI» senza che la CLI lo abbia (la chat sarebbe ferma: `#cliInFila` vero per sempre)
+			this.#evento(a.id, { t: 'consegna', esito: 'no-turn' });
+			return;
+		}
 		// finché la CLI non risponde il messaggio non è «in fila» (`inVolo`): ciò che la persona decide intanto lo si compie quando risponde
 		this.#cambia(a.id, { inVolo: true });
 		const { prompt, immagini, pdf } = this.#perLAi(a);
@@ -3002,11 +3038,14 @@ export class Turno {
 	 * aspettava già.
 	 */
 	#salvaPerDopo(parte: MessaggioInAttesa[]): void {
-		// ciò che era già salvato con la chat resta; quello che stava per partire si aggiunge (se non c'è già)
-		const nuovi = parte.map((x) => x.testo).filter((t) => !this.#ultimeAttese.includes(t));
+		// ciò che era già salvato con la chat resta; quello che stava per partire si aggiunge (per id: due messaggi con lo stesso testo sono due)
+		const nuovi = parte.filter((x) => !this.#ultimeAttese.some((u) => u.id === x.id));
 		if (!nuovi.length) return;
-		this.#ultimeAttese = [...this.#ultimeAttese, ...nuovi];
-		this.#p.onAttese?.(this.#ultimeAttese);
+		this.#ultimeAttese = [
+			...this.#ultimeAttese,
+			...nuovi.map((x) => ({ id: x.id, testo: x.testo }))
+		];
+		this.#p.onAttese?.(this.#chatId, this.#ultimeAttese);
 	}
 
 	/**
@@ -3363,7 +3402,10 @@ export class Turno {
 					? tornato(n)
 					: `${perche === 'errore' ? m.chat_attesa_errore({ nome }) : m.chat_attesa_hai_fermato({ nome })} ${tornato(n)}`;
 		// i testi vanno subito nella bozza della loro chat e nei messaggi salvati (mai in un posto solo a metà); il campo che si vede li prende dopo
-		this.#p.onRestituisci?.(lista.map((x) => x.testo).filter(Boolean));
+		this.#p.onRestituisci?.(
+			this.#chatId,
+			lista.map((x) => ({ id: x.id, testo: x.testo }))
+		);
 		this.#salvaAttese();
 		composerDraft.set(
 			lista
@@ -3408,7 +3450,7 @@ export class Turno {
 	 */
 	async #apriIlTurnoDi(a: MessaggioInAttesa, passaggio = false): Promise<void> {
 		// la CLI ha già cominciato questo messaggio: sta «in transito» finché il suo turno non è aperto (si salva con la chat, e la chat è occupata)
-		this.#aggiungiTransito(a, { fase: 'apertura', adottato: true });
+		this.#aggiungiTransito(a, { fase: 'apertura', adottato: true, passaggio });
 		this.#trattieni = true;
 		try {
 			// «Ferma e manda ora»: il turno nuovo non aspetta l'esito di quello fermato (sale intanto), solo che il passo e il messaggio abbiano sfumato
@@ -3416,14 +3458,22 @@ export class Turno {
 		} finally {
 			this.#trattieni = false;
 		}
-		// la schermata si è smontata mentre aspettava: il turno non si apre da qui, e il messaggio resta salvato con la chat
-		if (this.#smontata) return this.#salvaPerDopo([a]);
+		// la schermata si è smontata mentre aspettava: il turno non si apre da qui. La CLI aveva già cominciato il messaggio: lo smontaggio lo ha messo nella storia come mandato (non è
+		// più «in attesa», e non torna nel campo)
+		if (this.#smontata) return;
+		this.#apriIlTurno(a, passaggio);
+	}
+
+	/** Il turno del messaggio che la CLI ha cominciato, aperto: sul movimento finito, o (chat lasciata) subito, per scriverlo nella storia con ciò che la CLI ha già detto. */
+	#apriIlTurno(a: MessaggioInAttesa, passaggio: boolean, lasciando = false): void {
 		this.#togliTransito(a.id);
 		this.#turnoDettato = a.dettato;
-		this.#agganci.turnoParte?.(passaggio ? { passaggio: true } : undefined);
+		// la schermata sta per sparire: niente movimento per un turno che nessuno vedrà
+		if (!lasciando) this.#agganci.turnoParte?.(passaggio ? { passaggio: true } : undefined);
 		const id = this.#nid();
 		this.messages.push({
 			id,
+			daId: a.id,
 			role: 'user',
 			blocks: this.#blocchiDelMessaggio(a.testo, a.immagini, a.documenti),
 			at: Date.now(),
@@ -3474,7 +3524,7 @@ export class Turno {
 		if (this.#fermaDopoAdotta || this.#fermaAlPassaggio) {
 			this.#fermaDopoAdotta = false;
 			this.#fermaAlPassaggio = false;
-			void this.ferma();
+			if (!lasciando) void this.ferma();
 		}
 	}
 
