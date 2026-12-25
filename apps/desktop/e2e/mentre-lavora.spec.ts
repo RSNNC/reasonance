@@ -558,6 +558,17 @@ test('chiudere l’app con un messaggio in attesa: alla riapertura è nel campo 
 	await expect(inAttesa(page)).toHaveCount(0);
 	// una volta sola: ricaricando di nuovo il campo è com'è, senza un secondo ritorno
 	await campo(page).fill('');
+	// la bozza che il testo è tornato a essere si salva subito (quarto giro): svuotarla si salva come ogni bozza, fra qualche istante, e solo dopo la chiusura è quella vuota
+	await expect
+		.poll(() =>
+			page.evaluate(() => {
+				const a = JSON.parse(localStorage.getItem('finto.archivio') ?? '{"bozze":{}}') as {
+					bozze?: Record<string, string>;
+				};
+				return Object.values(a.bozze ?? {}).join('');
+			})
+		)
+		.toBe('');
 	await page.reload();
 	await expect(campo(page)).toBeVisible();
 	await expect(campo(page)).toHaveValue('');
