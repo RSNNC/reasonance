@@ -534,8 +534,6 @@ export class Turno {
 	// la richiesta è stata data al trasporto (`send`) e aspetta che risponda: da qui un `interrupt` la segue, e non la precede
 	#sendInCorso = false;
 	#fermaInAttesa = false;
-	// ... e se quel «Ferma» è quello di «Ferma e manda ora»: il messaggio scelto resta, e parte appena il turno è fermato
-	#fermaTieneIlScelto = false;
 	// «Ferma e manda ora»: quando la persona lo ha chiesto (il messaggio comincia a sfumare) e quando il turno fermato si è chiuso (il suo passo comincia a sfumare)
 	#passaggioDal = 0;
 	#chiusoIl = 0;
@@ -2451,6 +2449,14 @@ export class Turno {
 			} finally {
 				this.#inAttesaDelPassaggio = undefined;
 			}
+			// «Ferma» è arrivato mentre la chat si preparava (il messaggio aspettava di partire e non era ancora un turno): non parte, torna nel campo
+			const fermato = opts?.apertura
+				? this.inTransito.find((x) => x.id === opts.apertura && x.fermato)
+				: undefined;
+			if (fermato) {
+				this.#fermatoMentreAspettava(fermato);
+				return;
+			}
 			// la persona ha lasciato la chat mentre la preparava: la richiesta non parte da una schermata che non c'è più, e il suo testo resta nella bozza della sua chat
 			if (this.#smontata) {
 				if (prompt)
@@ -2777,11 +2783,8 @@ export class Turno {
 			// «Ferma» premuto prima che l'invio avesse un id: adesso che c'è, il turno si ferma davvero
 			if (this.#fermaInAttesa) {
 				this.#fermaInAttesa = false;
-				// l'ultimo «Ferma» premuto era quello di «Ferma e manda ora» (il messaggio scelto parte appena il turno è fermato) o un «Ferma» semplice (nemmeno il messaggio scelto parte)
-				this.#tieniParte = this.#fermaTieneIlScelto;
-				const fermata = this.ferma();
-				this.#tieniParte = false;
-				await fermata;
+				// la richiesta di fermare, adesso che c'è un processo (ciò che «Ferma» fa ai messaggi lo ha già fatto quando è stato premuto)
+				await this.#interrompi({ replay: true });
 			}
 		} catch (e) {
 			this.#sendInCorso = false;
@@ -3607,6 +3610,17 @@ export class Turno {
 		}
 	}
 
+	/** «Ferma» è arrivato a un messaggio che aspettava di partire: non parte, torna nel campo (e il campo non resta «al lavoro»). */
+	#fermatoMentreAspettava(a: MessaggioInAttesa): void {
+		this.#togliTransito(a.id);
+		this.#tornaNelCampo([a], 'ferma');
+		// ciò che si era scritto dopo quel «Ferma», nel passaggio, non ha un turno da aspettare: parte come dopo «Ferma»
+		this.#sbloccaINascosti();
+		this.#chiudiIlPassaggio();
+		this.#mandaOra = undefined;
+		this.#sistemaLeAttese();
+	}
+
 	/**
 	 * Il turno è partito, e i messaggi che aspettavano nella chat (scritti mentre partiva, o dopo «Ferma e manda ora») si danno alla CLI che li sa prendere (voce 3):
 	 * gli altri restano nella chat finché il turno non finisce.
@@ -3670,13 +3684,7 @@ export class Turno {
 		if (!t) return;
 		// «Ferma» è arrivato mentre aspettava: non parte, torna nel campo (e il campo non resta «al lavoro»)
 		if (t.fermato) {
-			this.#togliTransito(a.id);
-			this.#tornaNelCampo([a], 'ferma');
-			// ciò che si era scritto dopo quel «Ferma», nel passaggio, non ha un turno da aspettare: parte come dopo «Ferma»
-			this.#sbloccaINascosti();
-			this.#chiudiIlPassaggio();
-			this.#mandaOra = undefined;
-			this.#sistemaLeAttese();
+			this.#fermatoMentreAspettava(a);
 			return;
 		}
 		await this.invia(a.testo, a.immagini, a.documenti, {
@@ -3870,9 +3878,10 @@ export class Turno {
 			// la chat nuova non ha ancora l'id della sua sessione (le CLI che lo assegnano lo dicono alla prima riga): il
 			// processo sta partendo, e chiudere il turno solo a schermo lo lascerebbe lavorare. Si ferma appena c'è l'id.
 			this.#fermaInAttesa = true;
-			this.#fermaTieneIlScelto = this.#tieniParte;
 			this.#interrupting = true;
 			this.turnStatus = m.chat_turno_interrompo();
+			// ciò che «Ferma» fa ai messaggi vale adesso; la richiesta alla CLI, appena c'è un processo
+			this.#segnaIlFermo(false);
 			return;
 		}
 		if (!this.#lastSessionId) {
@@ -3884,17 +3893,11 @@ export class Turno {
 	};
 
 	/**
-	 * Interrompe il turno e lascia viva la sessione (#78). «Ferma» ferma anche i messaggi che Claude Code tiene in fila (#396): nessuno parte da solo, tornano nel campo quando la CLI
-	 * dice che li ha tolti. `sendNow`: «Ferma e manda ora» su un messaggio che la CLI ha in fila, che la CLI comincia da sola appena il turno è fermato.
+	 * Ciò che «Ferma» fa ai messaggi, subito (anche se il turno non è ancora partito e la richiesta alla CLI verrà dopo): la fila della CLI si svuota, ciò che la chat teneva non parte più da
+	 * solo, un messaggio che sta per aprire un turno torna nel campo, e chi aveva scritto dopo un «Ferma» precedente non vuole che parta niente.
 	 */
-	async #interrompi(opzioni?: { sendNow?: string }): Promise<void> {
-		this.#interrupting = true;
-		this.turnStatus = m.chat_turno_interrompo();
-		this.paused = false;
-		const queued = this.#buffer;
-		this.#buffer = [];
-		for (const e of queued) this.#apply(e);
-		if (!opzioni?.sendNow) {
+	#segnaIlFermo(conSendNow: boolean): void {
+		if (!conSendNow) {
 			this.#svuotaLaFila('ferma');
 			// quello che la chat teneva e la persona aveva già scritto non parte più da solo, comunque finisca il turno
 			if (!this.#tieniParte)
@@ -3914,6 +3917,20 @@ export class Turno {
 				const { dopoFerma: _tolto, ...resto } = x;
 				return resto;
 			});
+	}
+
+	/**
+	 * Interrompe il turno e lascia viva la sessione (#78). «Ferma» ferma anche i messaggi che Claude Code tiene in fila (#396): nessuno parte da solo, tornano nel campo quando la CLI
+	 * dice che li ha tolti. `sendNow`: «Ferma e manda ora» su un messaggio che la CLI ha in fila, che la CLI comincia da sola appena il turno è fermato.
+	 */
+	async #interrompi(opzioni?: { sendNow?: string; replay?: boolean }): Promise<void> {
+		this.#interrupting = true;
+		this.turnStatus = m.chat_turno_interrompo();
+		this.paused = false;
+		const queued = this.#buffer;
+		this.#buffer = [];
+		for (const e of queued) this.#apply(e);
+		if (!opzioni?.replay) this.#segnaIlFermo(!!opzioni?.sendNow);
 		const sessione = this.#lastSessionId;
 		if (sessione)
 			await this.#p.adapter

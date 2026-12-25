@@ -489,17 +489,15 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 			() => (scritture.length && v.turno.streaming ? 16 : 6),
 			() => {
 				// dei testi si ripetono apposta: «ok», e uno già scritto prima (che può essere già nella chat, in attesa, nel campo o salvato)
-				const ripete = scritti.length > 0 && caso() < 0.3;
+				// (mentre la chat si prepara per l'AI nuova un testo non si ripete: la stessa richiesta due volte è un doppio clic, e si lascia cadere)
+				const preparando = v.turno.passaggio?.stato === 'prepara';
+				const ripete = !preparando && scritti.length > 0 && caso() < 0.3;
 				const t = ripete ? (caso() < 0.5 ? 'ok' : scegli(scritti)) : `m${++k}`;
 				if (!scritti.includes(t)) scritti.push(t);
 				if (cartellaLenta && !v.turno.streaming && !turniNuoviTutti().length) inAvvio = t;
-				// la stessa richiesta mentre la chat si prepara per l'AI nuova è la stessa richiesta (un doppio clic): la seconda non conta
-				// (una richiesta diversa, mentre la prima aspetta, torna nel campo: c'è)
-				const inPrep = v.turno.passaggio?.stato === 'prepara';
-				const doppia = inPrep && inPreparazione.has(t);
-				if (!doppia) invii.set(t, (invii.get(t) ?? 0) + 1);
+				invii.set(t, (invii.get(t) ?? 0) + 1);
 				scrittoAl.set(t, passoN);
-				if (inPrep && !inPreparazione.size) inPreparazione.add(t);
+				if (preparando) inPreparazione.add(t);
 				// la scelta di un'altra AI aspetta la fine del turno che lavora: ciò che si scrive adesso è per quella, non per la CLI al lavoro
 				if (v.turno.passaggio?.stato === 'dopo-turno' && invii.get(t) === 1) dopoLaScelta.add(t);
 				else dopoLaScelta.delete(t);
@@ -529,6 +527,13 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 				nuovoEpisodio('ferma');
 				// il messaggio che sta aprendo il primo turno (aspetta la cartella) parte lo stesso, e «Ferma» lo ferma appena c'è un processo: come ogni «Ferma» premuto mentre il processo parte
 				if (cartelle.length && inAvvio) scrittoAl.set(inAvvio, Infinity);
+				// la richiesta che sta partendo (la sua domanda è già nella chat, la CLI non l'ha ancora avuta) parte lo stesso, e «Ferma» la ferma appena c'è un processo
+				const ultima = v.turno.messages.at(-1);
+				if (v.turno.streaming && ultima?.role === 'user') {
+					const t = ultima.blocks.find((b) => b.kind === 'text');
+					const frase = t && t.kind === 'text' ? t.sentences.join(' ') : '';
+					if (frase && !turniNuoviTutti().includes(frase)) scrittoAl.set(frase, Infinity);
+				}
 				const prima = somma((p) => p.chiamateInterrupt);
 				void v.turno.ferma();
 				// il campo mostra «Ferma» (il turno lavora, o il passaggio di «Ferma e manda ora» non è finito): chiederlo deve fermare, adesso o appena il turno è aperto
