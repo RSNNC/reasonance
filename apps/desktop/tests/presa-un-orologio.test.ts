@@ -156,3 +156,71 @@ test('la presa ha un solo orologio: la riga se ne va nello stesso aggiornamento,
 		for (const x of nate) x.an.finish();
 	}
 });
+
+test('due messaggi letti insieme: ognuno parte da dov’era la sua riga, e la chat sopra non salta', async () => {
+	const adapter = new Claude();
+	const screen = await render(Conversazione, { adapter });
+	await invia(screen, 'Fammi una pagina per la ciclofficina');
+	adapter.manda({ type: 'model', model: 'claude-haiku-5' });
+	adapter.manda({
+		type: 'tool_use',
+		toolUseId: 't1',
+		toolName: 'Write',
+		input: { file_path: '/progetti/officina/index.html', content: 'x' }
+	});
+	adapter.manda({ type: 'tool_result', toolUseId: 't1', output: 'ok', isError: false });
+	flushSync();
+	await fotogramma();
+	for (const [i, testo] of [
+		'Metti anche il numero di telefono in alto.',
+		'E gli orari.'
+	].entries()) {
+		await campo(screen).fill(testo);
+		await campo(screen).click();
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => document.querySelectorAll('[data-attesa]').length).toBe(i + 1);
+	}
+	await animazioniFinite();
+	await fotogramma();
+	const righe = [...document.querySelectorAll<HTMLElement>('[data-attesa]')];
+	const daCima = righe.map(cima);
+	const primoPrima = cima(document.querySelector('#turni > li')!);
+
+	const animate = Element.prototype.animate;
+	const nate: Array<{ el: Element; an: Animation }> = [];
+	Element.prototype.animate = function (this: Element, ...args: Parameters<typeof animate>) {
+		const an = animate.apply(this, args);
+		if (this.matches('[data-preso]')) {
+			an.pause();
+			nate.push({ el: this, an });
+		}
+		return an;
+	};
+	try {
+		for (const s of adapter.steers)
+			adapter.manda({ type: 'message', messageId: s.messageId, state: 'started' });
+		await expect.poll(() => nate.length, { timeout: 5000 }).toBe(2);
+		const t = Number((nate[0]!.an.effect as KeyframeEffect).getTiming().duration);
+		const primo = document.querySelector('#turni > li')!;
+		const presiA: number[][] = [[], []];
+		const primoA: number[] = [];
+		for (let k = 0; k <= 12; k++) {
+			for (const { an } of nate) an.currentTime = (t * k) / 12;
+			nate.forEach(({ el }, i) => presiA[i]!.push(cima(el)));
+			primoA.push(cima(primo));
+		}
+		presiA.forEach((serie, i) =>
+			expect(
+				serie[0]!,
+				`il messaggio ${i + 1} parte da dov’era la sua riga: ${serie.map((x) => x.toFixed(1)).join(' ')}`
+			).toBeCloseTo(daCima[i]!, 0)
+		);
+		expect(primoA[0]!, 'la chat sopra non salta quando le righe se ne vanno').toBeCloseTo(
+			primoPrima,
+			0
+		);
+	} finally {
+		Element.prototype.animate = animate;
+		for (const x of nate) x.an.finish();
+	}
+});
