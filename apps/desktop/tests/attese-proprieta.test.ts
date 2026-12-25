@@ -40,6 +40,9 @@ const FILTRO = import.meta.env.VITE_PROPRIETA_FILTRO
 	? new RegExp(import.meta.env.VITE_PROPRIETA_FILTRO)
 	: undefined;
 
+// il tempo che serve a ogni modo cresce con i semi (una corsa profonda da 3000 non può cadere per il tempo: lo scadere lascerebbe la corsa a metà a sporcare quella dopo)
+const LIMITE = Math.max(600_000, SEMI * 1500);
+
 function mulberry32(a: number) {
 	return () => {
 		a |= 0;
@@ -708,18 +711,22 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 }
 
 for (const modo of ['claude-coda', 'claude-chat', 'codex'] as const) {
-	test(`prova a proprietà · ${modo}: ogni messaggio finisce in un posto solo, mai perso, mai doppio, nessuno fermo per sempre (${SEMI} semi)`, async () => {
-		if (MODO_SOLO && MODO_SOLO !== modo) return;
-		const da = Number(import.meta.env.VITE_PROPRIETA_DA ?? 1);
-		const semi =
-			SEME_SOLO !== undefined ? [SEME_SOLO] : Array.from({ length: SEMI }, (_, i) => i + da);
-		const rossi: string[] = [];
-		for (const seme of semi) {
-			const esito = await corsa(seme, modo, SEME_SOLO !== undefined);
-			if (esito) rossi.push(`seme ${seme} (${modo}): ${esito}`);
-			if (rossi.length >= 12) break;
-		}
-		if (rossi.length) console.log(rossi.join('\n\n'));
-		expect(rossi.map((r) => r.split('\n')[0])).toEqual([]);
-	}, 600_000);
+	test(
+		`prova a proprietà · ${modo}: ogni messaggio finisce in un posto solo, mai perso, mai doppio, nessuno fermo per sempre (${SEMI} semi)`,
+		async () => {
+			if (MODO_SOLO && MODO_SOLO !== modo) return;
+			const da = Number(import.meta.env.VITE_PROPRIETA_DA ?? 1);
+			const semi =
+				SEME_SOLO !== undefined ? [SEME_SOLO] : Array.from({ length: SEMI }, (_, i) => i + da);
+			const rossi: string[] = [];
+			for (const seme of semi) {
+				const esito = await corsa(seme, modo, SEME_SOLO !== undefined);
+				if (esito) rossi.push(`seme ${seme} (${modo}): ${esito}`);
+				if (rossi.length >= 12) break;
+			}
+			if (rossi.length) console.log(rossi.join('\n\n'));
+			expect(rossi.map((r) => r.split('\n')[0])).toEqual([]);
+		},
+		LIMITE
+	);
 }

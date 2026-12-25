@@ -532,6 +532,8 @@ export class Turno {
 	// l'invio di un turno è in corso (l'id della sessione non è ancora tornato), e «Ferma» premuto nel frattempo
 	#avvioInCorso = false;
 	#fermaInAttesa = false;
+	// ... e se quel «Ferma» è quello di «Ferma e manda ora»: il messaggio scelto resta, e parte appena il turno è fermato
+	#fermaTieneIlScelto = false;
 	// «Ferma e manda ora»: quando la persona lo ha chiesto (il messaggio comincia a sfumare) e quando il turno fermato si è chiuso (il suo passo comincia a sfumare)
 	#passaggioDal = 0;
 	#chiusoIl = 0;
@@ -2722,7 +2724,11 @@ export class Turno {
 			// «Ferma» premuto prima che l'invio avesse un id: adesso che c'è, il turno si ferma davvero
 			if (this.#fermaInAttesa) {
 				this.#fermaInAttesa = false;
-				await this.ferma();
+				// l'ultimo «Ferma» premuto era quello di «Ferma e manda ora» (il messaggio scelto parte appena il turno è fermato) o un «Ferma» semplice (nemmeno il messaggio scelto parte)
+				this.#tieniParte = this.#fermaTieneIlScelto;
+				const fermata = this.ferma();
+				this.#tieniParte = false;
+				await fermata;
 			}
 		} catch (e) {
 			this.#avvioInCorso = false;
@@ -3803,6 +3809,7 @@ export class Turno {
 			// la chat nuova non ha ancora l'id della sua sessione (le CLI che lo assegnano lo dicono alla prima riga): il
 			// processo sta partendo, e chiudere il turno solo a schermo lo lascerebbe lavorare. Si ferma appena c'è l'id.
 			this.#fermaInAttesa = true;
+			this.#fermaTieneIlScelto = this.#tieniParte;
 			this.#interrupting = true;
 			this.turnStatus = m.chat_turno_interrompo();
 			return;

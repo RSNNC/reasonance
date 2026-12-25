@@ -105,6 +105,11 @@ export interface Computer {
 	 * pronto solo dopo «Fatto». Di serie subito.
 	 */
 	paginaInRitardoMs?: number;
+	/**
+	 * La cartella del progetto nuovo arriva dopo questi millisecondi (`project_create`, al primo invio di una chat nuova): il primo turno ha già il campo «al lavoro» e il processo
+	 * non è ancora partito (#396, quinto giro). Di serie subito.
+	 */
+	progettoInRitardoMs?: number;
 	/** Claude scrive la pagina e non dice nessun indirizzo (nessun server acceso): la pagina deve comparire da sola (#426). */
 	paginaSenzaIndirizzo?: boolean;
 	/** Il progetto si avvia con questo comando (`dev_server_suggest`): il suo server è acceso finché non lo si spegne
@@ -1538,7 +1543,9 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 								.replace(/^-|-$/g, '');
 							const dir = `/home/persona/progetti/${nome || 'progetto'}`;
 							if (chiedeRelazione(nome)) giaNelProgetto(dir);
-							return Promise.resolve(dir);
+							return c.progettoInRitardoMs
+								? new Promise((ok) => setTimeout(() => ok(dir), c.progettoInRitardoMs))
+								: Promise.resolve(dir);
 						}
 						case 'agent_start': {
 							if (c.avvioRotto) return Promise.reject(c.avvioRotto);

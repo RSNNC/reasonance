@@ -1386,3 +1386,61 @@ test('quinto giro, 1 · lo stesso, ma la CLI non dice niente della sua fila e il
 	]);
 	expect(turno.messaggiInAttesa.filter((a) => a.stato !== 'presa')).toHaveLength(0);
 });
+
+test('quinto giro, 1 · «Ferma e manda ora» premuto mentre parte il primo turno: il messaggio scelto resta e parte appena il turno è fermato (non torna nel campo)', async () => {
+	let cartellaPronta: ((d: string) => void) | undefined;
+	const { turno, trasporto } = nuovo(
+		'next-step',
+		{},
+		{
+			projectDir: undefined,
+			onEnsureProject: () => new Promise<string | undefined>((ok) => (cartellaPronta = ok))
+		}
+	);
+	const primo = turno.invia('Fai una pagina.');
+	await attesa();
+	await turno.invia('Cambia piano.');
+	await turno.mandaOra(turno.messaggiInAttesa[0]!.id);
+	// il processo non c'è: niente da fermare adesso, e il campo è al lavoro per il passaggio
+	expect(trasporto.interruzioni).toHaveLength(0);
+	expect(turno.inPassaggio).toBe(true);
+	cartellaPronta?.('/progetti/officina');
+	await primo;
+	await attesa();
+	// il processo è partito e subito fermato; il messaggio scelto non è tornato nel campo, e il passaggio dura finché il suo turno non comincia
+	expect(trasporto.interruzioni).toHaveLength(1);
+	expect(turno.messaggiInAttesa.map((a) => a.stato)).toEqual(['parte']);
+	expect(turno.inPassaggio).toBe(true);
+	expect(composerDraft.text).toBe('');
+	trasporto.manda(fine('cancelled'));
+	await attesa();
+	await attesa();
+	await attesa();
+	expect(trasporto.inviati.map((i) => i.prompt)).toEqual(['Fai una pagina.', 'Cambia piano.']);
+	expect(turno.inPassaggio).toBe(false);
+});
+
+test('quinto giro, 1 · «Ferma» semplice dopo «Ferma e manda ora» mentre parte il primo turno: nemmeno il messaggio scelto parte', async () => {
+	let cartellaPronta: ((d: string) => void) | undefined;
+	const { turno, trasporto } = nuovo(
+		'next-step',
+		{},
+		{
+			projectDir: undefined,
+			onEnsureProject: () => new Promise<string | undefined>((ok) => (cartellaPronta = ok))
+		}
+	);
+	const primo = turno.invia('Fai una pagina.');
+	await attesa();
+	await turno.invia('Cambia piano.');
+	await turno.mandaOra(turno.messaggiInAttesa[0]!.id);
+	await turno.ferma();
+	cartellaPronta?.('/progetti/officina');
+	await primo;
+	await attesa();
+	trasporto.manda(fine('cancelled'));
+	await attesa();
+	await attesa();
+	expect(trasporto.inviati.map((i) => i.prompt)).toEqual(['Fai una pagina.']);
+	expect(composerDraft.text).toBe('Cambia piano.');
+});

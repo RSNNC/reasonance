@@ -671,3 +671,30 @@ test.describe('al telefono col testo al 200% (360×640)', () => {
 		expect(dopo.altezzaCampo).toBeLessThan(lavoro.altezzaCampo);
 	});
 });
+
+test('quinto giro, 1 · un messaggio scritto mentre parte il primo turno di una chat nuova (la cartella non è ancora pronta) resta della chat, e la chat va avanti: lo legge la CLI, non resta fermo', async ({
+	page
+}) => {
+	await apri(page, { ...CLAUDE, progettoInRitardoMs: 2500 });
+	await manda(page, 'Fammi una pagina per il mio ristorante', true);
+	// il turno ha già «Ferma» nel campo, ma il processo non c'è ancora: la cartella si sta preparando
+	await expect(
+		page.locator('.campo__riga').getByRole('button', { name: 'Ferma', exact: true })
+	).toBeVisible();
+	expect(await chiamate(page, 'agent_start')).toHaveLength(0);
+	await manda(page, 'E metti il numero di telefono in alto.');
+	await expect(inAttesa(page)).toHaveCount(1);
+	// niente fila di una CLI che non c'è: il messaggio aspetta nella chat, e quando il processo c'è e dice che cosa sa fare (`system/init`) gli viene dato
+	await expect
+		.poll(async () => (await chiamate(page, 'agent_start')).length, { timeout: 15_000 })
+		.toBe(1);
+	await expect
+		.poll(async () => (await chiamate(page, 'agent_send')).length, { timeout: 15_000 })
+		.toBe(1);
+	await alLavoro(page);
+	// la CLI lo legge (il computer finto legge la fila al passo dopo) e il turno finisce: la chat non resta con un messaggio in attesa per sempre
+	await expect(log(page)).toHaveAttribute('aria-busy', 'false', { timeout: 40_000 });
+	await expect(inAttesa(page)).toHaveCount(0);
+	await expect(page.getByText('E metti il numero di telefono in alto.').first()).toBeVisible();
+	await expect(campo(page)).toHaveValue('');
+});
