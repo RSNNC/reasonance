@@ -104,6 +104,8 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 	const dopoLaScelta = new Set<string>();
 	// i testi la cui richiesta aspetta che la chat sia preparata per l'AI nuova («Preparo la chat…»): finché dura non sono ancora in nessun posto, la richiesta li ha in mano
 	const inPreparazione = new Set<string>();
+	// ... e quelli che lo sono stati almeno una volta: se il testo si ripete, la copia «inviata» e quella «in attesa» non si distinguono per testo
+	const staviInPreparazione = new Set<string>();
 	let episodio = 0;
 	const episodioTipo = new Map<number, string>();
 	let lasciata = false;
@@ -288,9 +290,8 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 		const chat = nelleChat(t);
 		const lista = lasciata
 			? 0
-			: v.turno.messaggiInAttesa.filter(
-					(a) => a.testo === t && a.stato !== 'presa' && a.stato !== 'presa-via'
-				).length + inApertura().filter((a) => a.testo === t && !nellaChatPerId(a.id)).length;
+			: v.turno.messaggiInAttesa.filter((a) => a.testo === t && a.stato !== 'presa').length +
+				inApertura().filter((a) => a.testo === t && !nellaChatPerId(a.id)).length;
 		const campo = bozzaItems().filter((x) => x === t).length;
 		const salvato = lasciata
 			? (v.store.chats.find((c) => c.id === v.id)?.attese ?? []).filter((x) => x.testo === t).length
@@ -356,6 +357,7 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 		v.turniVisti = tutti.length;
 		for (const t of nuovi)
 			if (
+				!staviInPreparazione.has(t) &&
 				fermatoAl >= 0 &&
 				(scrittoAl.get(t) ?? Infinity) < fermatoAl &&
 				(mandatoOraAl.get(t) ?? -1) < fermatoAl
@@ -497,7 +499,12 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 				if (cartellaLenta && !v.turno.streaming && !turniNuoviTutti().length) inAvvio = t;
 				invii.set(t, (invii.get(t) ?? 0) + 1);
 				scrittoAl.set(t, passoN);
-				if (preparando) inPreparazione.add(t);
+				if (preparando) {
+					inPreparazione.add(t);
+					staviInPreparazione.add(t);
+					// la richiesta che aspetta la preparazione è «inviata», non «in attesa»: parte quando la chat è pronta, anche se intanto un altro turno è finito con un errore o con «Ferma»
+					scrittoAl.set(t, Infinity);
+				}
 				// la scelta di un'altra AI aspetta la fine del turno che lavora: ciò che si scrive adesso è per quella, non per la CLI al lavoro
 				if (v.turno.passaggio?.stato === 'dopo-turno' && invii.get(t) === 1) dopoLaScelta.add(t);
 				else dopoLaScelta.delete(t);
@@ -587,13 +594,8 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 								adesso.startsWith('cli:codex') ? 'sub:opus' : 'cli:codex:gpt-5.5'
 							);
 						},
-						// la fila della CLI al lavoro è un'altra storia (ciò che ha già in mano lo finisce lei): si sceglie quando non ne ha
-						() =>
-							!lasciata &&
-							!scritture.length &&
-							v.turno.messaggiInAttesa.every((x) => x.chi !== 'cli') &&
-							!v.claude!.coda.length &&
-							v.turno.aiFissa
+						// si sceglie in qualunque momento: anche più volte di seguito, mentre la chat si prepara per l'AI nuova, e con ciò che la CLI al lavoro ha già in fila
+						() => !lasciata && v.turno.aiFissa
 					],
 					['il disco risponde', 3, () => void scritture.shift()?.(), () => scritture.length > 0],
 					[
@@ -770,10 +772,10 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 					v.turno.messaggiInAttesa
 						.map(
 							(x) =>
-								`${x.testo}:${x.stato}/${x.chi}${x.inVolo ? '/inVolo' : ''}${x.dopoFerma ? '/dopoFerma' : ''}`
+								`${x.testo}:${x.stato}/${x.chi}${x.inVolo ? '/inVolo' : ''}${x.dopoFerma ? '/dopoFerma' : ''}${(x as { primaDiFerma?: boolean }).primaDiFerma ? '/primaDiFerma' : ''}`
 						)
 						.join(' ') || '—'
-				}; campo: ${v.campo?.campo.valore.replace(/\n\n/g, ' | ') || bozzaItems().join(' | ') || '—'}; turni: ${turniNuoviTutti().join(' ')}`
+				}; campo: ${v.campo?.campo.valore.replace(/\n\n/g, ' | ') || bozzaItems().join(' | ') || '—'}; turni: ${v.claude ? 'C[' + v.claude.turniNuovi.join(' ') + ']' : ''} ${v.codex ? 'X[' + v.codex.turniNuovi.map((x) => x.replace(/\n[\s\S]*/, '…')).join(' ') + ']' : ''}; passaggio ${v.turno.passaggio?.stato ?? '-'}`
 			);
 			controlla(nome);
 			if (violazioni.length) break;
@@ -844,15 +846,16 @@ async function corsa(seme: number, modo: Modo, racconta: boolean): Promise<strin
 				controlla(passo);
 			}
 			if (!lasciata) {
-				const fermi = v.turno.messaggiInAttesa.filter(
-					(a) => a.stato !== 'presa' && a.stato !== 'presa-via'
-				);
+				const fermi = v.turno.messaggiInAttesa.filter((a) => a.stato !== 'presa');
 				if (fermi.length)
 					viola(
 						`a CLI ferma restano in attesa: ${fermi.map((a) => `«${a.testo}» ${a.stato}/${a.chi}`).join(', ')}`
 					);
 				if (v.turno.inPassaggio) viola('il campo resta «al lavoro» (passaggio) a CLI ferma');
-				if (v.turno.streaming) viola('il turno resta in corso a CLI ferma');
+				if (v.turno.streaming)
+					viola(
+						`il turno resta in corso a CLI ferma (claude: vivo ${v.claude?.vivo} turno ${v.claude?.turnoInCorso} uscita ${v.claude?.uscita.length} stdin ${v.claude?.stdin.length} coda ${v.claude?.coda.length}; codex: vivo ${v.codex?.vivo} turno ${v.codex?.turnoInCorso}; passaggio ${v.turno.passaggio?.stato})`
+					);
 			}
 		}
 	} finally {

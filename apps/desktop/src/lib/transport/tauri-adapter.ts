@@ -190,6 +190,8 @@ interface SessionState {
 	readonly tolti: Set<string>;
 	/** I messaggi che `interrupt` ha chiesto di cominciare subito («Ferma e manda ora», `send_now`): il loro `started` è del turno nuovo, qualunque sia l'ordine con il `result` del turno fermato. */
 	readonly sendNow: Set<string>;
+	/** Quelli di loro per cui la CLI ha già risposto alla richiesta (`control_response`): da lì il loro `started` è l'inizio del turno nuovo. Uno `started` arrivato prima è una lettura qualunque (il messaggio era già stato preso: `send_now` non ha più niente da cominciare). */
+	readonly sendNowRisposti: Set<string>;
 	/** I loro `started`, arrivati prima del `result` del turno fermato, nell'ordine: se ne dice uno per ogni turno che finisce, dopo il suo `done`, perché chi ascolta li veda come l'inizio di un turno nuovo e non come una lettura nel turno fermato. */
 	readonly startedTenuti: Array<Extract<AgentEvent, { type: 'message' }>>;
 }
@@ -274,6 +276,7 @@ export class TauriAdapter implements Adapter {
 			ritiri: new Map(),
 			tolti: new Set(),
 			sendNow: new Set(),
+			sendNowRisposti: new Set(),
 			startedTenuti: []
 		};
 		// Un processo vecchio sulla stessa sessione (cambio di modello per riavvio) lo sostituisce il lato
@@ -437,6 +440,9 @@ export class TauriAdapter implements Adapter {
 		if (this.sessions.get(sessionId) !== state) return;
 		if (line.kind === 'stdout') {
 			if (state.accessoPerso) return;
+			// la CLI ha risposto alla richiesta di `interrupt` (con `send_now`): d'ora in poi il `started` del messaggio scelto è quello del turno nuovo
+			if (state.sendNow.size && line.line.includes('"control_response"'))
+				for (const id of state.sendNow) state.sendNowRisposti.add(id);
 			for (const event of state.parser.push(line.line)) {
 				const testo = testoDaControllare(event);
 				if (testo !== null && this.accessoPerso(sessionId, state, testo)) return;
@@ -515,11 +521,12 @@ export class TauriAdapter implements Adapter {
 		if (e.state === 'started') {
 			// «Ferma e manda ora»: se la CLI dice che ha cominciato il messaggio scelto mentre il turno fermato non ha ancora detto il suo `result`, quel `started` è del turno nuovo: si dice
 			// dopo il `result`, e non prima (prima sarebbe una lettura a metà del turno fermato, e il `done` che segue chiuderebbe il turno che sta cominciando)
-			if (state.sendNow.has(e.messageId) && state.inFlight) {
+			if (state.sendNowRisposti.has(e.messageId) && state.inFlight) {
 				state.startedTenuti.push(e);
 				return 'tieni';
 			}
 			state.sendNow.delete(e.messageId);
+			state.sendNowRisposti.delete(e.messageId);
 			state.ritiri.get(e.messageId)?.('taken'); // lo aveva già preso: non si ritira più
 			state.infila.delete(e.messageId);
 			if (!state.inFlight) {
@@ -528,6 +535,7 @@ export class TauriAdapter implements Adapter {
 			}
 		} else if (e.state === 'cancelled') {
 			state.sendNow.delete(e.messageId);
+			state.sendNowRisposti.delete(e.messageId);
 			state.ritiri.get(e.messageId)?.('removed');
 			state.infila.delete(e.messageId);
 			state.tolti.add(e.messageId);
@@ -540,6 +548,7 @@ export class TauriAdapter implements Adapter {
 		const e = state.startedTenuti.shift();
 		if (!e) return;
 		state.sendNow.delete(e.messageId);
+		state.sendNowRisposti.delete(e.messageId);
 		state.ritiri.get(e.messageId)?.('taken');
 		state.infila.delete(e.messageId);
 		state.inFlight = true;

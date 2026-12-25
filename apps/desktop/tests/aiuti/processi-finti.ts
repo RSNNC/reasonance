@@ -96,6 +96,11 @@ export class ProcessoClaude implements TauriBridge {
 	interrupt(_sid: string, dropQueued?: boolean, sendNow?: string): Promise<void> {
 		this.chiamateInterrupt++;
 		return this.#scrivi(() => {
+			// la CLI risponde alla richiesta di controllo, come la vera (verificato dal vivo, 2.1.357): prima del `result`
+			this.#stdout({
+				type: 'control_response',
+				response: { subtype: 'success', request_id: 'req' }
+			});
 			if (dropQueued) {
 				for (const q of this.coda) if (q.id) this.#ciclo(q.id, 'cancelled');
 				this.coda = [];

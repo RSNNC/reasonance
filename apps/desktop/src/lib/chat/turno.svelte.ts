@@ -1582,8 +1582,21 @@ export class Turno {
 
 	// ---------- Gli eventi dell'AI ----------
 
+	/** La sessione di questo evento è quella di un'altra AI della chat (non di quella che sta lavorando adesso)? */
+	#eDiUnAltraAi(sessionId: string): boolean {
+		return Object.entries(this.#sessioni).some(
+			([chiave, s]) => s.sessionId === sessionId && chiave !== this.#chiaveSessione
+		);
+	}
+
 	#handleEvent(e: AgentEvent): void {
 		if (this.#lastSessionId && e.sessionId !== this.#lastSessionId) return;
+		// il turno di un'altra AI sta partendo e non ha ancora l'id della sua sessione: ciò che dice ancora il processo dell'AI di prima (la fine del suo turno, un errore all'uscita) non è del turno
+		// nuovo, e non lo chiude (#396, settimo giro)
+		if (!this.#lastSessionId && this.#eDiUnAltraAi(e.sessionId)) return;
+		// la richiesta non è ancora stata data al trasporto (aspetta la cartella, i profili, il file della chat): non c'è un turno suo di cui sentire, e ciò che arriva è di quello di prima (il
+		// `done` di un processo che è morto, una riga in ritardo) e non lo chiude
+		if (this.#avvioInCorso && !this.#sendInCorso) return;
 		this.#ultimaNotizia = Date.now();
 		if (this.paused || this.#trattieni) {
 			this.#buffer.push(e);
@@ -2444,6 +2457,8 @@ export class Turno {
 				return;
 			}
 			this.#inAttesaDelPassaggio = prompt.trim();
+			// il posto di questa richiesta fra quelle che la persona ha scritto è questo, non quello che avrà dopo l'attesa
+			const seq = opts?.seq ?? this.#seq++;
 			try {
 				await this.#preparazione;
 			} finally {
@@ -2463,6 +2478,9 @@ export class Turno {
 					this.#p.onRestituisci?.(this.#chatId, [{ id: crypto.randomUUID(), testo: prompt }]);
 				return;
 			}
+			// mentre aspettava la preparazione un'altra richiesta può aver aperto il suo turno (la persona ha scelto di nuovo l'AI di prima: il passaggio non c'è più e la richiesta dopo è
+			// passata): un turno solo aperto per chat. Questa aspetta, o va in fila, come ogni invio mentre la chat lavora (#396, settimo giro)
+			if (this.#occupata(opts)) return this.#mentreLavora(prompt, images, docs, { ...opts, seq });
 		}
 		this.#turnoDettato = opts?.dettato ?? false;
 		const isFirst = messages.length === 0;

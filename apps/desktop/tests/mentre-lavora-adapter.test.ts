@@ -356,7 +356,10 @@ test('Claude, «Ferma e manda ora» con `started` del messaggio scelto PRIMA del
 		c.events
 			.filter((e) => e.type === 'done' || (e.type === 'message' && e.state === 'started'))
 			.map((e) => (e.type === 'done' ? `done:${e.status}` : 'started'));
-	// la CLI dice `started` e solo dopo il `result` del turno che ha fermato
+	// la CLI risponde alla richiesta, dice `started` e solo dopo il `result` del turno che ha fermato
+	c.stdout(
+		JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'r' } })
+	);
 	c.stdout(ciclo(U2, 'started'));
 	expect(
 		visti(),
@@ -385,4 +388,24 @@ test('Claude, «Ferma e manda ora» con l’ordine di sempre (`result` e poi `st
 		.filter((e) => e.type === 'done' || (e.type === 'message' && e.state === 'started'))
 		.map((e) => e.type);
 	expect(nomi).toEqual(['done', 'message']);
+});
+
+test('Claude, «Ferma e manda ora» su un messaggio che la CLI aveva già letto a metà turno (`started` prima della risposta alla richiesta): è una lettura come le altre, non l’inizio di un turno nuovo', async () => {
+	const c = claude();
+	await c.avvia();
+	await c.adapter.steer({ sessionId: 'sess-1', messageId: U2, prompt: 'Cambia piano.' });
+	await c.adapter.interrupt('sess-1', { sendNow: U2 });
+	// la CLI lo leggeva proprio allora: `started` prima di rispondere alla richiesta
+	c.stdout(ciclo(U2, 'started'));
+	expect(c.messaggi().map((e) => e.state)).toContain('started');
+	c.stdout(
+		JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'r' } })
+	);
+	c.stdout(
+		JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, usage: {} })
+	);
+	// il turno fermato è finito e non ne comincia un altro: un'uscita del processo adesso non è un errore di un turno in corso
+	const errori = c.events.filter((e) => e.type === 'error').length;
+	c.exit(0);
+	expect(c.events.filter((e) => e.type === 'error')).toHaveLength(errori);
 });
