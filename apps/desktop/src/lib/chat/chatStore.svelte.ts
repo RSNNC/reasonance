@@ -348,8 +348,8 @@ export class ChatStore {
 		const n = c?.attese?.length ?? 0;
 		if (!c || !n) return 0;
 		// un testo che è già nella bozza (l'app è morta dopo aver scritto la bozza e prima di togliere le attese) non si mette una seconda volta
-		const gia = new Set((c.draft ?? '').split('\n\n'));
-		const tornati = (c.attese ?? []).filter((t) => !gia.has(t));
+		const nellaBozza = (c.draft ?? '').split('\n\n');
+		const tornati = (c.attese ?? []).filter((t) => !nellaBozza.includes(t));
 		c.draft = [...tornati, c.draft ?? ''].filter(Boolean).join('\n\n');
 		const tolte = c.attese ?? [];
 		delete c.attese;

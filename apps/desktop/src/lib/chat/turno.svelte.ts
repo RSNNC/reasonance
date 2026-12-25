@@ -2999,8 +2999,7 @@ export class Turno {
 	 */
 	#salvaPerDopo(parte: MessaggioInAttesa[]): void {
 		// ciò che era già salvato con la chat resta; quello che stava per partire si aggiunge (se non c'è già)
-		const gia = new Set(this.#ultimeAttese);
-		const nuovi = parte.map((x) => x.testo).filter((t) => !gia.has(t));
+		const nuovi = parte.map((x) => x.testo).filter((t) => !this.#ultimeAttese.includes(t));
 		if (!nuovi.length) return;
 		this.#ultimeAttese = [...this.#ultimeAttese, ...nuovi];
 		this.#p.onAttese?.(this.#ultimeAttese);
