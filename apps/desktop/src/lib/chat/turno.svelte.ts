@@ -2907,11 +2907,15 @@ export class Turno {
 	 */
 	#occupata(opts?: { passaggio?: boolean; apertura?: string }): boolean {
 		if (this.streaming || (this.inPassaggio && !opts?.passaggio)) return true;
-		// chi sta aprendo il suo turno trova la chat occupata solo se un turno è già in corso
-		if (opts?.apertura) return false;
+		// chi sta aprendo il suo turno trova la chat occupata se un turno è già in corso o se la CLI ha ancora messaggi in fila (aprirebbe un turno accanto ai loro: va in fila anche lui)
+		if (opts?.apertura) return this.#cliInFila();
 		// chi sta aprendo il suo turno non aspetta gli altri che lo aprono: il primo a farlo lo apre, gli altri trovano il turno in corso e aspettano
 		if (!opts?.apertura && this.inTransito.some((x) => x.fase === 'apertura')) return true;
-		// (i messaggi di Codex in volo non sono una fila: entrano nel turno in corso, e se non c'è lo dice la risposta)
+		return this.#cliInFila();
+	}
+
+	/** La CLI ha messaggi in fila (o in ritiro, o in volo verso di lei) che non ha ancora letto. I messaggi di Codex in volo non sono una fila: entrano nel turno in corso, e se non c'è lo dice la risposta. */
+	#cliInFila(): boolean {
 		return this.messaggiInAttesa.some(
 			(x) => x.chi === 'cli' && !x.subito && x.stato !== 'presa' && x.stato !== 'presa-via'
 		);
@@ -3285,6 +3289,18 @@ export class Turno {
 			if (!passaggio && !a.dopoFerma) this.#annunciaCheParte(altri.length + 1);
 			void this.#faiPartire(a, altri, { passaggio, subito });
 		} else if (dopo && !this.streaming) this.#sistemaLeAttese();
+		else if (
+			!this.streaming &&
+			!this.#cliInFila() &&
+			!this.inTransito.some((x) => x.fase === 'apertura') &&
+			(this.#mandaOra ||
+				(!this.inPassaggio &&
+					this.messaggiInAttesa.some((x) => x.chi === 'chat' && x.stato === 'attesa')))
+		)
+			// la CLI ha deciso tutto ciò che aveva in fila e qualcuno della chat aspettava: adesso può partire (fuori dal giro, che ha già consegnato i suoi eventi)
+			queueMicrotask(() => {
+				if (!this.#smontata && !this.streaming) this.#sistemaLeAttese();
+			});
 	}
 
 	/**
@@ -3615,6 +3631,11 @@ export class Turno {
 					: 'bene';
 		// un errore (il limite d'uso) è un'interruzione dell'app come «Ferma»: passa dalla stessa strada, e la CLI toglie dalla sua fila ciò che non ha letto
 		if (fine === 'errore') this.#svuotaLaFila('errore');
+		// e un messaggio che aspetta solo che il movimento finisca per partire non parte dopo un turno che è finito male: torna nel campo
+		if (fine === 'errore' || fine === 'domanda')
+			this.inTransito = this.inTransito.map((x) =>
+				x.fase === 'apertura' && !x.adottato ? { ...x, fermato: true } : x
+			);
 		const lista = inAttesa();
 		if (!lista.length) return;
 		const resto = lista.filter((a) => !a.dopoFerma);
@@ -3631,6 +3652,7 @@ export class Turno {
 			);
 		}
 		const primo = fine === 'bene' ? resto.find((a) => a.chi === 'chat') : undefined;
+		const inFila = this.#cliInFila();
 		// un giro solo: chi torna nel campo torna insieme (una frase per tutti), e parte uno
 		this.#inGiro(() => {
 			for (const a of lista) {
@@ -3648,6 +3670,11 @@ export class Turno {
 								: a.id === primo?.id
 									? 'primo'
 									: 'altro';
+				// chi dovrebbe partire aspetta che la CLI abbia deciso ciò che ha in fila: partirebbe accanto ai suoi messaggi. Quando l'ultimo è deciso si riprende (`#chiudiIlGiro`)
+				if (inFila && (ruolo === 'dopo-ferma' || ruolo === 'primo' || ruolo === 'scelto')) {
+					if (ruolo === 'scelto') this.#mandaOra = a.id;
+					continue;
+				}
 				this.#evento(a.id, { t: 'turno-finito', fine, ruolo });
 			}
 		});
