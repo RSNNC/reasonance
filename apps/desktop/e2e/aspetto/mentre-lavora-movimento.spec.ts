@@ -463,6 +463,12 @@ interface Fotogramma {
 	esito: boolean;
 	/** Il turno di adesso lavora (ha il passo) */
 	lavora: boolean;
+	/** L'esito del turno fermato: la sua opacità e dove sta (in alto), e dove sta il turno nuovo */
+	esitoOpacita: number;
+	esitoAlto: number;
+	ultimoAlto: number;
+	/** Dove sta la chat, scorrendo (`scrollTop` della lista): la discesa in fondo del turno nuovo */
+	scorre: number;
 }
 
 async function campionaIlPassaggio(page: Page): Promise<void> {
@@ -503,7 +509,25 @@ async function campionaIlPassaggio(page: Page): Promise<void> {
 				turni: turni.length,
 				ultimoOpacita: ultimo ? Number(getComputedStyle(ultimo).opacity) : 0,
 				esito: !!document.querySelector('#turni .turno__esito'),
-				lavora: !!document.querySelector('#turni .passo')
+				lavora: !!document.querySelector('#turni .passo'),
+				esitoOpacita: (() => {
+					const e = document.querySelector('#turni .turno__esito');
+					return e ? Number(getComputedStyle(e).opacity) : 0;
+				})(),
+				esitoAlto:
+					Math.round(
+						(document.querySelector('#turni .turno__esito')?.getBoundingClientRect().top ?? 0) * 10
+					) / 10,
+				ultimoAlto: Math.round((ultimo?.getBoundingClientRect().top ?? 0) * 10) / 10,
+				scorre:
+					Math.round(
+						(() => {
+							let el = document.querySelector('#turni') as HTMLElement | null;
+							while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY))
+								el = el.parentElement;
+							return el?.scrollTop ?? 0;
+						})() * 10
+					) / 10
 			});
 			if (!w.__fine) requestAnimationFrame(passo);
 		};
@@ -575,12 +599,19 @@ for (const [nome, vista, tocco] of [
 		};
 		// il gesto che si vede comincia quando il turno si ferma (il messaggio comincia a sfumare): la richiesta alla CLI prima non si vede
 		const inizio = tappa((x) => x.attesaOpacita < 1);
+		// l'ultimo fotogramma in cui la chat scorre (dal gesto): la discesa in fondo non resta indietro al turno nuovo, come nel disegno (`inFondo(durata)` insieme alla sua dissolvenza)
+		let ultimoScorrimento: number | null = null;
+		dopo.forEach((x, i) => {
+			if (i > 0 && x.scorre !== dopo[i - 1]!.scorre) ultimoScorrimento = Math.round(x.t - t0);
+		});
 		const tappe = {
 			inizio,
 			turnoNuovo: tappa((x) => x.turni === 2),
 			nuovoLavora: tappa((x) => x.turni === 2 && x.lavora),
-			tuttoInVista: fine
+			tuttoInVista: fine,
+			ultimoScorrimento
 		};
+		salva(`manda-ora-${nome.replace(' ', '-')}-fotogrammi`, dopo);
 		salva(`manda-ora-${nome.replace(' ', '-')}`, {
 			rapido,
 			breve,
