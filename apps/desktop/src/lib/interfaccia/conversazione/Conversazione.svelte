@@ -522,12 +522,33 @@
 		nomeRisolvi = null;
 		nomeAperto = false;
 		r?.(n);
+		fuocoDopoIlNome();
 	}
 	function annullaNome(): void {
 		const r = nomeRisolvi;
 		nomeRisolvi = null;
 		nomeAperto = false;
 		r?.(null);
+		fuocoDopoIlNome();
+	}
+	/**
+	 * Chiusa la domanda del nome, il fuoco torna al campo, come nel disegno (`chiudiConferma` e la pagina del progetto nuovo):
+	 * la finestra lo renderebbe a «Invia», che mentre l'AI lavora non c'è più, e il fuoco cadeva sul corpo della pagina. Chi
+	 * scriveva subito dopo «Crea e comincia» perdeva ciò che scriveva (#443). Si aspetta che la finestra sia chiusa davvero:
+	 * finché è aperta il resto della pagina è inerte e il fuoco non ci va; chiudendosi lo rende per un attimo a «Invia», che
+	 * poi lascia il posto a «Ferma» (provato sull'app vera). Al tocco no: aprirebbe la tastiera.
+	 */
+	function fuocoDopoIlNome(): void {
+		if (matchMedia('(pointer: coarse)').matches) return;
+		let giri = 0;
+		const prova = () => {
+			if (document.getElementById('nome-cartella')?.closest('dialog[open]')) {
+				if (++giri < 60) setTimeout(prova, 16);
+				return;
+			}
+			campoEl?.fuoco();
+		};
+		void tick().then(prova);
 	}
 
 	// ---------- Lo scorrimento: chi è in fondo ci resta ----------

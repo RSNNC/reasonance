@@ -2,14 +2,7 @@ import { $, $$, browser, expect } from '@wdio/globals';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
-import {
-	azzeraChat,
-	campo,
-	chatInArchivio,
-	confermaCartella,
-	conClaude,
-	invocaApp
-} from '../aiuti.js';
+import { azzeraChat, campo, chatInArchivio, perTesto, conClaude, invocaApp } from '../aiuti.js';
 import {
 	curriculum,
 	movimenti,
@@ -54,7 +47,18 @@ async function invia(frase) {
 	const c = await campo();
 	await c.setValue(frase);
 	await (await $('button[aria-label="Invia"]')).click();
-	await confermaCartella();
+	const crea = await perTesto('dialog[open] button', 'Crea e comincia', { timeout: 5_000 }).catch(
+		() => null
+	);
+	if (!crea) return;
+	await crea.click();
+	// chi scrive subito dopo il clic scrive nel campo: chiusa la domanda del nome il fuoco torna lì (#443: cadeva sul corpo della
+	// pagina e i tasti si perdevano)
+	await browser.keys('e poi');
+	await browser.pause(400);
+	expect(
+		await browser.execute(() => document.querySelector('form.campo textarea')?.value ?? null)
+	).toBe('e poi');
 }
 
 async function aspettaFine(n, atteso) {
