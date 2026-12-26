@@ -1216,7 +1216,11 @@ pub(crate) fn parametri_thread(riprendi: Option<&str>, o: &OpzioniThread<'_>) ->
 	}
 	if let Some(url) = o.mcp_url {
 		// la stessa chiave di `-c mcp_servers.reasonance_browser.url=…` (`mcp_inject::codex_mcp_args`), per questo thread
-		p["config"] = json!({ "mcp_servers.reasonance_browser.url": url });
+		p["config"] = json!({
+			"mcp_servers.reasonance_browser.url": url,
+			// la persona che scrive una chiave (#398) può metterci minuti: `mcp_inject::ATTESA_MS`
+			"mcp_servers.reasonance_browser.tool_timeout_sec": crate::mcp_inject::ATTESA_MS / 1000
+		});
 	}
 	p
 }

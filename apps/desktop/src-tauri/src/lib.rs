@@ -23,6 +23,7 @@ mod login;
 mod istruzioni;
 mod limiti_codex;
 mod mcp_inject;
+mod chiavi;
 mod mcp_server;
 mod media;
 mod mic;
@@ -172,6 +173,8 @@ pub fn run() {
 			}
 			// Il ponte dei browser tool (#249) emette l'evento verso l'iframe da questo handle.
 			pilot_bridge::init(app.handle().clone());
+			// Le chiavi che l'AI chiede (#398) arrivano all'interfaccia da questo handle.
+			chiavi::init(app.handle().clone());
 			// Il clic su una notifica del sistema (#355): va ascoltato prima che parta la prima.
 			notifiche::ascolta_i_clic(app.handle());
 			// Server MCP di loopback che porta gli stessi tool alle CLI (#249 fetta 3a). Best-effort:
@@ -288,6 +291,7 @@ pub fn run() {
 			pilot_vision::pilot_capture,
 			pilot_bridge::pilot_result,
 			mcp_server::strumenti_anteprima_attivi,
+			chiavi::chiave_rispondi,
 			dev_server::dev_server_find,
 			dev_server::dev_server_suggest,
 			dev_server::dev_server_start,

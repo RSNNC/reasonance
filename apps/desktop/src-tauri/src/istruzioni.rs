@@ -79,6 +79,11 @@ simple static server such as `python3 -m http.server` is enough. A website on th
 web browser: a link in your reply opens it there.";
 
 /// Le istruzioni di sistema per una CLI (dalla porta della sua ricetta) e per il canale API.
+/// Le chiavi (#398): lo strumento c'è dove c'è il server di Reasonance e una cartella (`chiavi::url_della_chat`).
+const CHIAVI: &str = "## Secrets\n\nWhen the project needs a secret value (an API key, a password, a token), call the `ask_secret` tool: \
+the person types it in a private field outside the chat and Reasonance writes it to the project's `.env`, kept out of git. Never ask \
+the person to paste a secret in the chat, and never print or read the value: use it from the environment in code.";
+
 pub(crate) fn per_il_modello(c: &Contesto<'_>) -> String {
 	let mut parti = vec![TITOLO.to_string(), DOVE.to_string()];
 	if let Some(dir) = c.cartella {
@@ -86,6 +91,9 @@ pub(crate) fn per_il_modello(c: &Contesto<'_>) -> String {
 	}
 	parti.push(DOMANDE.to_string());
 	parti.push(if c.anteprima { ANTEPRIMA } else { ANTEPRIMA_SENZA_STRUMENTI }.to_string());
+	if c.anteprima && c.cartella.is_some() {
+		parti.push(CHIAVI.to_string());
+	}
 	parti.join("\n\n")
 }
 
@@ -336,6 +344,16 @@ mod tests {
 		}
 		// il server MCP parla solo dell'anteprima: la domanda non è affar suo
 		assert!(!del_server_mcp().contains("last paragraph"));
+	}
+
+	/// #398: lo strumento delle chiavi si nomina solo dove c'è (server di Reasonance e cartella).
+	#[test]
+	fn le_chiavi_si_chiedono_con_lo_strumento_solo_dove_c_e() {
+		let con = per_il_modello(&Contesto { cartella: Some("/p"), anteprima: true });
+		assert!(con.contains("`ask_secret`") && con.contains("Never ask the person to paste a secret in the chat"));
+		for c in [Contesto { cartella: None, anteprima: true }, Contesto { cartella: Some("/p"), anteprima: false }] {
+			assert!(!per_il_modello(&c).contains("ask_secret"));
+		}
 	}
 
 	#[test]

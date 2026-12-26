@@ -681,7 +681,11 @@ pub async fn agent_start(
 	}
 	// La config inline di opencode: ci viaggiano gli strumenti e le istruzioni, in UNA variabile.
 	let mut opencode_cfg = serde_json::Map::new();
-	let mcp_url = crate::mcp_server::url();
+	// Una chat con la sua cartella ha un indirizzo suo: lì c'è anche lo strumento delle chiavi (#398), che sa dove sta il `.env`.
+	let mcp_url = crate::mcp_server::url().map(|base| match cwd.as_deref() {
+		Some(dir) => crate::chiavi::url_della_chat(&base, &session_id, dir),
+		None => base,
+	});
 	let mut extra: Vec<String> = Vec::new();
 	// Che cosa va nella cartella-plugin di Antigravity (#261 le regole, #262 il server): si scrive UNA volta, dopo.
 	let mut plugin_mcp: Option<String> = None;
@@ -693,7 +697,10 @@ pub async fn agent_start(
 		strumenti = true;
 		match ricetta.mcp_inject {
 			// claude e Qoder: `--mcp-config` + `--strict-mcp-config` (identici, verificato --help).
-			M::ArgvMcpConfig => extra.extend(crate::mcp_inject::claude_mcp_args(mcp)),
+			M::ArgvMcpConfig => {
+				extra.extend(crate::mcp_inject::claude_mcp_args(mcp));
+				envs.extend(crate::mcp_inject::claude_mcp_env());
+			}
 			M::ArgvDotNotation => extra.extend(crate::mcp_inject::codex_mcp_args(mcp)),
 			M::EnvOpencode => {
 				opencode_cfg.insert("mcp".into(), crate::mcp_inject::opencode_mcp(mcp));
@@ -934,6 +941,8 @@ pub fn agent_stop(
 	state: State<'_, AgentState>,
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
+	// una chiave chiesta e non data (#398) si chiude senza niente salvato
+	crate::chiavi::chiudi_della_chat(&session_id);
 	stop_in(&state.0, &session_id);
 	// il processo di Codex della chat (#421): lasciare la chat lo spegne
 	state.1.chiudi(&session_id);
@@ -951,6 +960,8 @@ pub fn agent_interrupt(
 	state: State<'_, AgentState>,
 ) -> Result<(), String> {
 	crate::webview_guard::ensure_main(&webview)?;
+	// «Ferma» con una chiave chiesta (#398): la carta si chiude e niente si salva
+	crate::chiavi::chiudi_della_chat(&session_id);
 	// Codex col processo della chat (#421): «Ferma» va all'attore della chat (il turno di adesso, o quello che sta partendo)
 	if state.1.ferma(&session_id) {
 		return Ok(());

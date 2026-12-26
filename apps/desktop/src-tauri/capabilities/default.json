@@ -111,6 +111,7 @@
 		"allow-preview-serve-punto-stop",
 		"allow-pilot-capture",
 		"allow-pilot-result",
+		"allow-chiave-rispondi",
 		"allow-strumenti-anteprima-attivi",
 		"allow-dev-server-find",
 		"allow-dev-server-suggest",

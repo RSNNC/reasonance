@@ -25,7 +25,9 @@ use std::convert::Infallible;
 use std::sync::OnceLock;
 
 use bytes::Bytes;
-use http_body_util::{BodyExt, Full};
+use http_body_util::combinators::UnsyncBoxBody;
+use http_body_util::{BodyExt, Full, StreamBody};
+use hyper::body::Frame;
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -84,18 +86,79 @@ pub async fn strumenti_anteprima_attivi() -> bool {
     false
 }
 
-fn testo(status: StatusCode, body: &str) -> Response<Full<Bytes>> {
+/// Il corpo di una risposta: tutto in una volta, o uno stream (`ask_secret`, che aspetta la persona).
+type Corpo = UnsyncBoxBody<Bytes, Infallible>;
+
+fn intero(b: String) -> Corpo {
+    Full::new(Bytes::from(b)).boxed_unsync()
+}
+
+fn testo(status: StatusCode, body: &str) -> Response<Corpo> {
     Response::builder()
         .status(status)
-        .body(Full::new(Bytes::from(body.to_owned())))
+        .body(intero(body.to_owned()))
         .unwrap()
 }
 
-fn json_resp(v: &Value) -> Response<Full<Bytes>> {
+fn json_resp(v: &Value) -> Response<Corpo> {
     Response::builder()
         .status(StatusCode::OK)
         .header("content-type", "application/json")
-        .body(Full::new(Bytes::from(v.to_string())))
+        .body(intero(v.to_string()))
+        .unwrap()
+}
+
+/// Ogni quanto lo stream di `ask_secret` dà un segno di vita. Senza, opencode 1.19.6 chiude a 300 s senza risposta
+/// («The operation timed out», provato il 26/12/2026) qualunque sia il suo `timeout`.
+const SEGNO_DI_VITA: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Una riga dello stream SSE con un messaggio JSON-RPC.
+fn evento(v: &Value) -> Result<Frame<Bytes>, Infallible> {
+    Ok(Frame::data(Bytes::from(format!("event: message\ndata: {v}\n\n"))))
+}
+
+/// `ask_secret` (#398) risponde con uno stream SSE (HTTP Streamable lo ammette per una richiesta): le intestazioni partono
+/// subito, ogni 20 s un avanzamento (se la CLI ha dato un `progressToken`) o un commento, poi la risposta. Se la CLI se ne va
+/// lo stream si chiude, l'attesa cade e la carta si chiude (`chiavi::ChiudiSeAperta`).
+fn risposta_che_aspetta(id: Value, codice: String, args: Value, gettone: Option<Value>) -> Response<Corpo> {
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Frame<Bytes>, Infallible>>(4);
+    tokio::spawn(async move {
+        let attesa = crate::chiavi::chiedi(&codice, &args);
+        tokio::pin!(attesa);
+        let mut battito = tokio::time::interval_at(tokio::time::Instant::now() + SEGNO_DI_VITA, SEGNO_DI_VITA);
+        let mut n = 0u64;
+        loop {
+            tokio::select! {
+                (testo, errore) = &mut attesa => {
+                    let r = json!({ "jsonrpc": "2.0", "id": id, "result": {
+                        "content": [{ "type": "text", "text": testo }], "isError": errore
+                    } });
+                    let _ = tx.send(evento(&r)).await;
+                    break;
+                }
+                _ = battito.tick() => {
+                    n += 1;
+                    let segno = match &gettone {
+                        Some(t) => evento(&json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": {
+                            "progressToken": t, "progress": n, "message": "Waiting for the person to type the secret"
+                        } })),
+                        None => Ok(Frame::data(Bytes::from_static(b": waiting\n\n"))),
+                    };
+                    if tx.send(segno).await.is_err() {
+                        break; // la CLI se n'è andata: l'attesa cade qui
+                    }
+                }
+            }
+        }
+    });
+    let corpo = StreamBody::new(futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|f| (f, rx))
+    }));
+    Response::builder()
+        .status(StatusCode::OK)
+        .header("content-type", "text/event-stream")
+        .header("cache-control", "no-cache")
+        .body(BodyExt::boxed_unsync(corpo))
         .unwrap()
 }
 
@@ -108,7 +171,7 @@ fn host_e_loopback(req: &Request<Incoming>) -> bool {
     matches!(host, "127.0.0.1" | "localhost" | "[::1]" | "::1")
 }
 
-async fn handle(req: Request<Incoming>) -> Result<Response<Full<Bytes>>, Infallible> {
+async fn handle(req: Request<Incoming>) -> Result<Response<Corpo>, Infallible> {
     if !host_e_loopback(&req) {
         return Ok(testo(StatusCode::FORBIDDEN, "host non consentito"));
     }
@@ -117,6 +180,13 @@ async fn handle(req: Request<Incoming>) -> Result<Response<Full<Bytes>>, Infalli
         return Ok(testo(StatusCode::METHOD_NOT_ALLOWED, "usa POST /mcp"));
     }
 
+    // `/mcp/c/<codice>`: l'indirizzo di una chat con la sua cartella, che ha anche lo strumento delle chiavi (#398)
+    let chat = crate::chiavi::chat_del_percorso(req.uri().path());
+    let sa_lo_stream = req
+        .headers()
+        .get(hyper::header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|a| a.contains("text/event-stream"));
     let bytes = match req.into_body().collect().await {
         Ok(b) => b.to_bytes(),
         Err(_) => return Ok(json_resp(&errore(Value::Null, -32700, "unreadable request body"))),
@@ -126,7 +196,20 @@ async fn handle(req: Request<Incoming>) -> Result<Response<Full<Bytes>>, Infalli
         Err(_) => return Ok(json_resp(&errore(Value::Null, -32700, "invalid JSON"))),
     };
 
-    match rpc(&msg).await {
+    if let (Some(codice), true) = (chat.as_ref(), sa_lo_stream) {
+        let p = msg.get("params");
+        if msg.get("method").and_then(Value::as_str) == Some("tools/call")
+            && p.and_then(|p| p.get("name")).and_then(Value::as_str) == Some(crate::chiavi::STRUMENTO)
+        {
+            if let Some(id) = msg.get("id").cloned() {
+                let args = p.and_then(|p| p.get("arguments")).cloned().unwrap_or_else(|| json!({}));
+                let gettone = p.and_then(|p| p.get("_meta")).and_then(|m| m.get("progressToken")).cloned();
+                return Ok(risposta_che_aspetta(id, codice.clone(), args, gettone));
+            }
+        }
+    }
+
+    match rpc(&msg, chat.as_deref()).await {
         // richiesta con id → risposta JSON-RPC
         Some(resp) => Ok(json_resp(&resp)),
         // notifica (senza id, es. `notifications/initialized`) → nessun corpo
@@ -140,15 +223,20 @@ fn errore(id: Value, code: i64, message: &str) -> Value {
 
 /// I tool nel formato MCP (`inputSchema` in camelCase). Solo i browser tool: le CLI hanno già i
 /// loro tool su file/shell — noi aggiungiamo SOLO ciò che a loro manca.
-fn tools_list() -> Vec<Value> {
-    crate::pilot_bridge::specs()
+fn tools_list(chat: Option<&str>) -> Vec<Value> {
+    let mut t: Vec<Value> = crate::pilot_bridge::specs()
         .into_iter()
         .map(|s| json!({ "name": s.name, "description": s.description, "inputSchema": s.input_schema }))
-        .collect()
+        .collect();
+    // le chiavi (#398) solo a una chat con la sua cartella: senza non c'è un `.env` dove metterle
+    if chat.is_some() {
+        t.push(crate::chiavi::specifica());
+    }
+    t
 }
 
 /// Gestisce un messaggio JSON-RPC. `None` = era una notifica (nessuna risposta).
-async fn rpc(msg: &Value) -> Option<Value> {
+async fn rpc(msg: &Value, chat: Option<&str>) -> Option<Value> {
     // Le notifiche non hanno `id`: si accettano e basta (es. `notifications/initialized`).
     let id = msg.get("id").cloned()?;
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
@@ -163,7 +251,7 @@ async fn rpc(msg: &Value) -> Option<Value> {
             "instructions": crate::istruzioni::del_server_mcp()
         })),
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tools_list() })),
+        "tools/list" => Ok(json!({ "tools": tools_list(chat) })),
         "tools/call" => {
             let params = msg.get("params");
             let name = params.and_then(|p| p.get("name")).and_then(Value::as_str).unwrap_or("");
@@ -171,7 +259,11 @@ async fn rpc(msg: &Value) -> Option<Value> {
                 .and_then(|p| p.get("arguments"))
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            if !crate::pilot_bridge::is_pilot_tool(name) {
+            if let (crate::chiavi::STRUMENTO, Some(codice)) = (name, chat) {
+                // aspetta la persona (#398): il valore non torna mai, solo la frase per il modello
+                let (testo, errore) = crate::chiavi::chiedi(codice, &args).await;
+                Ok(json!({ "content": [{ "type": "text", "text": testo }], "isError": errore }))
+            } else if !crate::pilot_bridge::is_pilot_tool(name) {
                 Err((-32602, format!("tool not exposed: {name}")))
             } else {
                 // Stesso esecutore del canale API. L'esito (anche l'errore, es. anteprima chiusa)
@@ -201,8 +293,7 @@ mod tests {
 
     #[tokio::test]
     async fn initialize_dichiara_protocollo_e_capacita_tool() {
-        let r = rpc(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }))
-            .await
+        let r = rpc(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }), None).await
             .unwrap();
         assert_eq!(r["result"]["protocolVersion"], PROTOCOL);
         assert!(r["result"]["capabilities"]["tools"].is_object());
@@ -215,8 +306,7 @@ mod tests {
 
     #[tokio::test]
     async fn tools_list_espone_i_browser_tool_in_formato_mcp() {
-        let r = rpc(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }))
-            .await
+        let r = rpc(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }), None).await
             .unwrap();
         let tools = r["result"]["tools"].as_array().unwrap();
         assert!(!tools.is_empty());
@@ -232,8 +322,7 @@ mod tests {
         let r = rpc(&json!({
             "jsonrpc": "2.0", "id": 3, "method": "tools/call",
             "params": { "name": "read_file", "arguments": {} }
-        }))
-        .await
+        }), None).await
         .unwrap();
         assert_eq!(r["error"]["code"], -32602);
     }
@@ -245,25 +334,49 @@ mod tests {
         let r = rpc(&json!({
             "jsonrpc": "2.0", "id": 4, "method": "tools/call",
             "params": { "name": "browser_snapshot", "arguments": {} }
-        }))
-        .await
+        }), None).await
         .unwrap();
         assert!(r["result"]["content"][0]["text"].is_string());
         assert_eq!(r["result"]["isError"], true);
     }
 
     #[tokio::test]
+    async fn lo_strumento_delle_chiavi_c_e_solo_all_indirizzo_di_una_chat() {
+        // #398: all'indirizzo semplice non c'è, né in elenco né da chiamare
+        let lista = |r: Value| -> Vec<String> {
+            r["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str().map(String::from)).collect()
+        };
+        let senza = rpc(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }), None).await.unwrap();
+        assert!(!lista(senza).contains(&"ask_secret".to_string()));
+        let r = rpc(&json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": { "name": "ask_secret", "arguments": { "name": "K", "purpose": "x" } }
+        }), None).await
+        .unwrap();
+        assert_eq!(r["error"]["code"], -32602);
+        // all'indirizzo di una chat c'è, e un nome sbagliato torna come esito da leggere, non come crash
+        let url = crate::chiavi::url_della_chat("http://127.0.0.1:1/mcp", "chat-mcp", "/tmp");
+        let codice = crate::chiavi::chat_del_percorso(url.strip_prefix("http://127.0.0.1:1").unwrap()).unwrap();
+        let con = rpc(&json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }), Some(&codice)).await.unwrap();
+        assert!(lista(con).contains(&"ask_secret".to_string()));
+        let r = rpc(&json!({
+            "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+            "params": { "name": "ask_secret", "arguments": { "name": "1 no", "purpose": "x" } }
+        }), Some(&codice)).await
+        .unwrap();
+        assert_eq!(r["result"]["isError"], true);
+    }
+
+    #[tokio::test]
     async fn metodo_ignoto_e_errore_jsonrpc() {
-        let r = rpc(&json!({ "jsonrpc": "2.0", "id": 5, "method": "pippo" }))
-            .await
+        let r = rpc(&json!({ "jsonrpc": "2.0", "id": 5, "method": "pippo" }), None).await
             .unwrap();
         assert_eq!(r["error"]["code"], -32601);
     }
 
     #[tokio::test]
     async fn una_notifica_senza_id_non_produce_risposta() {
-        assert!(rpc(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
-            .await
+        assert!(rpc(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), None).await
             .is_none());
     }
 

@@ -120,6 +120,8 @@ fn main() {
             "pilot_capture",
             "pilot_result",
             "strumenti_anteprima_attivi",
+            // le chiavi che l'AI chiede (#398): la risposta della persona
+            "chiave_rispondi",
             // dev-server del progetto (rilevamento per cwd + avvio/arresto)
             "dev_server_find",
             "dev_server_suggest",

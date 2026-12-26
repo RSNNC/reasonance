@@ -141,6 +141,7 @@ fn il_thread_si_apre_in_modalita_autonoma_con_le_istruzioni_e_il_server_mcp() {
 		assert_eq!(p["developerInstructions"], "Hi");
 		assert_eq!(p["cwd"], "/progetto");
 		assert_eq!(p["config"]["mcp_servers.reasonance_browser.url"], "http://127.0.0.1:1/mcp");
+		assert_eq!(p["config"]["mcp_servers.reasonance_browser.tool_timeout_sec"], 1800);
 		assert_eq!(p.get("threadId").and_then(Value::as_str), riprendi);
 	}
 }

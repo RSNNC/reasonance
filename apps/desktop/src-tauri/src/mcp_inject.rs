@@ -26,6 +26,22 @@ use serde_json::json;
 /// Nome con cui il nostro server compare tra i tool della CLI.
 const NOME: &str = "reasonance-browser";
 
+/// Quanto una CLI aspetta uno strumento di Reasonance (#398): la chiave la scrive una persona, che può metterci minuti.
+/// Il server risponde da sé prima (`chiavi::ATTESA`, 25 minuti), con uno stream che dà un segno di vita ogni 20 s
+/// (`mcp_server::risposta_che_aspetta`). Provato il 26/12/2026 con 400 s. Con una risposta muta Claude Code 2.1.358 smette a
+/// 60 s («The operation timed out») e a 300 s di silenzio (`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`), opencode 1.19.6 a 60 s
+/// («MCP error -32001») e, col suo `timeout` alzato, a 300 s; Codex aspettava già. Con lo stream aspettano tutti e tre 400 s
+/// (Claude anche senza queste variabili, che restano per sicurezza).
+pub const ATTESA_MS: u64 = 30 * 60 * 1000;
+
+/// Claude Code (e Qoder, che ne è un parente): i due limiti dell'attesa degli strumenti MCP, per variabile d'ambiente.
+pub fn claude_mcp_env() -> Vec<(String, String)> {
+    vec![
+        ("MCP_TOOL_TIMEOUT".into(), ATTESA_MS.to_string()),
+        ("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT".into(), ATTESA_MS.to_string()),
+    ]
+}
+
 /// Claude Code: `--mcp-config <json>` (inline). `--strict-mcp-config` è già negli argomenti base →
 /// la CLI usa SOLO il nostro server, non eredita la config MCP dell'utente (isolamento di #201).
 pub fn claude_mcp_args(url: &str) -> Vec<String> {
@@ -39,12 +55,15 @@ pub fn codex_mcp_args(url: &str) -> Vec<String> {
     vec![
         "-c".into(),
         format!("mcp_servers.reasonance_browser.url=\"{url}\""),
+        "-c".into(),
+        format!("mcp_servers.reasonance_browser.tool_timeout_sec={}", ATTESA_MS / 1000),
     ]
 }
 
 /// Qwen: `--mcp-config <json>` con lo schema di qwen (`httpUrl` = HTTP in streaming; `url` sarebbe SSE).
 pub fn qwen_mcp_args(url: &str) -> Vec<String> {
-    let cfg = json!({ "mcpServers": { NOME: { "httpUrl": url } } });
+    // `timeout` in millisecondi per server (lo schema di Gemini CLI, di cui qwen è un fork); non provato: qwen qui non ha un accesso
+    let cfg = json!({ "mcpServers": { NOME: { "httpUrl": url, "timeout": ATTESA_MS } } });
     vec!["--mcp-config".into(), cfg.to_string()]
 }
 
@@ -62,7 +81,7 @@ pub fn antigravity_mcp_config(url: &str) -> String {
 /// dell'utente. Server remoto (HTTP) abilitato. Nella stessa config viaggiano anche le istruzioni (#261): la compone
 /// `agent_start` con `opencode_config_env`.
 pub fn opencode_mcp(url: &str) -> serde_json::Value {
-    json!({ NOME: { "type": "remote", "url": url, "enabled": true } })
+    json!({ NOME: { "type": "remote", "url": url, "enabled": true, "timeout": ATTESA_MS } })
 }
 
 /// La variabile della config inline di opencode, dalle voci raccolte (`mcp`, `instructions`). `None` se non c'è
@@ -95,6 +114,8 @@ mod tests {
         let a = codex_mcp_args(URL);
         assert_eq!(a[0], "-c");
         assert_eq!(a[1], format!("mcp_servers.reasonance_browser.url=\"{URL}\""));
+        assert_eq!(a[2], "-c");
+        assert_eq!(a[3], "mcp_servers.reasonance_browser.tool_timeout_sec=1800");
     }
 
     #[test]
@@ -107,6 +128,7 @@ mod tests {
         assert_eq!(cfg["mcp"][NOME]["url"], URL);
         assert_eq!(cfg["mcp"][NOME]["type"], "remote");
         assert_eq!(cfg["mcp"][NOME]["enabled"], true);
+        assert_eq!(cfg["mcp"][NOME]["timeout"], ATTESA_MS);
     }
 
     #[test]
@@ -117,6 +139,13 @@ mod tests {
         assert_eq!(v["mcpServers"][NOME]["httpUrl"], URL);
         assert!(v["mcpServers"][NOME].get("type").is_none(), "lo schema di claude qwen non lo legge");
         assert_eq!(qwen_mcp_env(), ("QWEN_CODE_LEGACY_MCP_BLOCKING".to_string(), "1".to_string()));
+    }
+
+    #[test]
+    fn claude_aspetta_gli_strumenti_mezz_ora() {
+        let e = claude_mcp_env();
+        assert!(e.contains(&("MCP_TOOL_TIMEOUT".to_string(), "1800000".to_string())));
+        assert!(e.contains(&("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT".to_string(), "1800000".to_string())));
     }
 
     #[test]
