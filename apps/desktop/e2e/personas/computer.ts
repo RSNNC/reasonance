@@ -32,6 +32,11 @@ const PNG = readFileSync(resolve(import.meta.dirname, '../fixtures/paesaggio.png
  *   strumento delle domande della sua CLI (`AskUserQuestion`) e, se nessuno lo ferma, va avanti da solo («Procedo da solo»):
  *   l'app deve fermarlo lì e mostrare la domanda. La risposta della persona arriva come un messaggio normale, e l'AI la
  *   ripete («Ricevuto: …»);
+ * - la chiave che l'AI chiede (#398): con la frase-spia `PROVA-CHIAVE` Claude scrive una riga, chiama lo strumento `ask_secret` di Reasonance
+ *   (`mcp__reasonance-browser__ask_secret`, il nome vero nel flusso di Claude Code) e **aspetta** la persona, come fa il lato Rust (`chiavi.rs`):
+ *   manda l'evento `chiave-richiesta` e resta fermo finché non arriva `chiave_rispondi` (con il valore, senza, o «fermata»). Il valore va in
+ *   `window.__envFinto[nome]` (il `.env` del computer finto) e **mai** in `__chiamate`, dove resta solo «‹valore›»; `PROVA-CHIAVE-DUE` ne chiede due di fila.
+ *   Le scelte stanno in `Computer.chiavi`;
  * - «Ferma» (`agent_stop`): il processo finisce senza risultato, come una CLI uccisa; con claude (`agent_interrupt`,
  *   la riga di controllo) il turno si chiude con un `result` d'errore e il processo resta;
  * - l'anteprima: il server dell'agente diventa il sito d'esempio `/dev/preview-fixture`;
@@ -65,7 +70,23 @@ const MINIME: Record<string, string> = Object.fromEntries(
 	})
 );
 
+/** La chiave che l'AI chiede (#398): come risponde il lato Rust finto. */
+export interface ChiaviFinte {
+	/** Nel `.env` c'è già una variabile con quel nome: «Salva» la sostituisce. */
+	esiste?: boolean;
+	/** `.env` è già in git: la carta lo dice prima di «Salva». */
+	tracciato?: boolean;
+	/** La cartella non si scrive: il primo «Salva» fallisce (la richiesta resta aperta), il secondo riesce. */
+	erroreAllaPrima?: boolean;
+	/** Questo salvataggio ha aggiunto `.env` al `.gitignore` (`ignorato_ora`). */
+	ignorato?: boolean;
+	/** Dopo quanti minuti la richiesta si chiude da sé (di serie 25). */
+	minuti?: number;
+}
+
 export interface Computer {
+	/** Le chiavi che l'AI chiede (#398). */
+	chiavi?: ChiaviFinte;
 	/** Le AI del computer, per id della ricetta (`claude`, `antigravity`, `codex`…). Le altre non ci sono. */
 	cli: Readonly<Record<string, CliFinta>>;
 	/** Millisecondi fra una riga e l'altra delle risposte (di serie 250). */
@@ -533,6 +554,36 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 				});
 				t.coda = [];
 			};
+			// #398: la CLI chiama `ask_secret` e il lato Rust aspetta la persona. Nel flusso la riga-segno interrompe il turno: il resto arriva con la risposta
+			const SEGNO_CHIAVE = '@@chiave@@';
+			interface RichiestaFinta {
+				sid: string;
+				canale: Canale;
+				nome: string;
+				resto: (esito: 'salvata' | 'non-ora') => string[];
+				errore: boolean;
+			}
+			const richiesteFinte: Record<string, RichiestaFinta> = {};
+			const restoDelleChiavi: Record<string, RichiestaFinta['resto'][]> = {};
+			let contaRichieste = 0;
+			w.__envFinto = {} as Record<string, string>;
+			const emettiChiave = (evento: string, payload: unknown) =>
+				(w.__emetti as (evento: string, payload: unknown) => void)(evento, payload);
+			/** Il lato Rust chiude le richieste di una chat («Ferma», la CLI che se ne va) e lo dice con `chiave-chiusa`. */
+			const chiudiLeRichieste = (sid: string, motivo: 'chiusa' | 'scaduta' = 'chiusa') => {
+				for (const [id, r] of Object.entries(richiesteFinte))
+					if (r.sid === sid) {
+						delete richiesteFinte[id];
+						emettiChiave('chiave-chiusa', { id, motivo });
+					}
+			};
+			// la persona lascia passare i minuti: `window.__finto.chiaveScaduta()`
+			w.__finto = {
+				...((w.__finto as object | undefined) ?? {}),
+				chiaveScaduta: () => {
+					for (const r of Object.values(richiesteFinte)) chiudiLeRichieste(r.sid, 'scaduta');
+				}
+			};
 			const recita = (
 				sid: string,
 				canale: Canale,
@@ -542,6 +593,41 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 			) => {
 				const tempi: number[] = [];
 				turni[sid] = { tempi, canale, inCorso: true, coda };
+				const quale = righe.findIndex((l) => l.startsWith(SEGNO_CHIAVE));
+				if (quale >= 0) {
+					const spec = JSON.parse(righe[quale]!.slice(SEGNO_CHIAVE.length)) as {
+						nome: string;
+						scopo: string;
+						dove?: string;
+					};
+					righe = righe.slice(0, quale);
+					esce = false;
+					tempi.push(
+						window.setTimeout(
+							() => {
+								const id = `richiesta-${++contaRichieste}`;
+								richiesteFinte[id] = {
+									sid,
+									canale,
+									nome: spec.nome,
+									resto: restoDelleChiavi[sid]!.shift()!,
+									errore: false
+								};
+								emettiChiave('chiave-richiesta', {
+									id,
+									sessione: sid,
+									nome: spec.nome,
+									scopo: spec.scopo,
+									dove: spec.dove ?? null,
+									esiste: c.chiavi?.esiste === true,
+									tracciato: c.chiavi?.tracciato === true,
+									minuti: c.chiavi?.minuti ?? 25
+								});
+							},
+							ritmo * (righe.length + 1)
+						)
+					);
+				}
 				righe.forEach((line, i) => {
 					tempi.push(
 						window.setTimeout(
@@ -819,6 +905,81 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 						session_id: sid,
 						usage: { input_tokens: uso, output_tokens: 90 }
 					});
+				if (/PROVA-CHIAVE/.test(daPersona(prompt))) {
+					const due = /PROVA-CHIAVE-DUE/.test(daPersona(prompt));
+					const chiave = (n: number, nome: string, scopo: string, dove?: string) => [
+						m(`k${n}a`, [
+							{
+								type: 'tool_use',
+								id: `tu-chiave-${n}`,
+								name: 'mcp__reasonance-browser__ask_secret',
+								input: { name: nome, purpose: scopo, ...(dove ? { where: dove } : {}) }
+							}
+						]),
+						SEGNO_CHIAVE + j({ nome, scopo, ...(dove ? { dove } : {}) })
+					];
+					const risultato = (n: number, esito: 'salvata' | 'non-ora', nome: string) =>
+						j({
+							type: 'user',
+							session_id: sid,
+							message: {
+								role: 'user',
+								content: [
+									{
+										type: 'tool_result',
+										tool_use_id: `tu-chiave-${n}`,
+										content:
+											esito === 'salvata'
+												? `The person saved ${nome} in the project's .env file (kept out of git). Read it from the environment in code; do not print, echo or read its value.`
+												: `The person chose not to give ${nome} now. Go on without it, and say what is left to do once they have it.`,
+										is_error: false
+									}
+								]
+							}
+						});
+					const secondo: RichiestaFinta['resto'] = (esito2) => [
+						risultato(2, esito2, 'RESEND_API_KEY'),
+						m('k4', [
+							{
+								type: 'text',
+								text:
+									esito2 === 'salvata'
+										? 'Ho collegato il modulo a Stripe e preparato l’email di conferma.'
+										: 'Ho collegato il modulo a Stripe. L’email di conferma senza la sua chiave non parte.'
+							}
+						]),
+						chiusura(1950)
+					];
+					const primo: RichiestaFinta['resto'] = (esito) => [
+						risultato(1, esito, 'STRIPE_SECRET_KEY'),
+						m('k3', [
+							{
+								type: 'text',
+								text:
+									esito === 'salvata'
+										? 'Ho collegato il modulo a Stripe: il programma legge la chiave da .env.'
+										: 'Ho preparato il pagamento con la carta, ma senza la chiave non si attiva.'
+							}
+						]),
+						...(due
+							? chiave(2, 'RESEND_API_KEY', 'Serve per mandare l’email di conferma a chi prenota.')
+							: [chiusura(1900)])
+					];
+					// una funzione per ogni richiesta, nell'ordine: la seconda serve quando arriva la seconda
+					restoDelleChiavi[sid] = due ? [primo, secondo] : [primo];
+					return [
+						iniziaClaude(sid, modello),
+						m('k1', [
+							{ type: 'text', text: 'Per far pagare con la carta mi serve la chiave di Stripe.' }
+						]),
+						...chiave(
+							1,
+							'STRIPE_SECRET_KEY',
+							'Serve per far pagare la riparazione con la carta, dal modulo di prenotazione.',
+							'https://dashboard.stripe.com/apikeys'
+						)
+					];
+				}
 				if (chiedeDomandaSola(prompt) || chiedeDomandaLunga(prompt)) {
 					chiesto[sid] = true;
 					return [
@@ -1358,7 +1519,15 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 				},
 				unregisterCallback: () => {},
 				invoke: (cmd: string, args: Record<string, unknown> = {}) => {
-					w.__chiamate.push({ cmd, args: { ...args, onEvent: undefined } });
+					// il valore di una chiave non resta in nessun registro, nemmeno in quello della prova (#398): solo il segno che c'era
+					w.__chiamate.push({
+						cmd,
+						args: {
+							...args,
+							onEvent: undefined,
+							...(cmd === 'chiave_rispondi' && args.valore ? { valore: '‹valore›' } : {})
+						}
+					});
 					const cli = String(args.cli ?? '');
 					switch (cmd) {
 						case 'cli_detect': {
@@ -1655,6 +1824,7 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							// l'app non mostra come errore (turno.svelte.ts: «Interrotto.»)
 							const sid = String(args.sessionId);
 							const t = turni[sid];
+							chiudiLeRichieste(sid);
 							if (t) {
 								for (const id of t.tempi) window.clearTimeout(id);
 								delete turni[sid];
@@ -1704,6 +1874,7 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 						case 'agent_stop': {
 							const sid = String(args.sessionId);
 							const t = turni[sid];
+							chiudiLeRichieste(sid);
 							if (t) {
 								for (const id of t.tempi) window.clearTimeout(id);
 								delete turni[sid];
@@ -1711,6 +1882,26 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							}
 							delete vivi[sid];
 							return Promise.resolve(null);
+						}
+						// #398: la risposta della persona a una chiave che l'AI chiede. Il valore non resta in nessun registro (`__chiamate`): va nel `.env` finto
+						case 'chiave_rispondi': {
+							const id = String(args.id);
+							const r = richiesteFinte[id];
+							if (!r) return Promise.reject('questa richiesta non c’è più');
+							if (args.fermata) {
+								delete richiesteFinte[id];
+								return Promise.resolve({ ignorato_ora: false });
+							}
+							const valore = typeof args.valore === 'string' ? args.valore.trim() : '';
+							if (valore && c.chiavi?.erroreAllaPrima && !r.errore) {
+								r.errore = true;
+								return Promise.reject('Permission denied (os error 13)');
+							}
+							delete richiesteFinte[id];
+							if (valore) (w.__envFinto as Record<string, string>)[r.nome] = valore;
+							const esito = valore ? 'salvata' : 'non-ora';
+							if (turni[r.sid]) recita(r.sid, r.canale, r.resto(esito), false, turni[r.sid]!.coda);
+							return Promise.resolve({ ignorato_ora: !!valore && c.chiavi?.ignorato === true });
 						}
 						case 'preview_serve':
 							if (c.serverMorto && args.upstream)
@@ -2265,6 +2456,20 @@ export function voceAnnullata(page: Page): Promise<number> {
 	return page.evaluate(
 		() => ((window as unknown as { __voceAnnullata?: number }).__voceAnnullata ?? 0) as number
 	);
+}
+
+/** Il `.env` del computer finto (#398): ciò che il lato Rust ha scritto, per confrontarlo con ciò che la persona ha dato. Mai nei registri della prova. */
+export function envFinto(page: Page): Promise<Record<string, string>> {
+	return page.evaluate(() => ({
+		...(window as unknown as { __envFinto: Record<string, string> }).__envFinto
+	}));
+}
+
+/** I minuti passano senza risposta: il lato Rust chiude le richieste di chiavi aperte (`chiave-chiusa`, motivo `scaduta`). */
+export function chiaviScadute(page: Page): Promise<void> {
+	return page.evaluate(() => {
+		(window as unknown as { __finto: { chiaveScaduta: () => void } }).__finto.chiaveScaduta();
+	});
 }
 
 /** La persona cambia finestra: Reasonance non è più in primo piano. */

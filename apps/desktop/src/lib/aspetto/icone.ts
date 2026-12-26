@@ -17,6 +17,7 @@ export const ICONE = [
 	'chiudi',
 	'indietro',
 	'occhio',
+	'lucchetto',
 	'tema',
 	'impostazioni',
 	'giu',

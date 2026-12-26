@@ -32,6 +32,8 @@ import { extractSentences } from './sentences';
 import {
 	ricevutoDi,
 	type AttesaSalvata,
+	type ChiaveUiBlock,
+	type StatoChiave,
 	type UiMessage,
 	type UiBlock,
 	type StreamingBlock
@@ -42,6 +44,17 @@ import { activityLog, toDetail } from './activityLog.svelte';
 import { toolActivityPhrase } from './toolActivity';
 import { azioneDi } from './azione';
 import { chiede, domandaDelTurno, domandaInFrase, type DomandaDelTurno } from './domanda';
+import {
+	bloccoDellaRichiesta,
+	chiaveRiaperta,
+	chiaviAperte,
+	eLaRichiestaDiUnaChiave,
+	statoDellaChiusura,
+	statoDopoIlSalvataggio,
+	type ChiusuraChiave,
+	type RichiestaChiave
+} from './chiave';
+import { ascoltaLeChiavi, riOffri, rispondiAlleChiavi } from './chiaveBus';
 import { playEarcon, turnoFinisce, turnoInizia } from '../earcons';
 import { avvisaIlSistema, eventoDiErrore, type EventoNotifica } from '../notifiche';
 import { speak as ttsSpeak, stop as ttsStop } from './tts';
@@ -460,6 +473,9 @@ export class Turno {
 	#interrompiPerLaDomanda = false;
 	/** Il turno è finito su una domanda: il registro lo dice con le sue parole. */
 	#haChiesto = false;
+	/** Gli usi dello strumento delle chiavi (`ask_secret`) visti in questo turno: né il passo né il suo risultato sono passi da mostrare, la carta è nel blocco `chiave` (#398). */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna, non stato dell'interfaccia
+	#passiDelleChiavi = new Set<string>();
 	/** L'id del messaggio con cui è cominciato il turno di adesso: i messaggi in attesa stanno sotto di lui (#396). */
 	#domandaDelTurno: string | undefined;
 	/** «Ferma e manda ora» ha scelto questo messaggio: appena il turno è fermato parte lui (#396). */
@@ -577,7 +593,11 @@ export class Turno {
 			...m,
 			...(m.scelta || !sceltaDiPrima ? {} : { scelta: sceltaDiPrima }),
 			id: this.#nid(),
-			blocks: m.blocks.map((b) => ({ ...b, id: this.#nid() }))
+			// una richiesta di chiave che era aperta non c'è più: la CLI e il lato Rust che la tenevano sono finiti con l'app (#398)
+			blocks: m.blocks.map((b) => ({
+				...(b.kind === 'chiave' ? chiaveRiaperta(b) : b),
+				id: this.#nid()
+			}))
 		}));
 		this.#sessioni = sessioniDellaChat({
 			sessioni: p.sessioni,
@@ -1510,8 +1530,13 @@ export class Turno {
 	/** Da chiamare al montaggio: ascolta l'AI; il valore restituito smette, e spegne la CLI della chat (#308 P-01). */
 	ascolta(): () => void {
 		const off = this.#p.adapter.onEvent((e) => this.#handleEvent(e));
+		const offChiavi = ascoltaLeChiavi({
+			richiesta: (r) => this.#chiaveArrivata(r),
+			chiusa: (c) => this.#chiaveChiusaDalLatoRust(c)
+		});
 		return () => {
 			off();
+			offChiavi();
 			// da adesso nessun messaggio in attesa parte più da questa schermata, e nessuno scrive in un campo (#396): i messaggi sono salvati con la chat, e tornano nel suo campo
 			// quando la si riapre (la CLI si è fermata)
 			// ciò che la CLI ha già cominciato (`started`) e aspettava solo il movimento non si salva come «in attesa»: andrebbe due volte. Il suo turno si apre adesso (con ciò che la CLI
@@ -1553,6 +1578,7 @@ export class Turno {
 	 * non sapeva più di avere un turno aperto.
 	 */
 	#lasciaLaChat(): void {
+		this.#chiudiLeChiaviAperte('ferma');
 		this.#lasciata = true;
 		this.#interrupting = true;
 		clearTimeout(this.#interruptFallback);
@@ -1848,6 +1874,11 @@ export class Turno {
 					this.#domandaDallAgente(e, action);
 					break;
 				}
+				// la richiesta di una chiave (#398): il passo dello strumento è la carta, che nasce dall'evento del lato Rust; non è un passo qualunque
+				if (eLaRichiestaDiUnaChiave(e.toolName, e.input)) {
+					if (e.toolUseId) this.#passiDelleChiavi.add(e.toolUseId);
+					break;
+				}
 				// il server che si accende si riconosce dal comando, con qualunque AI (e nelle prove senza host, dai nomi di
 				// Claude)
 				const azione = azioneDi({ toolName: e.toolName, input: e.input, action });
@@ -1872,6 +1903,7 @@ export class Turno {
 				break;
 			}
 			case 'tool_result':
+				if (e.toolUseId && this.#passiDelleChiavi.has(e.toolUseId)) break; // ciò che è tornato all'AI dalla richiesta di una chiave: lo dice la carta
 				if (this.#interrupting && e.isError) break;
 				this.#ensureAssistant().blocks.push({
 					kind: 'tool_result',
@@ -2075,7 +2107,129 @@ export class Turno {
 		);
 	}
 
+	// ---------- Le chiavi che l'AI chiede (#398) ----------
+	/**
+	 * La richiesta di chiave che aspetta la persona adesso: la prima aperta dell'ultima risposta (la seconda, se l'AI ne ha chieste due, aspetta la sua volta). Il campo
+	 * ne cambia l'invito, la linea il punto, la conversazione la lista.
+	 */
+	chiaveAperta = $derived.by((): ChiaveUiBlock | undefined => {
+		const ultima = this.messages.at(-1);
+		return ultima?.role === 'assistant' ? chiaviAperte(ultima.blocks)[0] : undefined;
+	});
+
+	#bloccoChiave(id: string): ChiaveUiBlock | undefined {
+		for (let i = this.messages.length - 1; i >= 0; i--) {
+			const b = this.messages[i]!.blocks.find((x) => x.kind === 'chiave' && x.id === id);
+			if (b?.kind === 'chiave') return b;
+		}
+		return undefined;
+	}
+
+	/**
+	 * La richiesta è di questa chat se la sessione è la sua, o se la chat sta lavorando: Codex, opencode e Antigravity ricevono dal lato Rust una chiave di processo provvisoria e la
+	 * sessione che la chat conosce è l'id vero che la CLI assegna dopo (`CapturedIdCliAdapter`), e le due non coincidono; ma una chat lasciata ferma la sua AI (#99, #308), quindi
+	 * l'AI che lavora è sempre una sola, quella di questa schermata. Torna vero se la prende.
+	 */
+	#chiaveArrivata(r: RichiestaChiave): boolean {
+		if (this.#smontata) return false;
+		const sua = !!this.#lastSessionId && r.sessione === this.#lastSessionId;
+		if (!sua && !this.streaming && !this.#avvioInCorso) return false;
+		const risposta = this.#ensureAssistant();
+		if (risposta.blocks.some((b) => b.kind === 'chiave' && b.richiesta === r.id)) return true;
+		const prima = risposta.blocks.find((b) => b.kind === 'chiave' && b.stato === 'aperta');
+		const blocco = bloccoDellaRichiesta(r, this.#nid(), Date.now());
+		risposta.blocks.push(blocco);
+		this.#persisti();
+		playEarcon('attention');
+		this.#alSistema('domanda');
+		// una carta alla volta: la seconda richiesta lo dice quando la prima si chiude (`#chiudiChiave`)
+		if (!prima) this.#annunciaLaChiave(blocco);
+		this.version++;
+		return true;
+	}
+
+	#annunciaLaChiave(b: ChiaveUiBlock): void {
+		this.annuncia(
+			m.chiave_annuncio_arrivo({ nome: this.ai.nome, nome_chiave: b.nome, perche: b.scopo })
+		);
+	}
+
+	/** Come lo dice il lettore di schermo che una richiesta si è chiusa (parole 18, 20, 21): mai il valore. */
+	#fraseDellaChiusura(b: ChiaveUiBlock, stato: StatoChiave): string {
+		const nome = this.ai.nome;
+		const p = { nome, nome_chiave: b.nome };
+		switch (stato) {
+			case 'salvata':
+				return b.tracciato
+					? m.chiave_annuncio_salvata_tracciato(p)
+					: b.ignorato
+						? m.chiave_annuncio_salvata_gitignore(p)
+						: m.chiave_annuncio_salvata(p);
+			case 'sostituita':
+				return m.chiave_annuncio_sostituita(p);
+			case 'no':
+				return m.chiave_annuncio_non_data(p);
+			case 'scaduta':
+				return m.chiave_annuncio_scaduta({ ...p, minuti: b.minuti });
+			default:
+				return m.chiave_annuncio_ferma(p);
+		}
+	}
+
+	/** Chiude una richiesta: lo stato dice com'è finita, e il blocco non porta mai il valore. */
+	#chiudiChiave(b: ChiaveUiBlock, stato: StatoChiave, ignorato = false): void {
+		if (b.stato !== 'aperta') return;
+		b.stato = stato;
+		delete b.richiesta;
+		if (ignorato && stato === 'salvata') b.ignorato = true;
+		this.annuncia(this.#fraseDellaChiusura(b, stato));
+		this.#persisti();
+		// la prossima richiesta, se l'AI ne aveva chieste due, ha la sua carta adesso
+		const prossima = this.chiaveAperta;
+		if (prossima && prossima.id !== b.id) this.#annunciaLaChiave(prossima);
+		this.version++;
+	}
+
+	/** Le richieste ancora aperte si chiudono senza salvare niente: «Ferma», il turno che finisce, la chat lasciata. `avvisaRust`: la richiesta del lato Rust si chiude subito. */
+	#chiudiLeChiaviAperte(stato: StatoChiave, avvisaRust = false): void {
+		for (const risposta of this.messages)
+			for (const b of risposta.blocks)
+				if (b.kind === 'chiave' && b.stato === 'aperta') {
+					const id = b.richiesta;
+					if (avvisaRust && id) void rispondiAlleChiavi(id, { fermata: true }).catch(() => {});
+					this.#chiudiChiave(b, stato);
+				}
+	}
+
+	/** Il lato Rust ha chiuso una richiesta senza la persona: i minuti sono passati, o la CLI se n'è andata. */
+	#chiaveChiusaDalLatoRust(c: ChiusuraChiave): void {
+		for (const risposta of this.messages)
+			for (const b of risposta.blocks)
+				if (b.kind === 'chiave' && b.richiesta === c.id)
+					this.#chiudiChiave(b, statoDellaChiusura(b, c, Date.now()));
+	}
+
+	/**
+	 * «Salva»: il valore va al lato Rust e da lì nel `.env`. Un errore di scrittura torna come errore e la richiesta resta aperta (la carta lo dice e si riprova). Il valore non
+	 * resta qui: sta nel campo della carta finché la carta c'è.
+	 */
+	salvaLaChiave = async (id: string, valore: string): Promise<void> => {
+		const b = this.#bloccoChiave(id);
+		if (!b || b.stato !== 'aperta' || !b.richiesta) throw new Error('key request already closed');
+		const r = await rispondiAlleChiavi(b.richiesta, { valore });
+		this.#chiudiChiave(b, statoDopoIlSalvataggio(b), r.ignorato_ora);
+	};
+
+	/** «Non ora»: la richiesta si chiude senza una chiave e l'AI continua senza. */
+	nonOraPerLaChiave = async (id: string): Promise<void> => {
+		const b = this.#bloccoChiave(id);
+		if (!b || b.stato !== 'aperta') return;
+		if (b.richiesta) await rispondiAlleChiavi(b.richiesta, {}).catch(() => undefined);
+		this.#chiudiChiave(b, 'no');
+	};
+
 	#finishTurn(): void {
+		this.#chiudiLeChiaviAperte('ferma');
 		this.#chiusoIl = performance.now();
 		clearTimeout(this.#interruptFallback);
 		for (const b of this.#streamBlocks.values()) this.#finalize(b);
@@ -2751,6 +2905,7 @@ export class Turno {
 			inInvio = false;
 			this.#sendInCorso = false;
 			this.#avvioInCorso = false;
+			riOffri(); // una richiesta di chiave arrivata prima che si sapesse l'id della sessione (#398)
 			// il turno è partito: ciò che la persona ha scritto intanto si dà alla CLI che lo sa prendere (#396)
 			this.#consegnaLeAttese();
 			// cambiata chat mentre partiva: il processo c'è adesso, e si spegne come quello di ogni chat lasciata (#382)
@@ -3850,6 +4005,8 @@ export class Turno {
 		}
 	};
 	ferma = async (): Promise<void> => {
+		// una richiesta di chiave aperta si chiude subito, senza salvare niente (#398): il lato Rust la chiude comunque con l'interruzione, ma la carta non aspetta
+		this.#chiudiLeChiaviAperte('ferma', true);
 		// il turno è già fermato e quello di «Ferma e manda ora» sta per cominciare: «Ferma» deve fermare davvero quello che sta per cominciare (#396, quarto giro). Lo tiene la CLI:
 		// la sua interruzione lo toglie dalla fila (`cancel_queued`) e se lo ha già cominciato il turno si apre e si ferma subito; lo tiene la chat: non parte, torna nel campo
 		if (this.inPassaggio && !this.streaming) {

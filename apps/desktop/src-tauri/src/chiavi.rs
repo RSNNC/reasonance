@@ -61,7 +61,7 @@ enum Esito {
 struct Stato {
 	/// codice dell'indirizzo → chat
 	chat: HashMap<String, Chat>,
-	/// sessione → codice (una chat ha un codice solo, lo stesso a ogni lancio)
+	/// cartella → codice (una cartella ha un codice solo, lo stesso a ogni lancio, qualunque sessione la lanci)
 	codici: HashMap<String, String>,
 	/// id della richiesta → chi aspetta
 	attese: HashMap<String, Attesa>,
@@ -80,12 +80,15 @@ fn casuale() -> String {
 	format!("{a:016x}{:016x}", h.finish())
 }
 
-/// L'indirizzo MCP di una chat con la sua cartella. Lo stesso codice a ogni lancio della chat (Codex tiene il server nel
-/// thread: un indirizzo che cambia lo riavvierebbe); la cartella si aggiorna.
+/// L'indirizzo MCP di una chat con la sua cartella. Lo stesso codice a ogni lancio nella stessa cartella: Codex tiene il server nel
+/// thread e un indirizzo che cambia riavvierebbe il processo della chat (#421), e la sessione che Reasonance passa alle CLI che
+/// assegnano da sole l'id (Codex, opencode, Antigravity) cambia dal primo messaggio al secondo (la chiave provvisoria, poi l'id
+/// vero). Due chat nella stessa cartella non lavorano insieme (lasciare una chat ferma la sua AI), quindi il codice può essere
+/// della cartella; la sessione si aggiorna a ogni lancio.
 pub fn url_della_chat(base: &str, sessione: &str, cartella: &str) -> String {
 	let mut s = stato().lock().unwrap();
-	let codice = s.codici.get(sessione).cloned().unwrap_or_else(casuale);
-	s.codici.insert(sessione.to_string(), codice.clone());
+	let codice = s.codici.get(cartella).cloned().unwrap_or_else(casuale);
+	s.codici.insert(cartella.to_string(), codice.clone());
 	s.chat.insert(codice.clone(), Chat { sessione: sessione.to_string(), cartella: PathBuf::from(cartella) });
 	format!("{base}/c/{codice}")
 }
@@ -143,6 +146,8 @@ pub struct Richiesta {
 	pub esiste: bool,
 	/// il `.env` è già tracciato da git: la chiave finirebbe nei commit
 	pub tracciato: bool,
+	/// dopo quanti minuti senza risposta la richiesta si chiude da sé (la carta lo dice)
+	pub minuti: u64,
 }
 
 /// La chiamata di `ask_secret` da una chat: aspetta la persona. Torna il testo per il modello e se è un errore.
@@ -170,6 +175,7 @@ pub async fn chiedi(codice: &str, args: &Value) -> (String, bool) {
 		nome: nome.clone(),
 		scopo,
 		dove,
+		minuti: ATTESA.as_secs() / 60,
 	};
 	stato().lock().unwrap().attese.insert(id.clone(), Attesa { chat, nome: nome.clone(), risposta: tx });
 	if app.emit("chiave-richiesta", &richiesta).is_err() {
@@ -178,8 +184,11 @@ pub async fn chiedi(codice: &str, args: &Value) -> (String, bool) {
 	}
 
 	// scaduta, o la CLI se n'è andata (il server lascia cadere questa attesa quando la connessione si chiude): la carta si chiude
-	let _chiudi = ChiudiSeAperta { id: &id, app };
+	let chiudi = ChiudiSeAperta { id: &id, app, motivo: std::cell::Cell::new(MOTIVO_CHIUSA) };
 	let esito = tokio::time::timeout(ATTESA, rx).await;
+	if esito.is_err() {
+		chiudi.motivo.set(MOTIVO_SCADUTA);
+	}
 	match esito {
 		Ok(Ok(Esito::Salvata)) => (
 			format!(
@@ -197,16 +206,22 @@ do not print, echo or read its value."
 	}
 }
 
+/// Perché una carta si chiude senza la persona: i 25 minuti sono passati, o la CLI se n'è andata («Ferma», la chat che finisce).
+/// L'interfaccia scrive la riga giusta (`chiave-chiusa` porta `motivo`).
+const MOTIVO_SCADUTA: &str = "scaduta";
+const MOTIVO_CHIUSA: &str = "chiusa";
+
 /// Alla fine dell'attesa, comunque finisca: se la richiesta è ancora aperta si toglie e l'interfaccia chiude la carta.
 struct ChiudiSeAperta<'a> {
 	id: &'a str,
 	app: &'a AppHandle,
+	motivo: std::cell::Cell<&'static str>,
 }
 
 impl Drop for ChiudiSeAperta<'_> {
 	fn drop(&mut self) {
 		if stato().lock().unwrap().attese.remove(self.id).is_some() {
-			let _ = self.app.emit("chiave-chiusa", json!({ "id": self.id }));
+			let _ = self.app.emit("chiave-chiusa", json!({ "id": self.id, "motivo": self.motivo.get() }));
 		}
 	}
 }
@@ -215,18 +230,19 @@ impl Drop for ChiudiSeAperta<'_> {
 /// senza risposta («Ferma», la chat che finisce). Un errore di scrittura lascia la richiesta aperta: la carta lo dice e si
 /// può riprovare.
 #[tauri::command]
-pub async fn chiave_rispondi(id: String, valore: Option<String>, fermata: Option<bool>) -> Result<(), String> {
+pub async fn chiave_rispondi(id: String, valore: Option<String>, fermata: Option<bool>) -> Result<RispostaChiave, String> {
 	let (cartella, nome) = {
 		let s = stato().lock().unwrap();
 		let a = s.attese.get(&id).ok_or("questa richiesta non c'è più")?;
 		(a.chat.cartella.clone(), a.nome.clone())
 	};
+	let mut ignorato_ora = false;
 	let esito = if fermata.unwrap_or(false) {
 		Esito::Fermata
 	} else if let Some(v) = valore.as_deref().map(|v| v.trim()).filter(|v| !v.is_empty()) {
 		let c = cartella.clone();
 		let (n, v) = (nome.clone(), v.to_string());
-		tokio::task::spawn_blocking(move || salva(&c, &n, &v))
+		ignorato_ora = tokio::task::spawn_blocking(move || salva(&c, &n, &v))
 			.await
 			.map_err(|e| e.to_string())?
 			.map_err(|e| e.to_string())?;
@@ -237,7 +253,14 @@ pub async fn chiave_rispondi(id: String, valore: Option<String>, fermata: Option
 	if let Some(a) = stato().lock().unwrap().attese.remove(&id) {
 		let _ = a.risposta.send(esito);
 	}
-	Ok(())
+	Ok(RispostaChiave { ignorato_ora })
+}
+
+/// Che cosa torna all'interfaccia dopo una risposta: se Reasonance ha appena aggiunto `.env` al `.gitignore` (la riga dopo «Salva» lo dice).
+/// Mai il valore.
+#[derive(Serialize)]
+pub struct RispostaChiave {
+	pub ignorato_ora: bool,
 }
 
 /// Chiude le richieste aperte di una chat senza risposta (la chat si è fermata o è finita). Torna gli id chiusi.
@@ -249,7 +272,7 @@ pub fn chiudi_della_chat(sessione: &str) -> Vec<String> {
 			let _ = a.risposta.send(Esito::Fermata);
 		}
 		if let Some(app) = APP.get() {
-			let _ = app.emit("chiave-chiusa", json!({ "id": id }));
+			let _ = app.emit("chiave-chiusa", json!({ "id": id, "motivo": MOTIVO_CHIUSA }));
 		}
 	}
 	ids
@@ -316,7 +339,8 @@ fn env_con(prima: &str, nome: &str, valore: &str) -> String {
 }
 
 /// Scrive la chiave nel `.env` della cartella (un file nuovo è leggibile solo dalla persona) e fa ignorare `.env` da git.
-fn salva(cartella: &Path, nome: &str, valore: &str) -> std::io::Result<()> {
+/// Torna vero se ha appena aggiunto `.env` al `.gitignore`.
+fn salva(cartella: &Path, nome: &str, valore: &str) -> std::io::Result<bool> {
 	let file = cartella.join(".env");
 	let prima = match std::fs::read_to_string(&file) {
 		Ok(t) => t,
@@ -374,28 +398,30 @@ fn tracciato_da_git(cartella: &Path) -> bool {
 }
 
 /// Se la cartella è in un repository git e `.env` non è ignorato, si aggiunge `.env` al `.gitignore` della cartella.
-fn fai_ignorare(cartella: &Path) -> std::io::Result<()> {
+/// Torna vero solo se la riga è stata aggiunta adesso.
+fn fai_ignorare(cartella: &Path) -> std::io::Result<bool> {
 	match git(cartella, &["check-ignore", "-q", ".env"]) {
-		Some(0) => return Ok(()),     // già ignorato
+		Some(0) => return Ok(false),  // già ignorato
 		Some(1) => {}                 // nel repository e non ignorato
 		_ => {
 			// non è un repository, o git non c'è: si guarda se c'è una `.git` sopra
 			if !cartella.ancestors().any(|d| d.join(".git").exists()) {
-				return Ok(());
+				return Ok(false);
 			}
 		}
 	}
 	let gi = cartella.join(".gitignore");
 	let prima = std::fs::read_to_string(&gi).unwrap_or_default();
 	if prima.lines().any(|r| matches!(r.trim(), ".env" | "/.env" | ".env*" | "*.env")) {
-		return Ok(());
+		return Ok(false);
 	}
 	let mut t = prima;
 	if !t.is_empty() && !t.ends_with('\n') {
 		t.push('\n');
 	}
 	t.push_str(".env\n");
-	std::fs::write(gi, t)
+	std::fs::write(gi, t)?;
+	Ok(true)
 }
 
 #[cfg(test)]
@@ -447,7 +473,7 @@ mod tests {
 		let d = cartella();
 		assert_eq!(git(&d, &["init", "-q"]), Some(0));
 		std::fs::write(d.join(".gitignore"), "node_modules").unwrap();
-		salva(&d, "STRIPE_SECRET_KEY", "sk_test_1").unwrap();
+		assert!(salva(&d, "STRIPE_SECRET_KEY", "sk_test_1").unwrap(), "aggiunto adesso: lo dice");
 		assert_eq!(std::fs::read_to_string(d.join(".env")).unwrap(), "STRIPE_SECRET_KEY=sk_test_1\n");
 		assert_eq!(std::fs::read_to_string(d.join(".gitignore")).unwrap(), "node_modules\n.env\n");
 		assert_eq!(git(&d, &["check-ignore", "-q", ".env"]), Some(0));
@@ -457,7 +483,7 @@ mod tests {
 			assert_eq!(std::fs::metadata(d.join(".env")).unwrap().permissions().mode() & 0o777, 0o600);
 		}
 		// una seconda volta: la riga cambia, il .gitignore no, nessun file temporaneo resta
-		salva(&d, "STRIPE_SECRET_KEY", "sk_test_2").unwrap();
+		assert!(!salva(&d, "STRIPE_SECRET_KEY", "sk_test_2").unwrap(), "già ignorato: non c'è niente da dire");
 		assert_eq!(std::fs::read_to_string(d.join(".env")).unwrap(), "STRIPE_SECRET_KEY=sk_test_2\n");
 		assert_eq!(std::fs::read_to_string(d.join(".gitignore")).unwrap(), "node_modules\n.env\n");
 		let resti: Vec<_> = std::fs::read_dir(&d)
@@ -474,7 +500,7 @@ mod tests {
 	#[test]
 	fn fuori_da_git_non_si_crea_un_gitignore() {
 		let d = cartella();
-		salva(&d, "K", "v").unwrap();
+		assert!(!salva(&d, "K", "v").unwrap());
 		assert!(!d.join(".gitignore").exists());
 		std::fs::remove_dir_all(d).unwrap();
 	}
@@ -495,7 +521,9 @@ mod tests {
 		let a = url_della_chat("http://127.0.0.1:1/mcp", "chat-a", "/tmp/a");
 		let b = url_della_chat("http://127.0.0.1:1/mcp", "chat-b", "/tmp/b");
 		assert_ne!(a, b);
-		assert_eq!(a, url_della_chat("http://127.0.0.1:1/mcp", "chat-a", "/tmp/a2"));
+		// Codex: la sessione cambia dal primo messaggio al secondo (chiave provvisoria, poi id vero), la cartella no: l'indirizzo resta
+		// quello, o il processo della chat ripartirebbe (#421)
+		assert_eq!(a, url_della_chat("http://127.0.0.1:1/mcp", "thread-vero-di-chat-a", "/tmp/a"));
 		let codice = a.rsplit('/').next().unwrap();
 		assert_eq!(codice.len(), 32);
 		assert_eq!(chat_del_percorso(&format!("/mcp/c/{codice}")).as_deref(), Some(codice));
@@ -528,5 +556,64 @@ mod tests {
 		assert_eq!(chiudi_della_chat("chat-z"), vec!["r1".to_string()]);
 		assert_eq!(rx.await.unwrap(), Esito::Fermata);
 		assert!(chiudi_della_chat("chat-z").is_empty());
+	}
+
+	#[test]
+	fn un_gitignore_che_ignora_gia_env_non_si_tocca_e_non_lo_dice() {
+		let d = cartella();
+		assert_eq!(git(&d, &["init", "-q"]), Some(0));
+		std::fs::write(d.join(".gitignore"), "# segreti\n.env\n").unwrap();
+		assert!(!salva(&d, "K", "v").unwrap());
+		assert_eq!(std::fs::read_to_string(d.join(".gitignore")).unwrap(), "# segreti\n.env\n");
+		std::fs::remove_dir_all(d).unwrap();
+	}
+
+	#[tokio::test]
+	async fn la_risposta_dice_se_env_e_stato_aggiunto_al_gitignore_e_non_porta_mai_il_valore() {
+		let d = cartella();
+		assert_eq!(git(&d, &["init", "-q"]), Some(0));
+		let attesa = |id: &str, nome: &str| {
+			let (tx, rx) = oneshot::channel();
+			stato().lock().unwrap().attese.insert(
+				id.into(),
+				Attesa { chat: Chat { sessione: "chat-r".into(), cartella: d.clone() }, nome: nome.into(), risposta: tx },
+			);
+			rx
+		};
+		let rx = attesa("r-si", "K");
+		let r = chiave_rispondi("r-si".into(), Some("sk_test_finta_398".into()), None).await.unwrap();
+		assert!(r.ignorato_ora);
+		assert_eq!(rx.await.unwrap(), Esito::Salvata);
+		// il valore non sta nella risposta all'interfaccia
+		assert!(!serde_json::to_string(&r).unwrap().contains("sk_test_finta_398"));
+		// la seconda volta `.env` è già ignorato
+		let rx = attesa("r-no", "K");
+		let r = chiave_rispondi("r-no".into(), Some("sk_test_finta_398_bis".into()), None).await.unwrap();
+		assert!(!r.ignorato_ora);
+		assert_eq!(rx.await.unwrap(), Esito::Salvata);
+		// «Non ora» e «Ferma» non scrivono niente e non dicono altro
+		let rx = attesa("r-non-ora", "K");
+		assert!(!chiave_rispondi("r-non-ora".into(), None, None).await.unwrap().ignorato_ora);
+		assert_eq!(rx.await.unwrap(), Esito::NonOra);
+		let rx = attesa("r-ferma", "K");
+		assert!(!chiave_rispondi("r-ferma".into(), Some("non-scritto".into()), Some(true)).await.unwrap().ignorato_ora);
+		assert_eq!(rx.await.unwrap(), Esito::Fermata);
+		assert_eq!(std::fs::read_to_string(d.join(".env")).unwrap(), "K=sk_test_finta_398_bis\n");
+		std::fs::remove_dir_all(d).unwrap();
+	}
+
+	#[tokio::test]
+	async fn un_errore_di_scrittura_lascia_la_richiesta_aperta_per_riprovare() {
+		let d = cartella();
+		let (tx, _rx) = oneshot::channel();
+		stato().lock().unwrap().attese.insert(
+			"r-errore".into(),
+			Attesa { chat: Chat { sessione: "chat-e".into(), cartella: d.join("non-esiste") }, nome: "K".into(), risposta: tx },
+		);
+		let e = chiave_rispondi("r-errore".into(), Some("sk_test_finta_398".into()), None).await.err().unwrap();
+		assert!(!e.contains("sk_test_finta_398"), "l'errore non porta il valore");
+		assert!(stato().lock().unwrap().attese.contains_key("r-errore"), "la richiesta resta aperta");
+		stato().lock().unwrap().attese.remove("r-errore");
+		std::fs::remove_dir_all(d).unwrap();
 	}
 }

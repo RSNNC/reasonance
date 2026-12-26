@@ -42,8 +42,8 @@
 .turno > .turno__esito { inline-size: fit-content; min-inline-size: min(100%, var(--riga-fine-larghezza)); max-inline-size: 100%; }
 /* v1.8.41 (giudizio, 4): le schede (errore, limite, avviso, domanda dell'agente, la riga del ritorno) sporgono di --s-2 ai lati e l'ora dentro di loro
    arriva al bordo dove stanno le altre ore (il riempimento della scheda meno la sporgenza): il bordo destro delle ore resta una linea sola */
-:is(.errore-scheda, .avviso-chat__carta, .turno__chiede) { margin-inline: calc(-1 * var(--s-2)); max-inline-size: calc(var(--riga-fine-larghezza) + 2 * var(--s-2)); }
-:is(.errore-scheda__comandi, .avviso-chat__comandi) > .ora, :is(.errore-scheda > p, .turno__chiede small) > .ora { margin-inline-end: calc(var(--s-2) - var(--s-4)); }
+:is(.errore-scheda, .avviso-chat__carta, .turno__chiede, .chiave) { margin-inline: calc(-1 * var(--s-2)); max-inline-size: calc(var(--riga-fine-larghezza) + 2 * var(--s-2)); }
+:is(.errore-scheda__comandi, .avviso-chat__comandi) > .ora, :is(.errore-scheda > p, .turno__chiede small, .chiave__nota) > .ora { margin-inline-end: calc(var(--s-2) - var(--s-4)); }
 .evento-riga:not(.evento-riga--modello) { margin-inline-end: calc(-1 * var(--s-2)); max-inline-size: calc(var(--riga-fine-larghezza) + var(--s-2)); }
 .evento-riga:not(.evento-riga--modello) > .ora { margin-inline-end: calc(var(--s-2) - var(--s-3)); }
 /* v1.8.40: in fondo alla riga, a destra; a capo da sola, a destra, quando la riga è piena (flex-wrap delle righe) */
@@ -55,9 +55,9 @@
 /* nel turno in corso «adesso» segue l'ora sulla stessa riga (era sotto, nella colonna) */
 .ora [data-adesso-testo] { margin-inline-start: var(--s-1); }
 /* dove il blocco finisce con un testo (la domanda in coda, «Parte appena Claude finisce…»): l'ora galleggia a destra dell'ultima riga, o sotto a destra se non c'è posto */
-:is(.turno__risposta, .turno__chiede small) > .ora { float: inline-end; margin-inline-start: var(--s-3); line-height: inherit; }
+:is(.turno__risposta, .turno__chiede small, .chiave__nota) > .ora { float: inline-end; margin-inline-start: var(--s-3); line-height: inherit; }
 /* v1.8.41: chi porta l'ora in fondo alla sua ultima riga dà l'interlinea in px, così l'ora (più piccola) galleggia sulla stessa riga e non mezza riga più su */
-:is(.turno__risposta, .turno__chiede small, .passo__frase, .errore-scheda > p):has(> .ora) { line-height: calc(var(--interlinea) * 1em); }
+:is(.turno__risposta, .turno__chiede small, .chiave__nota, .passo__frase, .errore-scheda > p):has(> .ora) { line-height: calc(var(--interlinea) * 1em); }
 /* v1.8.41 (giudizio, 3 e 4): al telefono il turno in corso e la scheda d'errore non danno all'ora una riga sua. L'ora sta in fondo alla frase
    (la frase del passo, il messaggio della scheda), a destra della sua ultima riga, dove a destra c'è quasi sempre posto; i comandi sotto vanno
    a capo come prima. Al computer resta nella riga dei comandi. Due <time> uguali nel markup: uno solo si vede e uno solo si sente (display: none). */

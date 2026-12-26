@@ -1130,6 +1130,86 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 		await foto('riportata-sito-spento');
 	});
 
+	// #398: la persona dà una chiave. Nella giornata di tutti i giorni l'AI ha bisogno di una chiave (un pagamento, un'email): la carta arriva nel turno, la persona scrive la
+	// chiave nel campo privato e la chiave sta solo nel `.env` della cartella, mai nella chat.
+	// Il finto modello (`PROVA-CHIAVE`) chiama lo strumento `ask_secret` che Reasonance offre alla CLI vera.
+	it('la persona dà una chiave: la carta arriva nel turno, si salva, e il valore sta solo nel .env (#398)', async () => {
+		await nuovaChat();
+		await conClaude();
+		const CHIAVE = 'sk_test_finta_398_giornata_9b2e41d7';
+		const carte = () => $$('#turni .chiave:not(.chiave--via)');
+		const c = await campo();
+		await c.setValue('PROVA-CHIAVE fai pagare la riparazione con la carta');
+		await (await $('button[aria-label="Invia"]')).click();
+		await browser.waitUntil(async () => (await carte()).length === 1, {
+			timeout: 90_000,
+			timeoutMsg: 'la carta della chiave non è arrivata nel turno'
+		});
+		// la carta dice chi chiede, che cosa, e dove va la chiave; il campo ha il fuoco ed è nascosto
+		const dice = await testo((await carte())[0]);
+		assicura(
+			dice.includes('Claude ti chiede una chiave: STRIPE_SECRET_KEY'),
+			`la carta dice: «${dice.slice(0, 120)}»`
+		);
+		assicura(
+			dice.includes('Va solo nel file .env della cartella del progetto, non nella chat.'),
+			'la carta non dice dove va la chiave'
+		);
+		const k = await $('#turni .chiave input');
+		assicura((await k.getAttribute('type')) === 'password', 'il campo della chiave non è nascosto');
+		const chiHaIlFuoco = await browser.execute(() => {
+			const e = document.activeElement;
+			return `${e?.tagName}#${e?.id} .${String(e?.className).slice(0, 40)}`;
+		});
+		assicura(
+			await browser.execute(() => document.activeElement?.closest('.chiave') !== null),
+			`il fuoco non è nel campo della chiave: ce l'ha ${chiHaIlFuoco}`
+		);
+		// la chiave si scrive come si incolla, tutta insieme, e si salva
+		await browser.execute(
+			(el, v) => {
+				el.value = v;
+				el.dispatchEvent(new Event('input', { bubbles: true }));
+			},
+			k,
+			CHIAVE
+		);
+		await (await $('#turni .chiave [data-chiave-salva]')).click();
+		await browser.waitUntil(async () => (await carte()).length === 0, {
+			timeout: 10_000,
+			timeoutMsg: 'la carta non si è chiusa dopo «Salva»'
+		});
+		const riga = await testo(await $('#turni .chiave-riga'));
+		assicura(
+			riga === 'STRIPE_SECRET_KEY salvata in .env' ||
+				riga.startsWith('STRIPE_SECRET_KEY salvata in .env.'),
+			`la riga dice: «${riga}»; il turno: «${(await testo(await $('#turni'))).slice(-500)}»`
+		);
+		await foto('chiave-salvata');
+		await aspettaRisposta(1, { contiene: 'Ho ricevuto la chiave' });
+		await foto('chiave-salvata');
+		// sul disco: la chiave è nel .env e solo lì (non nel file della chat, non in ciò che l'app ha scritto nel progetto)
+		const env = readFileSync(resolve(PROGETTO, '.env'), 'utf8');
+		assicura(env.includes(`STRIPE_SECRET_KEY=${CHIAVE}`), 'la chiave non è nel .env');
+		let altrove = '';
+		try {
+			altrove = execFileSync(
+				'grep',
+				['-rl', '--exclude=.env', '--exclude-dir=.git', CHIAVE, PROGETTO],
+				{
+					encoding: 'utf8'
+				}
+			).trim();
+		} catch (e) {
+			if (e.status !== 1) throw e; // 1 = nessun file la contiene: è ciò che si vuole
+		}
+		assicura(altrove === '', `la chiave è anche in: ${altrove}`);
+		assicura(
+			!(await browser.execute((v) => document.documentElement.outerHTML.includes(v), CHIAVE)),
+			'la chiave è rimasta nella pagina'
+		);
+	});
+
 	// #421: la stessa giornata con Codex, che ora lavora con un processo per chat (`codex app-server`). Una chat nuova nel progetto, una
 	// domanda lenta, «Ferma» a metà (un gesto da persona impaziente), un'altra domanda nella stessa chat: un processo solo, sempre lo
 	// stesso; poi si cambia chat, e il processo di Codex si spegne (lasciare una chat ferma la sua AI). Alla fine, dopo il resto della

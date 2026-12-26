@@ -530,11 +530,11 @@
    e scorre dentro (scheda.css). */
 :root[data-bassa] .conversazione__campo { padding-block: var(--s-1) var(--s-2); }
 :root[data-bassa] .campo { padding-block: var(--s-2) var(--s-1); }
-:root[data-bassa] :is(.errore-scheda, .turno__chiede) { padding: var(--s-2) var(--s-3); }
-:root[data-bassa] :is(.errore-scheda__comandi > .ora, .errore-scheda > p > .ora, .turno__chiede small > .ora) { margin-inline-end: calc(var(--s-2) - var(--s-3)); } /* v1.8.41: l'ora al bordo delle altre anche col riempimento stretto */
+:root[data-bassa] :is(.errore-scheda, .turno__chiede, .chiave) { padding: var(--s-2) var(--s-3); }
+:root[data-bassa] :is(.errore-scheda__comandi > .ora, .errore-scheda > p > .ora, .turno__chiede small > .ora, .chiave__nota > .ora) { margin-inline-end: calc(var(--s-2) - var(--s-3)); } /* v1.8.41: l'ora al bordo delle altre anche col riempimento stretto */
 /* P7: la scheda entra salendo di --spostamento-entrata mentre viene portata in vista: la misura la prendeva ancora spostata e, finito
    l'ingresso, ne restavano fuori in alto 8 px. Il margine di scorrimento è lo stesso spostamento: in cima resta quell'aria. */
-:is(.errore-scheda, .turno__chiede) { scroll-margin-block-start: var(--spostamento-entrata); }
+:is(.errore-scheda, .turno__chiede, .chiave) { scroll-margin-block-start: var(--spostamento-entrata); }
 /* P8: l'avviso dentro la conversazione seguiva i turni con l'ora sopra; dalla v1.8.40 l'ora sta nella riga dei suoi comandi a ogni misura (turno.css) */
 /* P8: le miniature sotto la risposta seguono i turni a una colonna (testo grande, forma bassa, sotto i 19,9 rem): due per riga */
 @media (max-width: 48rem), (max-height: 28rem) and (pointer: coarse) {

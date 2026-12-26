@@ -35,8 +35,19 @@ const SECCHE_EN: RegExp[] = [
 const frasi = (o: Record<string, unknown>) =>
 	Object.entries(o).filter(([k]) => k !== '$schema') as [string, string][];
 
+/**
+ * Le frasi lasciate apposta, ognuna con la sua ragione. **Questa va decisa dal proprietario**: la riga 9 delle parole di #398 («Impossibile scrivere nel file .env. La chiave è
+ * ancora nel campo.») è la forma impersonale scelta dal secondo giudizio (n6: nella carta Claude parla in terza persona, e «Non sono riuscito…» faceva dubitare di chi parla),
+ * rivista da writer e Codex il 26/12/2026; la regola del 09/12 vuole la prima persona. Finché non decide, la frase definitiva resta e la guardia la lascia passare.
+ */
+const ECCEZIONI: Record<string, string> = {
+	chiave_errore: 'parole definitive di #398, riga 9 (forma impersonale, secondo giudizio n6)'
+};
+
 const secche = (voci: [string, string][], regole: RegExp[]) =>
-	voci.filter(([, t]) => regole.some((r) => r.test(t.trim()))).map(([k, t]) => `${k}: «${t}»`);
+	voci
+		.filter(([k, t]) => !(k in ECCEZIONI) && regole.some((r) => r.test(t.trim())))
+		.map(([k, t]) => `${k}: «${t}»`);
 
 test('nessuna frase italiana dice solo che qualcosa non è andato', () => {
 	expect(secche(frasi(it), SECCHE_IT)).toEqual([]);

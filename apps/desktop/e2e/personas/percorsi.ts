@@ -647,3 +647,69 @@ export async function mentreLavoraAlTelefono(page: Page, persona: string): Promi
 		page.viewportSize()!.width
 	);
 }
+
+/**
+ * #398: la chiave che l'AI chiede, a tocchi (telefono): la carta arriva nel turno e il campo della chiave è in vista, non coperto dal campo della chat; la chiave si scrive e si salva
+ * con un tocco; i comandi della carta sono bersagli da toccare; la riga dice dove sta la chiave e la chiave non sta in nessun posto della pagina. Il lettore di schermo è nelle prove
+ * della tastiera (`tastiera-lettore.spec.ts`).
+ */
+export async function chiaveAlTelefono(page: Page, persona: string): Promise<void> {
+	const CHIAVE = 'sk_test_finta_398_telefono_4c7a19e2';
+	await page.goto('/');
+	await page.waitForSelector('#domanda');
+	await campo(page).fill('PROVA-CHIAVE: fai pagare la riparazione con la carta');
+	await page.getByRole('button', { name: 'Invia' }).tap();
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	if (
+		await cartella
+			.waitFor({ state: 'visible', timeout: 2000 })
+			.then(() => true)
+			.catch(() => false)
+	)
+		await cartella.getByRole('button', { name: 'Crea e comincia' }).tap();
+	const carta = page.locator('#turni .chiave:not(.chiave--via)');
+	await expect(carta).toBeVisible({ timeout: 15_000 });
+	const k = carta.getByLabel('La chiave STRIPE_SECRET_KEY');
+	await page.waitForTimeout(800); // la carta sale e la lista la porta in vista
+	// il campo della chiave sta nello schermo e non sotto il campo della chat; i comandi sono da toccare
+	const dove = await page.evaluate(() => {
+		const i = document.querySelector('.chiave:not(.chiave--via) input')!.getBoundingClientRect();
+		const c = document.querySelector('.conversazione__campo')!.getBoundingClientRect();
+		return {
+			sotto: i.bottom > c.top + 1 && i.top < c.bottom - 1,
+			dentro: i.top >= 0 && i.bottom <= innerHeight
+		};
+	});
+	expect(dove, 'il campo della chiave è in vista').toEqual({ sotto: false, dentro: true });
+	for (const b of [
+		carta.getByRole('button', { name: 'Mostra la chiave' }),
+		carta.getByRole('button', { name: 'Non ora' })
+	]) {
+		const r = (await b.boundingBox())!;
+		expect(r.height, 'bersaglio da toccare').toBeGreaterThanOrEqual(43);
+		expect(r.x + r.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+	}
+	await foto(page, persona, 'chiave-carta');
+	await k.fill(CHIAVE);
+	await expect(carta.getByRole('button', { name: 'Salva' })).toBeEnabled();
+	await carta.getByRole('button', { name: 'Salva' }).tap();
+	await expect(page.locator('#turni .chiave-riga')).toHaveText('STRIPE_SECRET_KEY salvata in .env');
+	await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 15_000 });
+	// la chiave non sta nella pagina, né nella memoria del browser, né nelle chiamate al computer finto
+	const tracce = await page.evaluate(
+		(v) =>
+			(
+				document.documentElement.outerHTML +
+				JSON.stringify({ ...localStorage }) +
+				JSON.stringify((window as unknown as { __chiamate: unknown }).__chiamate)
+			).includes(v),
+		CHIAVE
+	);
+	expect(tracce, 'la chiave è rimasta da qualche parte').toBe(false);
+	expect(
+		await page.evaluate(
+			() => document.documentElement.scrollWidth > document.documentElement.clientWidth
+		)
+	).toBe(false);
+	await foto(page, persona, 'chiave-salvata');
+}

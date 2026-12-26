@@ -6,6 +6,7 @@ import {
 	menuChiLavora,
 	domandaAlTelefono,
 	mentreLavoraAlTelefono,
+	chiaveAlTelefono,
 	erroriDellaPagina,
 	foto,
 	percorsoAlTelefono,
@@ -195,5 +196,17 @@ test('scrivere mentre l’AI lavora, a tocchi: «Ferma» c’è, il messaggio st
 	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
 	await computer(page, { cli: { claude: { installata: true, collegata: true } }, ritmo: 1500 });
 	await mentreLavoraAlTelefono(page, 'telefono-iphone');
+	expect(errori, 'errori della pagina').toEqual([]);
+});
+
+// #398: la chiave che l'AI chiede, a tocchi: la carta arriva nel turno, il campo della chiave è in vista, «Salva» con un tocco, e la chiave non sta nella pagina
+test('la chiave che l’AI chiede, a tocchi: la carta nel turno, il campo in vista, «Salva», e la chiave non resta nella pagina (iPhone)', async ({
+	page
+}) => {
+	test.setTimeout(60_000);
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => localStorage.setItem('reasonance.benvenuto', 'si'));
+	await computer(page, { cli: { claude: { installata: true, collegata: true } }, ritmo: 400 });
+	await chiaveAlTelefono(page, 'telefono-iphone');
 	expect(errori, 'errori della pagina').toEqual([]);
 });

@@ -1,0 +1,71 @@
+/* Chiave privata — .chiave (con .chiave__chi, .chiave__nome, .chiave__perche, .chiave__dove, .chiave__pozzo, .chiave__privata, .chiave__campo,
+   .chiave__mostra, .chiave__gia, .chiave__errore, .chiave__comandi, .chiave__nota) e la riga che resta, .chiave-riga (#398, percorso-v1.8.48)
+   Regola: quando l'AI chiede una chiave (lo strumento `ask_secret` di Reasonance) la richiesta sta nel turno, dove l'AI è arrivata, al posto del
+   passo in corso: una carta della famiglia della domanda dell'agente (#356, .turno__chiede: stessa carta, stessa sporgenza, l'ora in fondo a
+   destra). Sopra parla l'AI: chi chiede, il nome della variabile in carattere di codice, a che cosa serve, dove si trova (se l'ha detto). Sotto,
+   in un pozzetto col fondo del piano, c'è ciò che resta tuo: il lucchetto e una frase sola («Va solo nel file .env della cartella: Claude non la
+   vede»), il campo nascosto (lo stesso campo della chiave di Collega, `.conferma__campo` in monospazio), l'occhio per vederla, «Salva» e «Non ora».
+   Il pozzetto è ciò che dice, senza spiegarlo, che quel campo non è la chat: le parole dell'AI stanno sulla carta, la chiave in un posto a parte
+   (abbozzi A, B, C in `porting/chiavi-398/progresso.md`; scelto B). Dopo «Salva» o «Non ora» la carta se ne va e resta una riga del turno, nella
+   misura dell'esito: dove sta la chiave (mai il valore), o che non l'hai data. */
+
+.chiave { display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-carta); background: var(--c-superficie-alta); box-shadow: var(--ombra-carta); }
+.chiave__chi { color: var(--c-testo); text-wrap: pretty; }
+/* il nome della variabile: carattere dei nomi di file, su un chip col fondo del piano; non si spezza a metà se non serve (a capo intero) */
+.chiave__nome { display: inline; padding: 0 var(--s-1); border-radius: var(--r-chip); background: var(--c-fondo); color: var(--c-testo); overflow-wrap: normal; word-break: keep-all; box-decoration-break: clone; -webkit-box-decoration-break: clone; } /* v1.8.49 (m5): va a capo solo dopo «_» (<wbr> in chiavi.js), mai dentro una parola; il chip si ripete su ogni riga */
+.chiave__perche { color: var(--c-testo-2); text-wrap: pretty; }
+.chiave__dove { font-size: var(--testo-piccolo); color: var(--c-testo-3); text-wrap: pretty; }
+.chiave__dove .collegamento { overflow-wrap: anywhere; }
+
+/* il pozzetto: ciò che è tuo e non va all'AI */
+.chiave__pozzo { display: grid; gap: var(--s-2); margin-block-start: var(--s-1); padding: var(--s-3); border-radius: var(--r-comando); background: var(--c-fondo); }
+.chiave__privata { display: flex; align-items: flex-start; gap: var(--s-2); font-size: var(--testo-piccolo); color: var(--c-testo-2); text-wrap: pretty; }
+.chiave__privata > span, .chiave__errore p { text-wrap: balance; } /* la frase in due righe pari, non «… Claude non / la vede.» */
+.chiave__privata > .icona { flex: none; margin-block-start: calc((1lh - var(--icona)) / 2); color: var(--c-testo-3); }
+.chiave__campo { position: relative; }
+.chiave__campo > .conferma__campo { width: 100%; font-family: var(--font-file); font-size: var(--testo-piccolo); padding-inline-end: calc(var(--comando-altezza) + var(--s-2)); }
+.chiave__campo > .conferma__campo::placeholder { font-family: var(--font); color: var(--c-testo-3); } /* scelta: l'invito è una frase, non un codice (il valore, una volta incollato, resta in monospazio) */
+.chiave__campo > .conferma__campo[aria-invalid="true"] { border-color: var(--c-errore); }
+.chiave__mostra { position: absolute; inset-block: 0; inset-inline-end: var(--s-1); margin-block: auto; inline-size: calc(var(--comando-tocco) - 2 * var(--s-1)); block-size: calc(var(--comando-tocco) - 2 * var(--s-1)); min-block-size: 0; min-inline-size: 0; } /* dentro il bordo del campo, con l'aria intorno: acceso (il velo dell'accento) non tocca il bordo */
+@media (pointer: coarse) { /* al dito l'occhio resta di 44 px: il campo cresce di quanto serve perché l'occhio ci stia dentro con la sua aria */
+  .chiave__campo > .conferma__campo { min-block-size: calc(var(--bersaglio-tocco) + 2 * var(--s-1)); padding-inline-end: calc(var(--bersaglio-tocco) + var(--s-2)); }
+  .chiave__mostra { inline-size: var(--bersaglio-tocco); block-size: var(--bersaglio-tocco); }
+}
+.chiave__gia { font-size: var(--testo-piccolo); color: var(--c-testo); text-wrap: balance; } /* sotto il campo, sopra «Salva»: dice che cosa farà il comando */
+.chiave__attenzione { font-size: var(--testo-piccolo); color: var(--c-errore); text-wrap: balance; } /* .env già in git: l'avviso nel rosso delle frasi d'attenzione (.conferma__attenzione, «Una cartella eliminata non torna»), sotto il campo e sopra «Salva», prima del gesto */
+.chiave__gia[hidden], .chiave__errore[hidden] { display: none; }
+.chiave__errore { display: grid; gap: var(--s-1); font-size: var(--testo-piccolo); color: var(--c-errore); text-wrap: pretty; overflow: hidden; }
+.chiave__comandi { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.chiave__comandi > .comando { white-space: normal; text-align: start; }
+.chiave__nota { font-size: var(--testo-piccolo); color: var(--c-testo-3); }
+
+/* la riga che resta nel turno: la misura e il grigio dell'esito; il lucchetto dice che la chiave è al sicuro, il nome resta in codice */
+.chiave-riga { display: flex; align-items: flex-start; gap: var(--s-2); font-size: var(--testo-piccolo); color: var(--c-testo-2); }
+.chiave-riga > .icona { flex: none; margin-block-start: calc((1lh - var(--icona)) / 2); color: var(--c-testo-3); } /* il lucchetto resta accanto alla prima riga: la frase va a capo sotto di sé, non sotto il lucchetto */
+.chiave-riga > span { min-inline-size: 0; text-wrap: pretty; }
+.chiave-riga code { color: var(--c-testo); overflow-wrap: anywhere; }
+.chiave-riga__attenzione { color: var(--c-errore); } /* .env in git: dopo «Salva» la riga lo ricorda nel rosso dell'avviso */
+.chiave-riga--no { color: var(--c-testo-3); }
+.chiave-riga:focus { outline: 0; }
+.chiave-riga:focus-visible { outline: var(--anello) solid var(--c-accento); outline-offset: var(--anello-scarto); border-radius: var(--r-chip); }
+
+@media (forced-colors: active) {
+  .chiave { border: var(--filetto) solid var(--fc-bordo); box-shadow: none; }
+  .chiave__pozzo { border: var(--filetto) solid var(--fc-bordo); }
+  .chiave__nome { border: var(--filetto) solid var(--fc-bordo); }
+}
+
+/* v1.8.49 (m1): il punto iniziale di un nome di file («.env», «.gitignore») sta stretto contro le lettere. Azeret Mono gli dà una cella intera e
+   nella frase si leggeva «. env»: il nome resta nel carattere dei nomi di file (regola di --font-file), si stringe solo la cella del punto */
+.nome-file__punto { margin-inline: var(--punto-file-stretto); }
+.chiave-riga code, .chiave__gia code, .chiave__errore code, .chiave__attenzione code { overflow-wrap: normal; word-break: keep-all; }
+
+/* v1.8.49 (I2): la carta che si chiude. Un contenitore prende il suo posto, alto quanto lei, e si stringe fino alla riga mentre lei sfuma dentro di lui
+   (chiavi.js, chiudi): un movimento solo. Sporge come la carta, così la riga dentro sta dove starà dopo */
+.chiave-chiude { position: relative; overflow: hidden; margin-inline: calc(-1 * var(--s-2)); padding-inline: var(--s-2); max-inline-size: calc(var(--riga-fine-larghezza) + 2 * var(--s-2)); }
+.chiave--via { position: absolute; inset-block-start: 0; inset-inline: 0; margin: 0; max-inline-size: none; pointer-events: none; }
+
+/* v1.8.49 (I1): dove il pozzetto non ci sta sopra il campo della chat, finché la carta è aperta la linea non c'è (chiavi.js, mostraPozzo): il campo della
+   chiave, dove va il fuoco, resta in vista. Torna quando la carta si chiude */
+:root[data-chiave-aperta] .linea { display: none; }
+:root[data-chiave-stretta] .campo__riga > :is([data-allega], [data-detta]) { display: none; } /* solo dove nemmeno senza la linea il campo della chiave e i suoi comandi ci stanno (320×568 al 200%) */

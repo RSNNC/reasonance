@@ -70,6 +70,8 @@ export interface PuntoLinea {
 	/** Il giorno della richiesta («2026-11-27»), per raggruppare; assente senza l'ora. */
 	giorno?: string;
 	esito: EsitoPunto;
+	/** L'AI lavora e aspetta una chiave (#398): resta `in-corso`, e il punto aspetta come per la domanda dell'agente, con le sue parole («aspetta una chiave»). */
+	aspettaChiave?: true;
 	/** La scelta del modello con cui è partita la richiesta. */
 	scelta?: string;
 	/** Il modello che ha risposto davvero, come lo dice la CLI. */
@@ -175,6 +177,11 @@ export function linea(
 			}))
 		};
 		if (risposta) punto.risposta = risposta.id;
+		if (
+			esito === 'in-corso' &&
+			risposta?.blocks.some((b) => b.kind === 'chiave' && b.stato === 'aperta')
+		)
+			punto.aspettaChiave = true;
 		if (risposta?.senzaPunto) punto.perche = risposta.senzaPunto;
 		// il punto della risposta, o (mentre l'AI lavora) quello preso prima del turno, che la risposta ricorda solo a fine turno
 		const prima = r?.punto ?? (esito === 'in-corso' ? opzioni.puntoInCorso : undefined);

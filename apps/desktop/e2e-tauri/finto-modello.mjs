@@ -295,6 +295,22 @@ function paroleDellaDomanda(elementi, j, dopoLoStrumento) {
 	if (diceLaFrase(elementi, DOMANDA)) return TESTO_DOMANDA;
 	return null;
 }
+// La frase-spia PROVA-CHIAVE (#398): il «modello» chiama lo strumento `ask_secret` che Reasonance offre alle CLI (con il nome che quella CLI gli dà: Claude
+// `mcp__reasonance-browser__ask_secret`) e aspetta la persona; quando il risultato torna, dice in una riga che la chiave è nel `.env`. Senza lo strumento fra
+// quelli offerti (una chat senza cartella) non lo chiama.
+const CHIAVE = 'PROVA-CHIAVE';
+// Claude Code non mette sempre gli strumenti MCP fra quelli che manda: come per l'anteprima (`nomeAnteprima`), se non c'è il suo nome si usa quello di serie
+const strumentoChiave = (j) =>
+	nomiStrumenti(j).find((n) => n.endsWith('ask_secret')) ??
+	(nomiStrumenti(j).includes('Write') ? 'mcp__reasonance-browser__ask_secret' : undefined);
+const ARGOMENTI_CHIAVE = {
+	name: 'STRIPE_SECRET_KEY',
+	purpose: 'Serve per far pagare la riparazione con la carta, dal modulo di prenotazione.',
+	where: 'https://dashboard.stripe.com/apikeys'
+};
+const chiaviChieste = new Set();
+const TESTO_CHIAVE = 'Ho ricevuto la chiave: il programma la legge da .env.';
+
 /** Che cosa chiede lo strumento delle domande, nella forma di ciascuna CLI (la forma vera di `AskUserQuestion`). */
 const ARGOMENTI_DOMANDA = {
 	questions: [
@@ -407,7 +423,22 @@ function anthropic(res, j) {
 			],
 			true
 		);
-	const parole = j.stream ? paroleDellaDomanda(messaggi, j, giaFatto) : null;
+	// la chiave si chiede una volta sola per ogni richiesta della persona: una CLI che manda al «modello» più richieste con la stessa frase (una per il lavoro, altre per
+	// i suoi servizi) non deve far nascere due carte
+	const richiestaDellaChiave = JSON.stringify(ultimaDellaPersona(messaggi));
+	const chiave =
+		j.stream &&
+		!giaFatto &&
+		diceLaFrase(messaggi, CHIAVE) &&
+		!chiaviChieste.has(richiestaDellaChiave)
+			? strumentoChiave(j)
+			: undefined;
+	if (chiave) chiaviChieste.add(richiestaDellaChiave);
+	const parole = j.stream
+		? chiave === undefined && giaFatto && diceLaFrase(messaggi, CHIAVE) && strumentoChiave(j)
+			? TESTO_CHIAVE
+			: paroleDellaDomanda(messaggi, j, giaFatto)
+		: null;
 	const ripristino = j.stream && chiedeRipristino(messaggi);
 	const commit = j.stream && chiedeCommit(messaggi);
 	const sito = j.stream ? portaDelSito(messaggi) : null;
@@ -419,33 +450,41 @@ function anthropic(res, j) {
 		commit ||
 		sito ||
 		pagina ||
-		documento
+		documento ||
+		chiave
 	) {
-		const azioni = documento
-			? [{ nome: 'Bash', args: { command: COMANDO_DOCUMENTO, description: 'Write the sheet' } }]
-			: pagina
-				? [{ nome: 'Bash', args: { command: COMANDO_PAGINA, description: 'Write the page' } }]
-				: sito
-					? [
-							{
-								nome: 'Bash',
-								args: {
-									command: `python3 -m http.server ${sito}`,
-									description: 'Start a local server for the site',
-									run_in_background: true
+		const azioni = chiave
+			? [{ nome: chiave, args: ARGOMENTI_CHIAVE }]
+			: documento
+				? [{ nome: 'Bash', args: { command: COMANDO_DOCUMENTO, description: 'Write the sheet' } }]
+				: pagina
+					? [{ nome: 'Bash', args: { command: COMANDO_PAGINA, description: 'Write the page' } }]
+					: sito
+						? [
+								{
+									nome: 'Bash',
+									args: {
+										command: `python3 -m http.server ${sito}`,
+										description: 'Start a local server for the site',
+										run_in_background: true
+									}
 								}
-							}
-						]
-					: commit
-						? [{ nome: 'Bash', args: { command: COMANDO_COMMIT, description: 'Commit the work' } }]
-						: ripristino
+							]
+						: commit
 							? [
 									{
 										nome: 'Bash',
-										args: { command: COMANDO_RIPRISTINO, description: 'Rewrite the page' }
+										args: { command: COMANDO_COMMIT, description: 'Commit the work' }
 									}
 								]
-							: azioniPer(j);
+							: ripristino
+								? [
+										{
+											nome: 'Bash',
+											args: { command: COMANDO_RIPRISTINO, description: 'Rewrite the page' }
+										}
+									]
+								: azioniPer(j);
 		const eventi = [
 			{
 				type: 'message_start',

@@ -230,9 +230,26 @@ export function scende(nodo: Element): TransitionConfig {
  */
 export function passoVia(
 	nodo: Element,
-	{ subito = false, rapido = false }: { subito?: boolean; rapido?: boolean } = {}
+	{
+		subito = false,
+		rapido = false,
+		perLaChiave = false
+	}: { subito?: boolean; rapido?: boolean; perLaChiave?: boolean } = {}
 ): TransitionConfig {
 	// `rapido`: «Ferma e manda ora» (#396, `percorso-v1.8.47`: `fine(..., {rapido})`): il passo sfuma in `--t-rapido` e il turno nuovo non aspetta di più
+	// `perLaChiave` (#398, `percorso-v1.8.49`, m6): la carta di una chiave prende il posto del passo, che sfuma in `--t-breve` **fuori dal flusso**, sopra di lei, dove stava:
+	// la carta entra nello stesso momento e nessun fotogramma ha il turno vuoto (se il passo tenesse il suo posto, la carta salirebbe di colpo quando se ne va)
+	if (perLaChiave && nodo instanceof HTMLElement) {
+		Object.assign(nodo.style, {
+			position: 'absolute',
+			top: `${nodo.offsetTop}px`,
+			left: `${nodo.offsetLeft}px`,
+			width: `${nodo.offsetWidth}px`,
+			pointerEvents: 'none'
+		});
+		const cc = curva('--curva-sfuma-via', nodo);
+		return { duration: durata('--t-breve', nodo), css: (p) => `opacity: ${cc(p)};` };
+	}
 	const t = subito ? 0 : durata(rapido ? '--t-rapido' : '--t-uscita', nodo);
 	const c = curva('--curva-sfuma-via', nodo);
 	return {

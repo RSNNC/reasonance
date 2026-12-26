@@ -23,6 +23,7 @@
 @import './componenti/quota.css';
 @import './componenti/cambio.css';
 @import './componenti/mentre.css';
+@import './componenti/chiave.css';
 
 /* #383, interfaccia in inglese: l'ora ha «AM»/«PM» («12:27 PM» misura 52 px a 12 px, «10:42» ne misura 31) e non va mai a capo
    (`chat/ore.ts`), ma la colonna delle ore del disegno è larga 2,75 rem, fatta per «10:42». In inglese si allarga a 3,75 rem
@@ -47,6 +48,21 @@
 .menu__voce > .menu__nota[data-nota-chat] {
 	flex: 1 0 100%;
 	white-space: normal;
+}
+
+/* #398 (secondo giudizio, n1): il nome della variabile nella carta della chiave va a capo **intero** alla riga dopo quando ci sta in una riga, e si spezza dopo «_» solo
+   quando è più lungo della riga intera (prima, con `<wbr>` dopo ogni «_», si spezzava a metà anche a 390 px: «STRIPE_ / KEY»). Un blocco in linea va a capo come un pezzo solo; dentro
+   di lui, se non ci sta nemmeno in una riga, il taglio resta dopo «_». Da portare nel disegno (`chiave.css`, `.chiave__nome`). */
+.chiave__nome {
+	display: inline-block;
+	max-inline-size: 100%;
+	vertical-align: bottom;
+}
+
+/* #398: la linea e Allega/Detta tornano quando la carta della chiave si chiude (`aspetto/chiave.ts`, `ridaiLaLineaEIComandi`): senza l'ancoraggio dello scorrimento il turno non si sposta
+   della loro altezza in un fotogramma. */
+:root[data-chiave-chiude] :is(.app__corpo, #turni) {
+	overflow-anchor: none;
 }
 
 /* a P2: «Impostazioni» spento nel benvenuto: `.comando[disabled]` (0,2,0) vince su `.comando--discreto` e gli dava il bordo della

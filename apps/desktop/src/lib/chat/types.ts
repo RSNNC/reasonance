@@ -87,6 +87,41 @@ export interface QuestionUiBlock {
 	strumento?: string;
 }
 
+/**
+ * Come è finita una richiesta di chiave (#398): `aperta` aspetta la persona; `salvata` e `sostituita` hanno scritto il `.env`; `no` è «Non ora»;
+ * `ferma` è chiusa senza risposta («Ferma», la CLI che se n'è andata, l'app riaperta); `scaduta` ha passato i minuti.
+ */
+export type StatoChiave = 'aperta' | 'salvata' | 'sostituita' | 'no' | 'ferma' | 'scaduta';
+
+/**
+ * L'AI ha chiesto una chiave con lo strumento di Reasonance (`ask_secret`, #398): la richiesta sta nel turno come una carta con un campo privato, e dopo
+ * come una riga che dice dove sta la chiave. **Il valore non sta mai qui**: né nello stato, né nel file della chat, né nel registro. Il passo dello strumento
+ * (`ask_secret` nel flusso di ogni CLI) non diventa un blocco: la carta è questo.
+ */
+export interface ChiaveUiBlock {
+	kind: 'chiave';
+	id: string;
+	/** L'id della richiesta del lato Rust (`chiave-richiesta`): solo finché è aperta, serve a rispondere. */
+	richiesta?: string;
+	/** Il nome della variabile, come l'ha chiesto l'AI (`STRIPE_SECRET_KEY`). */
+	nome: string;
+	/** A che cosa serve, nelle parole dell'AI. */
+	scopo: string;
+	/** Dove si trova, se l'AI l'ha detto: un link `https://`. */
+	dove?: string;
+	/** Nel `.env` c'era già una variabile con questo nome: «Salva» la sostituisce. */
+	esiste: boolean;
+	/** `.env` è già in git: la carta lo dice prima di «Salva». */
+	tracciato: boolean;
+	/** Dopo quanti minuti senza risposta la richiesta si chiude da sé (la riga lo dice). */
+	minuti: number;
+	stato: StatoChiave;
+	/** Solo `salvata`: Reasonance ha aggiunto `.env` al `.gitignore` con questo salvataggio. */
+	ignorato?: true;
+	/** Quando è arrivata la richiesta (ms epoch). */
+	at: number;
+}
+
 /** Un'immagine già nell'archivio su disco (#308 P-03): al posto del base64, il riferimento al file
  *  (`<id chat>/<sha256>.<ext>`), che la UI legge solo quando la mostra. */
 export interface ImmagineArchiviata {
@@ -140,6 +175,7 @@ export type UiBlock =
 	| DiffUiBlock
 	| PermissionUiBlock
 	| QuestionUiBlock
+	| ChiaveUiBlock
 	| ImageUiBlock
 	| FileUiBlock
 	| PresoUiBlock;

@@ -292,13 +292,15 @@
 	}
 	/** Lo stato che il disegno scrive dopo il titolo («Il titolo · in corso»). */
 	const parolaDello = (p: PuntoLinea): string =>
-		p.esito === 'in-corso'
-			? m.linea_stato_in_corso()
-			: p.esito === 'fermato'
-				? m.linea_stato_fermato()
-				: p.esito === 'errore' || p.esito === 'accesso-perso'
-					? m.linea_stato_errore()
-					: '';
+		p.aspettaChiave
+			? m.chiave_linea_aspetta()
+			: p.esito === 'in-corso'
+				? m.linea_stato_in_corso()
+				: p.esito === 'fermato'
+					? m.linea_stato_fermato()
+					: p.esito === 'errore' || p.esito === 'accesso-perso'
+						? m.linea_stato_errore()
+						: '';
 
 	// ---------- Il testo sotto ogni punto: il titolo intero, o l'ora sola ----------
 	// (percorso-v1.8.6, `impagina`) Mai accorciato a parole e mai tre puntini. Nel disegno i punti sono tre per sempre; qui ne
@@ -384,7 +386,7 @@
 		const frasi = [
 			ora,
 			m.linea_segno_prima({ titolo: nomeDi(p.id) }),
-			stato[p.esito]?.() ?? '',
+			p.aspettaChiave ? m.chiave_linea_aspetta() : (stato[p.esito]?.() ?? ''),
 			p.cambio ? (frasePerIlCambio(p) ?? m.linea_segno_cambio()) : '',
 			p.tornato ? m.linea_segno_tornato() : '',
 			guardato === p.id ? m.linea_segno_guardato() : ''
@@ -836,7 +838,7 @@
 					data-punto={p.id}
 					data-segno={i + 1}
 					data-vivo={p.esito === 'in-corso' || p.esito === 'aspetta' || undefined}
-					data-aspetta={p.esito === 'aspetta' || undefined}
+					data-aspetta={p.esito === 'aspetta' || p.aspettaChiave || undefined}
 					data-errore={p.esito === 'errore' || p.esito === 'accesso-perso' || undefined}
 					data-senza-punto={p.senzaPunto || undefined}
 					data-fermato={p.esito === 'fermato' || undefined}

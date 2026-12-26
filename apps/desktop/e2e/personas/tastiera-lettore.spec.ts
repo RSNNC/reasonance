@@ -1777,3 +1777,68 @@ test('scrivere mentre l’AI lavora solo con la tastiera: «Ferma» si trova con
 	await expectNoPageA11yViolations(page);
 	expect(errori, 'errori della pagina').toEqual([]);
 });
+
+// #398: la chiave che l'AI chiede, solo con la tastiera e il lettore di schermo: l'annuncio all'arrivo (chi chiede, il nome, il motivo, dove va la chiave), il fuoco nel campo
+// della chiave, il campo che dice dove va la chiave a chi arriva da lì, l'avviso «già in Git» che Invio non salva ma dice, l'annuncio di chiave salvata, e il fuoco che torna al
+// campo della chat. Mai la chiave negli annunci.
+test('la chiave che l’AI chiede, solo con la tastiera: si sente la richiesta, il fuoco è nel campo, Invio salva, si sente dove sta la chiave', async ({
+	page
+}) => {
+	test.setTimeout(60_000);
+	const CHIAVE = 'sk_test_finta_398_tastiera_8d3e5a17';
+	const errori = erroriDellaPagina(page);
+	await page.addInitScript(() => {
+		localStorage.setItem('reasonance.benvenuto', 'si');
+		localStorage.setItem('reasonance-font-size', 'large');
+	});
+	await computer(page, { cli: { claude: { installata: true, collegata: true } }, ritmo: 300 });
+	await page.goto('/');
+	await campo(page).fill('PROVA-CHIAVE: fai pagare la riparazione con la carta');
+	await page.keyboard.press('Enter');
+	const cartella = page.getByRole('dialog', { name: 'Come chiamo la cartella?' });
+	if (
+		await cartella
+			.waitFor({ state: 'visible', timeout: 2000 })
+			.then(() => true)
+			.catch(() => false)
+	)
+		await page.keyboard.press('Enter');
+	const carta = page.locator('#turni .chiave:not(.chiave--via)');
+	await expect(carta).toBeVisible({ timeout: 15_000 });
+	// il fuoco va da solo nel campo della chiave, che dice a chi arriva da lì dove va la chiave
+	const k = carta.getByLabel('La chiave STRIPE_SECRET_KEY');
+	await expect(k).toBeFocused();
+	await expect(k).toHaveAccessibleDescription(
+		'Va solo nel file .env della cartella del progetto, non nella chat.'
+	);
+	// l'annuncio: chi chiede, che cosa, perché, e dove va la chiave
+	await expect(
+		page.locator('[aria-live]').filter({ hasText: 'ti chiede una chiave: STRIPE_SECRET_KEY' })
+	).toHaveCount(1);
+	await expect(page.locator('body')).toContainText(
+		'Va solo nel file .env della cartella del progetto, non nella chat.'
+	);
+	await expectNoPageA11yViolations(page);
+	await foto(page, PERSONA, 'chiave-carta');
+	// la chiave si scrive e Invio salva (non occorre cercare «Salva»)
+	await page.keyboard.type(CHIAVE);
+	await page.keyboard.press('Enter');
+	await expect(page.locator('#turni .chiave-riga')).toHaveText('STRIPE_SECRET_KEY salvata in .env');
+	// si sente che è salvata e che l'AI riprende, e non si sente la chiave
+	await expect(
+		page
+			.locator('[aria-live]')
+			.filter({ hasText: 'STRIPE_SECRET_KEY salvata in .env. Claude riprende.' })
+	).toHaveCount(1);
+	// il fuoco era nella carta: va al campo della chat, non cade sulla pagina
+	await expect(campo(page)).toBeFocused();
+	await expect(conversazione(page)).toHaveAttribute('aria-busy', 'false', { timeout: 15_000 });
+	const tracce = await page.evaluate(
+		(v) => (document.documentElement.outerHTML + JSON.stringify({ ...localStorage })).includes(v),
+		CHIAVE
+	);
+	expect(tracce, 'la chiave è rimasta nella pagina o nella memoria').toBe(false);
+	await avvisiNonCopronoLeTestate(page);
+	await foto(page, PERSONA, 'chiave-salvata');
+	expect(errori, 'errori della pagina').toEqual([]);
+});

@@ -41,7 +41,7 @@
 	} from '../../chat/turno.svelte';
 	import { mettiProgetto } from '../../file/contesto';
 	import { mostraNellaCartella } from '../../file/apri';
-	import { durata, ridotto, scendiIn, tieniInFondo } from '../../aspetto/movimento';
+	import { durata, ridotto, scendiIn, scorriDi, tieniInFondo } from '../../aspetto/movimento';
 	import { annuncia } from '../../annunci.svelte';
 	import { arrivoDellaCasa, primaVolta } from '../../aspetto/arrivo';
 	import {
@@ -634,7 +634,7 @@
 	 * sotto di lui. Con il testo al 200% la domanda in cima lasciava le ore della linea tagliate a metà dal campo (giudizio di
 	 * «Guarda com'era», importante 4): si scorre quanto basta perché la linea finisca sopra il campo.
 	 */
-	function sopraIlCampo(corpo: HTMLElement): void {
+	function sopraIlCampo(corpo: HTMLElement, animato = false): void {
 		const linea = corpo.querySelector<HTMLElement>('section.linea');
 		const campo = corpo.querySelector<HTMLElement>('.conversazione__campo');
 		if (!linea || !campo || !linea.offsetParent) return;
@@ -650,7 +650,9 @@
 					domanda.getBoundingClientRect().bottom - corpo.getBoundingClientRect().top - riga
 				)
 			: sotto;
-		corpo.scrollTop += Math.min(sotto, concesso);
+		// a turno finito la finestra scende col tempo e la curva di ciò che è arrivato (n2 di #398): saltare di centinaia di pixel in un fotogramma non si capisce
+		if (animato) scorriDi(corpo, Math.min(sotto, concesso));
+		else corpo.scrollTop += Math.min(sotto, concesso);
 	}
 	$effect(() => {
 		if (turno.version >= 0) tornaInFondo();
@@ -681,7 +683,7 @@
 				requestAnimationFrame(() => {
 					if (!lista || inCasa || getComputedStyle(lista).overflowY !== 'visible') return;
 					const corpo = lista.closest<HTMLElement>('.app__corpo');
-					if (corpo) sopraIlCampo(corpo);
+					if (corpo) sopraIlCampo(corpo, true);
 				})
 			);
 		eraInCorso = s;
@@ -1278,6 +1280,8 @@
 				soloSfuma={!!t.domanda && t.domanda.id === turno.passaggioDomanda}
 				senzaAnnuncioDelRimasto={turno.fermatoPerMandaOra(t.risposta?.id)}
 				onPausa={turno.pausa}
+				onSalvaChiave={turno.salvaLaChiave}
+				onNonOraChiave={turno.nonOraPerLaChiave}
 				{onFile}
 				{onAnteprima}
 				onCopia={() => t.risposta && turno.copia(t.risposta)}
@@ -1520,6 +1524,7 @@
 		nomeAi={turno.ai.nome}
 		onFerma={turno.ferma}
 		rispondeA={turno.domandaInSospeso ? turno.ai.nome : ''}
+		perLaChiave={!!turno.chiaveAperta}
 		canAttach={turno.canAttach}
 		canAttachPdf={turno.canAttachPdf}
 		valoreIniziale={initialDraft}

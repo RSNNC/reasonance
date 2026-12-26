@@ -52,6 +52,7 @@
 	import SchedaErrore from './SchedaErrore.svelte';
 	import MessaggioInAttesa from './MessaggioInAttesa.svelte';
 	import MessaggioPreso from './MessaggioPreso.svelte';
+	import ChiaveRichiesta from './ChiaveRichiesta.svelte';
 	import type { MessaggioInAttesa as InAttesaDelTurno } from '../../chat/turno.svelte';
 	import { m } from '../../paraglide/messages.js';
 	import { SEGNO, dividi } from '../Frase.svelte';
@@ -93,6 +94,8 @@
 		soloSfuma = false,
 		senzaAnnuncioDelRimasto = false,
 		onPausa,
+		onSalvaChiave,
+		onNonOraChiave,
 		onFile,
 		onAnteprima,
 		onCopia,
@@ -177,6 +180,9 @@
 		/** L'esito di questo turno lo ha scritto «Ferma e manda ora»: l'annuncio dice «Fermato dopo N secondi» e il messaggio che parte, e non anche ciò che resta dei file. */
 		senzaAnnuncioDelRimasto?: boolean;
 		onPausa?: (() => void) | undefined;
+		/** «Salva» della carta di una chiave che l'AI chiede (#398): il valore va al lato Rust, nel `.env`. Lancia se non riesce. */
+		onSalvaChiave?: ((id: string, valore: string) => Promise<void>) | undefined;
+		onNonOraChiave?: ((id: string) => Promise<void>) | undefined;
 		onFile?: ((percorso: string, riga?: number) => void) | undefined;
 		onAnteprima?: (() => void) | undefined;
 		onCopia?: (() => void) | undefined;
@@ -221,6 +227,17 @@
 	const lista = $derived(passiDi(blocchi));
 	const ultimoPasso = $derived(lista.at(-1));
 	const ragiona = $derived(inCorso && blocchi.at(-1)?.kind === 'thinking');
+	/**
+	 * Le chiavi che l'AI ha chiesto in questo turno (#398). Una carta alla volta: la prima aperta si vede, le altre aspettano la loro volta. Mentre una carta è aperta il
+	 * passo in corso non c'è (la carta prende il suo posto); quando si chiude il passo torna **sotto** la riga della chiave, non sopra (m5 del disegno: il turno ha
+	 * una riga che ricorda dove sta la chiave, e ciò che l'AI fa dopo viene dopo).
+	 */
+	const chiavi = $derived(
+		blocchi.filter((b): b is Extract<UiBlock, { kind: 'chiave' }> => b.kind === 'chiave')
+	);
+	const chiaveInVista = $derived(chiavi.find((b) => b.stato === 'aperta'));
+	const chiaveAperta = $derived(!!chiaveInVista);
+	const conChiavi = $derived(chiavi.length > 0);
 	/**
 	 * I messaggi che la persona ha scritto mentre l'AI lavorava e l'AI ha letto (#396): stanno sotto la domanda del turno, con gli allegati che portavano (i blocchi
 	 * `image` e `file` che li seguono nella risposta). Nella storia hanno il posto in cui sono entrati; qui stanno insieme, come nel disegno.
@@ -549,34 +566,7 @@
 		/>
 	{/each}
 
-	{#if inCorso}
-		<div
-			class="passo"
-			data-in-pausa={inPausa || undefined}
-			data-presa={inPresa || undefined}
-			out:passoVia={{ subito: errori.length > 0, rapido: passaggioRapido }}
-			onoutrostart={() => (passoInUscita = true)}
-			onoutroend={() => (passoInUscita = false)}
-		>
-			<p class="passo__frase">
-				<span data-testo>{frasePasso}</span>
-				{#if tempoPasso}<span class="passo__tempo">{tempoPasso}</span>{/if}{@render oraDelTurno(
-					true
-				)}
-			</p>
-			<div class="passo__comandi">
-				<button
-					type="button"
-					class="comando comando--discreto"
-					aria-pressed={inPausa}
-					onclick={onPausa}
-					><Icona nome={inPausa ? 'riprendi' : 'pausa'} /><span
-						>{inPausa ? m.conversazione_turno_riprendi() : m.conversazione_turno_pausa()}</span
-					></button
-				>{@render oraDelTurno()}
-			</div>
-		</div>
-	{/if}
+	{@render passoInCorso(false)}
 
 	{#each attese as a (a.id)}
 		<MessaggioInAttesa
@@ -606,6 +596,18 @@
 			{:else}
 				<div class="turno__risposta"><Testo blocco={b} inArrivo={inCorso} /></div>
 			{/if}
+		{:else if b.kind === 'chiave'}
+			<!-- la chiave che l'AI chiede (#398): la carta con il campo privato, poi la riga che dice dove sta. Una carta alla volta -->
+			{#if b.stato !== 'aperta' || b.id === chiaveInVista?.id}
+				<ChiaveRichiesta
+					blocco={b}
+					{nomeAi}
+					ora={oraDelTurno}
+					onSalva={onSalvaChiave}
+					onNonOra={onNonOraChiave}
+					{onAnnuncia}
+				/>
+			{/if}
 		{:else if b.kind === 'permission'}
 			{@const [prima, dopo] = dividi(
 				m.conversazione_turno_permesso({ nome: nomeAi, strumento: SEGNO })
@@ -615,6 +617,8 @@
 			</p>
 		{/if}
 	{/each}
+
+	{@render passoInCorso(true)}
 
 	{#if conFile}
 		<div class="turno__file" use:arriva={dopoIlPasso}>
@@ -926,6 +930,41 @@
 		{/if}
 	{/if}
 </li>
+
+{#snippet passoInCorso(sotto: boolean)}
+	{#if inCorso && !chiaveAperta && conChiavi === sotto}
+		<div
+			class="passo"
+			data-in-pausa={inPausa || undefined}
+			data-presa={inPresa || undefined}
+			out:passoVia={{
+				subito: errori.length > 0,
+				rapido: passaggioRapido,
+				perLaChiave: chiaveAperta
+			}}
+			onoutrostart={() => (passoInUscita = true)}
+			onoutroend={() => (passoInUscita = false)}
+		>
+			<p class="passo__frase">
+				<span data-testo>{frasePasso}</span>
+				{#if tempoPasso}<span class="passo__tempo">{tempoPasso}</span>{/if}{@render oraDelTurno(
+					true
+				)}
+			</p>
+			<div class="passo__comandi">
+				<button
+					type="button"
+					class="comando comando--discreto"
+					aria-pressed={inPausa}
+					onclick={onPausa}
+					><Icona nome={inPausa ? 'riprendi' : 'pausa'} /><span
+						>{inPausa ? m.conversazione_turno_riprendi() : m.conversazione_turno_pausa()}</span
+					></button
+				>{@render oraDelTurno()}
+			</div>
+		</div>
+	{/if}
+{/snippet}
 
 <!-- L'ora del turno, in fondo al blocco (turno.css, `.ora`). Nel turno in corso porta «adesso» (nell'accento); `nelTesto` è la copia che
      sta in fondo alla frase del passo al telefono (due `<time>` nel markup, uno solo si vede e uno solo si sente: `.ora--testo`). -->

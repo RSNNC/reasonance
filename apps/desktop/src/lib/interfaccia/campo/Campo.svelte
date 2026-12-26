@@ -27,6 +27,7 @@
 		modo = 'after-turn',
 		nomeAi = '',
 		rispondeA = '',
+		perLaChiave = false,
 		canAttach = true,
 		canAttachPdf = false,
 		valoreIniziale = '',
@@ -52,6 +53,8 @@
 		nomeAi?: string;
 		/** L'AI ha fatto una domanda e aspetta (#356): il nome di chi chiede. Il campo diventa «Rispondi a Claude». */
 		rispondeA?: string;
+		/** L'AI aspetta una chiave (#398): la chiave va nel riquadro della richiesta, non nel campo, e l'invito lo dice (parole 11). */
+		perLaChiave?: boolean;
 		canAttach?: boolean;
 		canAttachPdf?: boolean;
 		valoreIniziale?: string;
@@ -170,26 +173,28 @@
 	const segnaposto = $derived(
 		domanda.dettando
 			? m.campo_segnaposto_dettando()
-			: rispondeA
-				? /^a/i.test(rispondeA)
-					? m.campo_segnaposto_rispondi_ad({ nome: rispondeA })
-					: m.campo_segnaposto_rispondi_a({ nome: rispondeA })
-				: parti.length === 1
-					? m.campo_segnaposto_una_parte()
-					: parti.length > 1
-						? m.campo_segnaposto_parti({ n: parti.length })
-						: lavora && nomeAi
-							? // mentre l'AI lavora l'invito dice che cosa farà di ciò che si scrive adesso (#396); tornato il campo di prima quando il turno finisce
-								modo === 'next-step'
-								? m.campo_segnaposto_fine_passo({ nome: nomeAi })
-								: modo === 'immediate'
-									? m.campo_segnaposto_subito({ nome: nomeAi })
-									: m.chat_attesa_fine_lavoro({ nome: nomeAi })
-							: inCasa
-								? m.campo_segnaposto_casa()
-								: soloCartella
-									? m.campo_segnaposto_chat_cartella()
-									: m.campo_segnaposto_chat()
+			: perLaChiave
+				? m.chiave_invito_campo()
+				: rispondeA
+					? /^a/i.test(rispondeA)
+						? m.campo_segnaposto_rispondi_ad({ nome: rispondeA })
+						: m.campo_segnaposto_rispondi_a({ nome: rispondeA })
+					: parti.length === 1
+						? m.campo_segnaposto_una_parte()
+						: parti.length > 1
+							? m.campo_segnaposto_parti({ n: parti.length })
+							: lavora && nomeAi
+								? // mentre l'AI lavora l'invito dice che cosa farà di ciò che si scrive adesso (#396); tornato il campo di prima quando il turno finisce
+									modo === 'next-step'
+									? m.campo_segnaposto_fine_passo({ nome: nomeAi })
+									: modo === 'immediate'
+										? m.campo_segnaposto_subito({ nome: nomeAi })
+										: m.chat_attesa_fine_lavoro({ nome: nomeAi })
+								: inCasa
+									? m.campo_segnaposto_casa()
+									: soloCartella
+										? m.campo_segnaposto_chat_cartella()
+										: m.campo_segnaposto_chat()
 	);
 	const allegati = $derived(domanda.immagini.length + domanda.documenti.length);
 	/** Le immagini allegate che il motore non sa disegnare. */
@@ -301,6 +306,7 @@
 			<button
 				type="button"
 				class="comando comando--discreto comando--icona"
+				data-allega
 				aria-label={m.campo_allega_aria()}
 				title={m.campo_allega()}
 				onclick={() => scelta?.click()}><Icona nome="graffetta" /></button
@@ -308,6 +314,7 @@
 			<button
 				type="button"
 				class="comando comando--discreto comando--icona"
+				data-detta
 				aria-label={domanda.dettando
 					? m.campo_ferma_dettatura()
 					: domanda.modelloDettatura

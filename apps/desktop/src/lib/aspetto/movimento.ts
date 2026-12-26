@@ -191,3 +191,25 @@ export function scendiIn(el: HTMLElement, ms: number): void {
 	};
 	requestAnimationFrame(passo);
 }
+
+/**
+ * Scorre `el` di `delta` pixel in `--t-entrata` con `--curva-entrata`, invece di saltare (n2 del secondo giudizio di #398: all'arrivo di «Fatto», dove scorre la colonna intera, la
+ * finestra saltava di 476 px in un fotogramma). Non oltre il fondo; con meno movimento, di colpo. Torna quando ha finito.
+ */
+export function scorriDi(el: HTMLElement, delta: number): void {
+	const da = el.scrollTop;
+	const a = Math.max(0, Math.min(da + delta, el.scrollHeight - el.clientHeight));
+	const ms = durata('--t-entrata', el);
+	if (ridotto() || ms <= 0 || Math.abs(a - da) < 24) {
+		el.scrollTop = a;
+		return;
+	}
+	const c = curva('--curva-entrata', el);
+	const t0 = performance.now();
+	const passo = () => {
+		const p = Math.min(1, (performance.now() - t0) / ms);
+		el.scrollTop = da + (a - da) * c(p);
+		if (p < 1) requestAnimationFrame(passo);
+	};
+	requestAnimationFrame(passo);
+}

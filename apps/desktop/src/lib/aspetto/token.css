@@ -29,6 +29,7 @@
   /* ── Caratteri ─────────────────────────────────────────────────────────── */
   --font: "DM Sans", sans-serif; /* fonte: base, DM Sans misurato in R04 (Frame.io, superficie di lavoro: 1.00 del testo); OFL, scaricato in caratteri/ */
   --font-file: "Azeret Mono", monospace; /* fonte: base, Azeret Mono misurato in R13 (Framer); scelta: solo per nomi di file e indirizzi, minuscolo, mai etichette — chi lavora deve leggere il nome vero del file (persona esperta, P6) */
+  --punto-file-stretto: -0.3ch; /* scelta (v1.8.49, #398 m1): quanto si stringe la cella del punto iniziale di un nome di file in Azeret Mono («.env» si leggeva «. env»): tre decimi di cella per lato, provato reso a 1440 e a 390; il nome resta in monospazio */
 
   /* scala del testo in rem: cresce con il testo dell'app (fino al 200%, D2) */
   --testo-minimo: 0.75rem;   /* 12 px: ore e note sotto i segni */
