@@ -22,7 +22,7 @@
 		ridaiLaLineaEIComandi,
 		ripassa
 	} from '../../aspetto/chiave';
-	import { indirizzoInParole } from '../../chat/chiave';
+	import { indirizzoInParole, tipoDiErrore } from '../../chat/chiave';
 	import { apriNelBrowser } from '../../chat/markdown';
 	import type { ChiaveUiBlock } from '../../chat/types';
 	import { SEGNI, pezzi } from '../Frase.svelte';
@@ -64,6 +64,8 @@
 	let visto = $state(false);
 	let salvando = $state(false);
 	let errore = $state(false);
+	/** Quale frase dice l'errore: ognuno dei casi ha la sua (la scrittura che non riesce, il valore che un `.env` non può tenere, il `.env` con un apice aperto). */
+	let tipoErrore = $state<'valore' | 'apice' | 'scrittura'>('scrittura');
 	let erroreEl = $state<HTMLElement>();
 	/** Dopo un errore di scrittura «Salva» diventa «Riprova». */
 	let riprova = $state(false);
@@ -138,7 +140,8 @@
 		try {
 			await onSalva?.(blocco.id, campo.value);
 			// il blocco è chiuso: `$effect` qui sotto chiude la carta
-		} catch {
+		} catch (e) {
+			tipoErrore = tipoDiErrore(e);
 			// la cartella non si lascia scrivere: la chiave resta nel campo, «Salva» diventa «Riprova» (la richiesta resta aperta nel lato Rust)
 			errore = true;
 			riprova = true;
@@ -273,11 +276,13 @@
 		data-chiave-riga={stato}
 	>
 		{#if salvata}<Icona nome="lucchetto" />{/if}<span
-			>{#if stato === 'salvata' && (tracciato || blocco.nonIgnorato)}{@const [prima, coda] = m
+			>{#if stato === 'salvata' && tracciato}{@const [prima, coda] = m
 					.chiave_salvata_tracciato({ nome_chiave: NOME, env: ENV, attenzione: SEGNI[2] })
 					.split(SEGNI[2])}{@render frase(prima ?? '')}<span class="chiave-riga__attenzione"
 					>{coda}</span
-				>{:else if stato === 'salvata' && blocco.ignorato}{@render frase(
+				>{:else if stato === 'salvata' && blocco.nonIgnorato}{@render frase(
+					m.chiave_salvata_non_ignorato({ nome_chiave: NOME, env: ENV, gitignore: GITIGNORE })
+				)}{:else if stato === 'salvata' && blocco.ignorato}{@render frase(
 					m.chiave_salvata_gitignore({ nome_chiave: NOME, env: ENV, gitignore: GITIGNORE })
 				)}{:else if stato === 'salvata'}{@render frase(
 					m.chiave_salvata({ nome_chiave: NOME, env: ENV })
@@ -373,7 +378,15 @@
 					hidden={!errore}
 					bind:this={erroreEl}
 				>
-					{#if errore}<p>{@render frase(m.chiave_errore({ env: ENV }))}</p>{/if}
+					{#if errore}<p>
+							{@render frase(
+								tipoErrore === 'valore'
+									? m.chiave_errore_valore({ env: ENV })
+									: tipoErrore === 'apice'
+										? m.chiave_errore_apice({ env: ENV })
+										: m.chiave_errore({ env: ENV })
+							)}
+						</p>{/if}
 				</div>
 				<div class="chiave__comandi">
 					{#snippet salva()}

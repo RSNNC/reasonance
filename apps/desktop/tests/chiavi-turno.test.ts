@@ -213,6 +213,16 @@ test('il .gitignore che non si è potuto aggiornare lo dice nella riga (come `.e
 	expect(chiavi(turno)[0]).toMatchObject({ stato: 'salvata', nonIgnorato: true });
 });
 
+test('il .gitignore non aggiornato si annuncia con la sua frase', async () => {
+	const { turno } = await nuovo();
+	richiestaArrivata(richiesta({ id: 'r-git-annuncio' }));
+	rispostaRust = () => Promise.resolve({ ignorato_ora: false, non_ignorato: true });
+	await turno.salvaLaChiave(chiavi(turno)[0]!.id, 'sk_test_finta_398');
+	expect(turno.annunci.map((a) => a.testo)).toContain(
+		'STRIPE_SECRET_KEY salvata in .env. Non sono riuscito ad aggiungere .env a .gitignore. La chiave potrebbe finire in un commit. Claude riprende.'
+	);
+});
+
 test('la chiusura dal lato Rust chiude la carta, con il motivo', async () => {
 	const { turno } = await nuovo();
 	richiestaArrivata(richiesta({ id: 'r-scaduta' }));

@@ -5,6 +5,7 @@ import {
 	chiaviAperte,
 	eLaRichiestaDiUnaChiave,
 	indirizzoInParole,
+	tipoDiErrore,
 	statoDellaChiusura,
 	statoDopoIlSalvataggio,
 	type RichiestaChiave
@@ -222,6 +223,33 @@ describe('le parole: il valore non ha un posto nelle frasi', () => {
 			m.chiave_annuncio_scaduta({ nome: 'Claude', nome_chiave: 'K', minuti: 25 })
 		];
 		for (const f of frasi) expect(f).not.toMatch(/\{|\}|sk_/);
+	});
+	test('le tre frasi dei casi limite (27/12): ognuna dice il suo caso, e nessuna è «chiave_errore»', () => {
+		const env = '.env';
+		const valore = m.chiave_errore_valore({ env });
+		const apice = m.chiave_errore_apice({ env });
+		const nonIgnorato = m.chiave_salvata_non_ignorato({
+			nome_chiave: 'K',
+			env,
+			gitignore: '.gitignore'
+		});
+		expect(valore).toBe(
+			'Non posso salvare questa chiave in un file .env senza alterarne alcuni caratteri. È ancora nel campo.'
+		);
+		expect(apice).toBe(
+			'Non ho salvato la chiave né modificato .env. Nel file c’è un valore senza virgoletta di chiusura. La chiave è ancora nel campo.'
+		);
+		expect(nonIgnorato).toBe(
+			'K salvata in .env. Non sono riuscito ad aggiungere .env a .gitignore. La chiave potrebbe finire in un commit.'
+		);
+		expect(m.chiave_annuncio_salvata_non_ignorato({ nome: 'Claude', nome_chiave: 'K' })).toContain(
+			'La chiave potrebbe finire in un commit. Claude riprende.'
+		);
+		for (const f of [valore, apice, nonIgnorato]) expect(f).not.toBe(m.chiave_errore({ env }));
+		// i due errori e la scrittura che non riesce per altro: ognuno la sua frase
+		expect(tipoDiErrore('value-not-writable')).toBe('valore');
+		expect(tipoDiErrore('env-unclosed-quote')).toBe('apice');
+		expect(tipoDiErrore('Permission denied (os error 13)')).toBe('scrittura');
 	});
 	test('la frase della scadenza dice i minuti che passa l’app', () => {
 		expect(m.chiave_annuncio_scaduta({ nome: 'Claude', nome_chiave: 'K', minuti: 25 })).toBe(

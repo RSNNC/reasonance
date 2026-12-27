@@ -1602,5 +1602,9 @@
 	"chiave_annuncio_sostituita": "{nome_chiave} sostituita in .env. {nome} riprende.",
 	"chiave_annuncio_non_data": "Non hai dato {nome_chiave}. {nome} continua senza.",
 	"chiave_annuncio_ferma": "{nome_chiave} non salvata.",
-	"chiave_annuncio_scaduta": "Nessuna risposta in {minuti} minuti. {nome} continua senza {nome_chiave}."
+	"chiave_annuncio_scaduta": "Nessuna risposta in {minuti} minuti. {nome} continua senza {nome_chiave}.",
+	"chiave_errore_valore": "Non posso salvare questa chiave in un file {env} senza alterarne alcuni caratteri. È ancora nel campo.",
+	"chiave_salvata_non_ignorato": "{nome_chiave} salvata in {env}. Non sono riuscito ad aggiungere {env} a {gitignore}. La chiave potrebbe finire in un commit.",
+	"chiave_annuncio_salvata_non_ignorato": "{nome_chiave} salvata in .env. Non sono riuscito ad aggiungere .env a .gitignore. La chiave potrebbe finire in un commit. {nome} riprende.",
+	"chiave_errore_apice": "Non ho salvato la chiave né modificato {env}. Nel file c’è un valore senza virgoletta di chiusura. La chiave è ancora nel campo."
 }

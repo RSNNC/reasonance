@@ -461,3 +461,55 @@ test('gli annunci della richiesta non attaccano la frase dell’AI alla carta (m
 	expect(detto).toContain('ti chiede una chiave: STRIPE_SECRET_KEY');
 	expect(detto).not.toMatch(/\.Claude ti chiede/);
 });
+
+// I tre casi limite (27/12, parole 23-25): ognuno ha la sua frase, non «Non sono riuscito a salvare la chiave in .env. È ancora nel campo.»
+const FRASE_DI_SCRITTURA = 'Non sono riuscito a salvare la chiave in .env. È ancora nel campo.';
+
+test('un valore che un .env non può tenere senza cambiarlo: la sua frase, la chiave resta nel campo', async ({
+	page
+}) => {
+	await apri(page, claude({ rifiuta: 'valore' }));
+	await chiedi(page);
+	await campoChiave(page).fill(CHIAVE);
+	await salva(page).click();
+	const errore = carta(page).getByRole('alert');
+	await expect(errore).toHaveText(
+		'Non posso salvare questa chiave in un file .env senza alterarne alcuni caratteri. È ancora nel campo.'
+	);
+	await expect(errore).not.toHaveText(FRASE_DI_SCRITTURA);
+	await expect(campoChiave(page)).toHaveValue(CHIAVE);
+	expect(await envFinto(page)).toEqual({});
+});
+
+test('un .env con un apice che non si chiude: la sua frase, il file non si tocca, la chiave resta nel campo', async ({
+	page
+}) => {
+	await apri(page, claude({ rifiuta: 'apice' }));
+	await chiedi(page);
+	await campoChiave(page).fill(CHIAVE);
+	await salva(page).click();
+	const errore = carta(page).getByRole('alert');
+	await expect(errore).toHaveText(
+		'Non ho salvato la chiave né modificato .env. Nel file c’è un valore senza virgoletta di chiusura. La chiave è ancora nel campo.'
+	);
+	await expect(errore).not.toHaveText(FRASE_DI_SCRITTURA);
+	await expect(campoChiave(page)).toHaveValue(CHIAVE);
+	expect(await envFinto(page)).toEqual({});
+});
+
+test('il .gitignore che non si è potuto aggiornare: la riga dice che la chiave potrebbe finire in un commit, e lo sente anche il lettore', async ({
+	page
+}) => {
+	await apri(page, claude({ nonIgnorato: true }));
+	await chiedi(page);
+	await campoChiave(page).fill(CHIAVE);
+	await salva(page).click();
+	await expect(riga(page)).toHaveText(
+		'STRIPE_SECRET_KEY salvata in .env. Non sono riuscito ad aggiungere .env a .gitignore. La chiave potrebbe finire in un commit.'
+	);
+	await expect(page.locator('body')).toContainText(
+		'STRIPE_SECRET_KEY salvata in .env. Non sono riuscito ad aggiungere .env a .gitignore. La chiave potrebbe finire in un commit. Claude riprende.'
+	);
+	expect(await envFinto(page)).toEqual({ STRIPE_SECRET_KEY: CHIAVE });
+	await finisce(page);
+});

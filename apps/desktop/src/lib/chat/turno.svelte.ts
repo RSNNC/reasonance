@@ -2175,11 +2175,13 @@ export class Turno {
 		const p = { nome, nome_chiave: b.nome };
 		switch (stato) {
 			case 'salvata':
-				return b.tracciato || b.nonIgnorato
+				return b.tracciato
 					? m.chiave_annuncio_salvata_tracciato(p)
-					: b.ignorato
-						? m.chiave_annuncio_salvata_gitignore(p)
-						: m.chiave_annuncio_salvata(p);
+					: b.nonIgnorato
+						? m.chiave_annuncio_salvata_non_ignorato(p)
+						: b.ignorato
+							? m.chiave_annuncio_salvata_gitignore(p)
+							: m.chiave_annuncio_salvata(p);
 			case 'sostituita':
 				return m.chiave_annuncio_sostituita(p);
 			case 'no':

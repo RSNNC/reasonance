@@ -247,6 +247,10 @@ pub async fn chiave_rispondi(
 
 /// L'errore di `chiave_rispondi` per una richiesta che non c'è più (scaduta, la CLI se n'è andata, già risposta): un codice, non una frase, perché la pagina lo riconosce (`chat/chiave.ts`).
 pub const RICHIESTA_CHIUSA: &str = "request-closed";
+/// Il valore non si può scrivere in un `.env` senza cambiarlo (Node e python-dotenv lo leggerebbero diverso): la carta ha la sua frase, la chiave resta nel campo.
+pub const VALORE_NON_SCRIVIBILE: &str = "value-not-writable";
+/// Il `.env` ha un valore fra apici che non si chiude: il file non si tocca, e la carta ha la sua frase.
+pub const APICE_APERTO: &str = "env-unclosed-quote";
 
 /// La risposta, senza la finestra (le prove la chiamano da qui). **La richiesta si toglie dalla mappa prima di scrivere**: la scadenza dei 25
 /// minuti e la chat che finisce non possono più chiuderla a metà (né il `.env` si scrive per una richiesta che non c'è più). Se la scrittura
@@ -333,7 +337,7 @@ fn valore_per_il_file(v: &str) -> Result<String, String> {
 	if !ambiguo && !v.contains('"') && !v.contains('\\') {
 		return Ok(format!("\"{v}\""));
 	}
-	Err("questo valore non si può scrivere in un .env senza cambiarlo".into())
+	Err(VALORE_NON_SCRIVIBILE.into())
 }
 
 /// Una riga `NOME=…` (anche con `export`): il nome, se c'è.
@@ -390,7 +394,7 @@ fn env_con(prima: &str, nome: &str, valore: &str) -> Result<String, String> {
 		if nome_assegnato(r).is_some() {
 			let fine = ultima_riga_del_valore(&righe, i);
 			if nome_assegnato(r) == Some(nome) {
-				let fine = fine.ok_or("il .env ha un valore fra apici che non si chiude: non lo tocco")?;
+				let fine = fine.ok_or(APICE_APERTO)?;
 				if !messa {
 					fuori.push(riga.clone());
 					messa = true;
@@ -751,7 +755,7 @@ mod tests {
 		let prima = "PEM=\"-----BEGIN\nK=finta\n-----END\"\nK=vecchia\n";
 		assert_eq!(env_con(prima, "K", "n").unwrap(), "PEM=\"-----BEGIN\nK=finta\n-----END\"\nK=n\n");
 		// l'apice che non chiude mai: il file non si tocca
-		assert!(env_con("K=\"aperto\nsenza fine\n", "K", "n").is_err());
+		assert_eq!(env_con("K=\"aperto\nsenza fine\n", "K", "n").err().as_deref(), Some(APICE_APERTO));
 		// `export` e `\"` dentro il valore
 		assert_eq!(env_con("export K=\"a \\\" b\nc\"\nQ=1", "K", "n").unwrap(), "K=n\nQ=1\n");
 	}
@@ -820,10 +824,24 @@ mod tests {
 		let d = cartella();
 		let _rx = attesa_di_prova("r-valore", "chat-valore", &d, "K");
 		let e = rispondi("r-valore", Some("a\\\\b${X}".into()), false).await.err().unwrap();
-		assert!(e.contains("senza cambiarlo") && !e.contains("${X}"), "l'errore non porta il valore: {e}");
+		assert_eq!(e, VALORE_NON_SCRIVIBILE, "un codice, mai il valore");
 		assert!(stato().lock().unwrap().attese.contains_key("r-valore"));
 		assert!(!d.join(".env").exists());
 		stato().lock().unwrap().attese.remove("r-valore");
+		std::fs::remove_dir_all(d).unwrap();
+	}
+
+	#[tokio::test]
+	async fn un_env_con_un_apice_che_non_chiude_non_si_tocca_e_la_richiesta_resta_aperta() {
+		let d = cartella();
+		let prima = "A=1\nK=\"aperto\nsenza fine\n";
+		std::fs::write(d.join(".env"), prima).unwrap();
+		let _rx = attesa_di_prova("r-apice", "chat-apice", &d, "K");
+		let e = rispondi("r-apice", Some("sk_test_finta_398".into()), false).await.err().unwrap();
+		assert_eq!(e, APICE_APERTO);
+		assert_eq!(std::fs::read_to_string(d.join(".env")).unwrap(), prima, "il file non si tocca");
+		assert!(stato().lock().unwrap().attese.contains_key("r-apice"));
+		stato().lock().unwrap().attese.remove("r-apice");
 		std::fs::remove_dir_all(d).unwrap();
 	}
 

@@ -11,6 +11,21 @@ import type { ChiaveUiBlock, StatoChiave, UiBlock } from './types';
 /** L'errore di `chiave_rispondi` per una richiesta che non c'è più (`chiavi::RICHIESTA_CHIUSA`). */
 export const RICHIESTA_CHIUSA = 'request-closed';
 
+/** Il valore non si può scrivere in un `.env` senza cambiarlo (`chiavi::VALORE_NON_SCRIVIBILE`): la carta ha la sua frase. */
+export const VALORE_NON_SCRIVIBILE = 'value-not-writable';
+/** Il `.env` ha un valore fra apici che non si chiude (`chiavi::APICE_APERTO`): il file non si è toccato, e la carta ha la sua frase. */
+export const APICE_APERTO = 'env-unclosed-quote';
+
+/** Quale frase dice un errore di `chiave_rispondi`: i due casi che hanno la loro, e la scrittura che non riesce per qualunque altra ragione. */
+export function tipoDiErrore(e: unknown): 'valore' | 'apice' | 'scrittura' {
+	const t = String(e);
+	return t.includes(VALORE_NON_SCRIVIBILE)
+		? 'valore'
+		: t.includes(APICE_APERTO)
+			? 'apice'
+			: 'scrittura';
+}
+
 /** Il nome dello strumento, com'è nel lato Rust (`chiavi::STRUMENTO`). */
 export const STRUMENTO_CHIAVI = 'ask_secret';
 

@@ -85,6 +85,10 @@ export interface ChiaviFinte {
 	 * turno arriva **prima** del comando, come con un'AI veloce (giornata tipo, 27/12). La carta deve chiudersi «salvata», non «non salvata».
 	 */
 	rispostaLentaMs?: number;
+	/** Il primo «Salva» fallisce con l'errore che dice il lato Rust (`chiavi::VALORE_NON_SCRIVIBILE`, `chiavi::APICE_APERTO`): la richiesta resta aperta, la carta ha la sua frase. */
+	rifiuta?: 'valore' | 'apice';
+	/** Il `.gitignore` non si è potuto aggiornare, a `.env` scritto (`non_ignorato`). */
+	nonIgnorato?: boolean;
 	/** Dopo quanti minuti la richiesta si chiude da sé (di serie 25). */
 	minuti?: number;
 }
@@ -1898,6 +1902,12 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 								return Promise.resolve({ ignorato_ora: false });
 							}
 							const valore = typeof args.valore === 'string' ? args.valore.trim() : '';
+							if (valore && c.chiavi?.rifiuta && !r.errore) {
+								r.errore = true;
+								return Promise.reject(
+									c.chiavi.rifiuta === 'valore' ? 'value-not-writable' : 'env-unclosed-quote'
+								);
+							}
 							if (valore && c.chiavi?.erroreAllaPrima && !r.errore) {
 								r.errore = true;
 								return Promise.reject('Permission denied (os error 13)');
@@ -1906,7 +1916,10 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							if (valore) (w.__envFinto as Record<string, string>)[r.nome] = valore;
 							const esito = valore ? 'salvata' : 'non-ora';
 							if (turni[r.sid]) recita(r.sid, r.canale, r.resto(esito), false, turni[r.sid]!.coda);
-							const risposta = { ignorato_ora: !!valore && c.chiavi?.ignorato === true };
+							const risposta = {
+								ignorato_ora: !!valore && c.chiavi?.ignorato === true,
+								non_ignorato: !!valore && c.chiavi?.nonIgnorato === true
+							};
 							return c.chiavi?.rispostaLentaMs
 								? new Promise((ok) =>
 										window.setTimeout(() => ok(risposta), c.chiavi!.rispostaLentaMs)
