@@ -485,6 +485,8 @@ export class Turno {
 	 */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna, non stato dell'interfaccia
 	#chiaviInRisposta = new Set<string>();
+	/** La CLI con cui è partito il turno in corso (non quella del menu adesso: si può cambiare mentre lavora): è lei che dà la chiave di processo provvisoria (#398). */
+	#cliDelTurno: string | null = null;
 	/** L'id del messaggio con cui è cominciato il turno di adesso: i messaggi in attesa stanno sotto di lui (#396). */
 	#domandaDelTurno: string | undefined;
 	/** «Ferma e manda ora» ha scelto questo messaggio: appena il turno è fermato parte lui (#396). */
@@ -2145,9 +2147,7 @@ export class Turno {
 		const sua = !!this.#lastSessionId && r.sessione === this.#lastSessionId;
 		// un'altra sessione solo per la chiave di processo provvisoria di Codex, opencode e Antigravity (la chat conosce l'id vero), e solo mentre questa chat lavora
 		const provvisoria =
-			!sua &&
-			(this.streaming || this.#avvioInCorso) &&
-			haLaChiaveProvvisoria(cliDellaScelta(this.selezione));
+			!sua && (this.streaming || this.#avvioInCorso) && haLaChiaveProvvisoria(this.#cliDelTurno);
 		if (!sua && !provvisoria) return false;
 		const risposta = this.#ensureAssistant();
 		if (risposta.blocks.some((b) => b.kind === 'chiave' && b.richiesta === r.id)) return true;
@@ -2183,7 +2183,9 @@ export class Turno {
 							? m.chiave_annuncio_salvata_gitignore(p)
 							: m.chiave_annuncio_salvata(p);
 			case 'sostituita':
-				return m.chiave_annuncio_sostituita(p);
+				return b.nonIgnorato
+					? m.chiave_annuncio_sostituita_non_ignorato(p)
+					: m.chiave_annuncio_sostituita(p);
 			case 'no':
 				return m.chiave_annuncio_non_data(p);
 			case 'scaduta':
@@ -2242,6 +2244,9 @@ export class Turno {
 			// la richiesta non c'è più (scaduta, la CLI se n'è andata) o il turno è finito: non c'è nessuno che aspetti, e la carta non resta lì con un errore che non si può
 			// riparare. Resta aperta solo per un errore di scrittura vero su una richiesta ancora aperta
 			if (!this.streaming || String(e).includes(RICHIESTA_CHIUSA)) {
+				// la richiesta può essere tornata al suo posto nel lato Rust (la scrittura non è riuscita): si chiude anche lì, o la CLI aspetta 25 minuti. Se non c'è più, l'errore non conta
+				if (b.richiesta)
+					void rispondiAlleChiavi(b.richiesta, { fermata: true }).catch(() => undefined);
 				this.#chiudiChiave(b, 'ferma');
 				return;
 			}
@@ -2925,6 +2930,7 @@ export class Turno {
 				await p.adapter.stop(this.#lastSessionId).catch(() => {});
 			this.#lastSessionId = sessioneDelTurno;
 			this.#chiaveSessione = chiave;
+			this.#cliDelTurno = cliDellaScelta(sel) ?? null;
 			const lastSessionId = sessioneDelTurno;
 			inInvio = true;
 			this.#sendInCorso = true;

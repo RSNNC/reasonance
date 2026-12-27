@@ -218,6 +218,7 @@ describe('le parole: il valore non ha un posto nelle frasi', () => {
 			m.chiave_annuncio_salvata_gitignore({ nome: 'Claude', nome_chiave: 'K' }),
 			m.chiave_annuncio_salvata_tracciato({ nome: 'Claude', nome_chiave: 'K' }),
 			m.chiave_annuncio_sostituita({ nome: 'Claude', nome_chiave: 'K' }),
+			m.chiave_annuncio_sostituita_non_ignorato({ nome: 'Claude', nome_chiave: 'K' }),
 			m.chiave_annuncio_non_data({ nome: 'Claude', nome_chiave: 'K' }),
 			m.chiave_annuncio_ferma({ nome_chiave: 'K' }),
 			m.chiave_annuncio_scaduta({ nome: 'Claude', nome_chiave: 'K', minuti: 25 })
@@ -228,10 +229,18 @@ describe('le parole: il valore non ha un posto nelle frasi', () => {
 		const env = '.env';
 		const valore = m.chiave_errore_valore({ env });
 		const apice = m.chiave_errore_apice({ env });
+		// `attenzione` è il segno che dice alla carta dove comincia la parte in rosso: nel testo non si vede
 		const nonIgnorato = m.chiave_salvata_non_ignorato({
 			nome_chiave: 'K',
 			env,
-			gitignore: '.gitignore'
+			gitignore: '.gitignore',
+			attenzione: ''
+		});
+		const sostituitaNonIgnorato = m.chiave_sostituita_non_ignorato({
+			nome_chiave: 'K',
+			env,
+			gitignore: '.gitignore',
+			attenzione: ''
 		});
 		expect(valore).toBe(
 			'Non posso salvare questa chiave in un file .env senza alterarne alcuni caratteri. È ancora nel campo.'
@@ -245,7 +254,15 @@ describe('le parole: il valore non ha un posto nelle frasi', () => {
 		expect(m.chiave_annuncio_salvata_non_ignorato({ nome: 'Claude', nome_chiave: 'K' })).toContain(
 			'La chiave potrebbe finire in un commit. Claude riprende.'
 		);
-		for (const f of [valore, apice, nonIgnorato]) expect(f).not.toBe(m.chiave_errore({ env }));
+		// la chiave sostituita con il `.gitignore` che non si è potuto aggiornare dice lo stesso rischio, in ogni sua forma (2º giro, 27/12)
+		expect(sostituitaNonIgnorato).toBe(
+			'K sostituita in .env. Non sono riuscito ad aggiungere .env a .gitignore. La chiave potrebbe finire in un commit.'
+		);
+		expect(m.chiave_annuncio_sostituita_non_ignorato({ nome: 'Claude', nome_chiave: 'K' })).toBe(
+			'K sostituita in .env. Non sono riuscito ad aggiungere .env a .gitignore. La chiave potrebbe finire in un commit. Claude riprende.'
+		);
+		for (const f of [valore, apice, nonIgnorato, sostituitaNonIgnorato])
+			expect(f).not.toBe(m.chiave_errore({ env }));
 		// i due errori e la scrittura che non riesce per altro: ognuno la sua frase
 		expect(tipoDiErrore('value-not-writable')).toBe('valore');
 		expect(tipoDiErrore('env-unclosed-quote')).toBe('apice');

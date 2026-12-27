@@ -10,6 +10,7 @@ import { ascoltaLeChiavi, chiusuraArrivata, richiestaArrivata } from '../src/lib
 import type { RichiestaChiave } from '../src/lib/chat/chiave';
 import type { ChiaveUiBlock } from '../src/lib/chat/types';
 import { preferences } from '../src/lib/preferences.svelte';
+import type { ModelSelection } from '../src/lib/chat/modelSelection';
 
 // La chiave che l'AI chiede (#398), provata senza la schermata: il turno che prende la carta, la chiude quando la CLI se ne va (e lo dice al lato Rust), non la lascia
 // ferma dopo un salvataggio che non può riuscire, e non prende la carta di un'altra chat.
@@ -180,7 +181,29 @@ test('«Salva» a turno finito: la carta si chiude anche se l’errore è un alt
 	expect(chiavi(turno)[0]?.stato).toBe('ferma');
 });
 
-test('un errore di scrittura vero su una richiesta ancora aperta: la carta resta aperta e l’errore arriva alla carta', async () => {
+test('«Salva» che non riesce a turno finito: la carta si chiude e la richiesta si chiude anche dal lato Rust (che l’aveva rimessa in attesa)', async () => {
+	const { turno, trasporto } = await nuovo();
+	richiestaArrivata(richiesta({ id: 'r-dopo-rust' }));
+	const b = chiavi(turno)[0]!;
+	let fallisci!: () => void;
+	rispostaRust = (args) =>
+		args?.fermata
+			? Promise.resolve(null)
+			: new Promise((_, no) => (fallisci = () => no('Permission denied')));
+	const salvando = turno.salvaLaChiave(b.id, 'sk_test_finta_398');
+	await vi.waitFor(() => expect(fallisci).toBeTypeOf('function'));
+	trasporto.manda(fine());
+	await attesa();
+	fallisci();
+	await salvando;
+	expect(chiavi(turno)[0]?.stato).toBe('ferma');
+	// la carta è chiusa: la CLI non deve aspettare 25 minuti una risposta che nessuno può più dare
+	await vi.waitFor(() =>
+		expect(perId('r-dopo-rust')).toContainEqual({ id: 'r-dopo-rust', fermata: true })
+	);
+});
+
+test('un errore di scrittura vero su una richiesta ancora aperta: la carta resta aperta e l’errore arriva alla carta (e la richiesta non si chiude)', async () => {
 	const { turno } = await nuovo();
 	richiestaArrivata(richiesta({ id: 'r-errore' }));
 	rispostaRust = () => Promise.reject('Permission denied (os error 13)');
@@ -188,6 +211,8 @@ test('un errore di scrittura vero su una richiesta ancora aperta: la carta resta
 		'Permission denied (os error 13)'
 	);
 	expect(chiavi(turno)[0]?.stato).toBe('aperta');
+	await attesa(20);
+	expect(perId('r-errore').filter((a) => a?.fermata)).toEqual([]);
 });
 
 test('il turno finisce prima della risposta del comando: la chiave salvata si chiude «salvata»', async () => {
@@ -223,9 +248,89 @@ test('il .gitignore non aggiornato si annuncia con la sua frase', async () => {
 	);
 });
 
+test('la chiave sostituita con il .gitignore non aggiornato: la riga e l’annuncio dicono il rischio', async () => {
+	const { turno } = await nuovo();
+	richiestaArrivata(richiesta({ id: 'r-sostituita-git', esiste: true }));
+	rispostaRust = () => Promise.resolve({ ignorato_ora: false, non_ignorato: true });
+	await turno.salvaLaChiave(chiavi(turno)[0]!.id, 'sk_test_finta_398');
+	expect(chiavi(turno)[0]).toMatchObject({ stato: 'sostituita', nonIgnorato: true });
+	expect(turno.annunci.map((a) => a.testo)).toContain(
+		'STRIPE_SECRET_KEY sostituita in .env. Non sono riuscito ad aggiungere .env a .gitignore. La chiave potrebbe finire in un commit. Claude riprende.'
+	);
+});
+
 test('la chiusura dal lato Rust chiude la carta, con il motivo', async () => {
 	const { turno } = await nuovo();
 	richiestaArrivata(richiesta({ id: 'r-scaduta' }));
 	chiusuraArrivata({ id: 'r-scaduta', motivo: 'scaduta' });
 	expect(chiavi(turno)[0]?.stato).toBe('scaduta');
+});
+
+// ---------- Secondo giro di revisione (27/12) ----------
+
+test('una richiesta che il bus butta (nessuna chat, la chat se ne va, 30 secondi) si chiude anche dal lato Rust', async () => {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	const nonPrende = { richiesta: () => false, chiusa: () => {} };
+	const prende = { richiesta: () => true, chiusa: () => {} };
+	// nessuna chat lavora: nessuno la prende
+	richiestaArrivata(richiesta({ id: 'bus-senza-chat', sessione: 'sess-di-A' }));
+	await vi.waitFor(() =>
+		expect(perId('bus-senza-chat')).toEqual([{ id: 'bus-senza-chat', fermata: true }])
+	);
+	// una chat lavora ma non la prende, poi se ne va
+	const smettiA = ascoltaLeChiavi(nonPrende);
+	richiestaArrivata(richiesta({ id: 'bus-aspetta', sessione: 'sess-di-A' }));
+	expect(perId('bus-aspetta'), 'finché la chat lavora aspetta').toEqual([]);
+	smettiA();
+	await vi.waitFor(() =>
+		expect(perId('bus-aspetta')).toEqual([{ id: 'bus-aspetta', fermata: true }])
+	);
+	// passano 30 secondi e arriva una chat nuova
+	const smettiC = ascoltaLeChiavi(nonPrende);
+	richiestaArrivata(richiesta({ id: 'bus-scade', sessione: 'sess-di-A' }));
+	vi.setSystemTime(Date.now() + 31_000);
+	const smettiD = ascoltaLeChiavi(prende);
+	try {
+		await vi.waitFor(() =>
+			expect(perId('bus-scade')).toEqual([{ id: 'bus-scade', fermata: true }])
+		);
+	} finally {
+		smettiC();
+		smettiD();
+	}
+});
+
+test('una richiesta che una chat prende non si chiude dal bus', async () => {
+	const { turno } = await nuovo();
+	richiestaArrivata(richiesta({ id: 'bus-presa' }));
+	expect(chiavi(turno)).toHaveLength(1);
+	await attesa(20);
+	expect(perId('bus-presa')).toEqual([]);
+});
+
+/** Una chat che ha mandato un turno con questa scelta: l'AI di quel turno, non quella che il menu dice poi. */
+async function nuovoCon(scelta: ModelSelection) {
+	const trasporto = new Trasporto();
+	const turno = new Turno({ adapter: trasporto, chatKey: 'chat-prova', modelSel: scelta });
+	stacca = turno.ascolta();
+	await turno.invia('Fai pagare con la carta');
+	return { turno, trasporto };
+}
+
+test('la chiave di processo provvisoria si decide dalla CLI del turno mandato: un turno di Codex la prende anche se il menu poi dice Claude', async () => {
+	const { turno } = await nuovoCon({ channel: 'cli', cli: 'codex', model: 'gpt-5.5' });
+	// con un id di processo che non è quello che la chat conosce: è così per Codex
+	richiestaArrivata(richiesta({ id: 'cod-1', sessione: 'processo-di-codex' }));
+	expect(chiavi(turno)).toHaveLength(1);
+	// la persona sposta il menu (la scelta di adesso non è più quella del turno che gira)
+	turno.chosenModelId = 'sub:default';
+	richiestaArrivata(richiesta({ id: 'cod-2', sessione: 'processo-di-codex' }));
+	expect(chiavi(turno), 'la seconda è dello stesso turno').toHaveLength(2);
+});
+
+test('un turno di Claude non prende la richiesta di un altro processo, anche se il menu dice Codex', async () => {
+	const { turno } = await nuovo();
+	turno.chosenModelId = 'cli:codex:gpt-5.5';
+	richiestaArrivata(richiesta({ id: 'cla-1', sessione: 'processo-di-un-altro' }));
+	expect(chiavi(turno)).toHaveLength(0);
 });

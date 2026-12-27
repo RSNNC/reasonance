@@ -1604,7 +1604,9 @@
 	"chiave_annuncio_ferma": "{nome_chiave} wasn’t saved.",
 	"chiave_annuncio_scaduta": "No reply in {minuti} minutes. {nome} will continue without {nome_chiave}.",
 	"chiave_errore_valore": "I can’t save this key in a {env} file without changing some of its characters. It’s still in the field.",
-	"chiave_salvata_non_ignorato": "{nome_chiave} saved in {env}. I couldn’t add {env} to {gitignore}. The key could end up in a commit.",
+	"chiave_salvata_non_ignorato": "{nome_chiave} saved in {env}. {attenzione}I couldn’t add {env} to {gitignore}. The key could end up in a commit.",
 	"chiave_annuncio_salvata_non_ignorato": "{nome_chiave} saved in .env. I couldn’t add .env to .gitignore. The key could end up in a commit. {nome} is back at work.",
-	"chiave_errore_apice": "I didn’t save the key or change {env}. A value in the file is missing its closing quote. The key is still in the field."
+	"chiave_errore_apice": "I didn’t save the key or change {env}. A value in the file is missing its closing quote. The key is still in the field.",
+	"chiave_sostituita_non_ignorato": "{nome_chiave} replaced in {env}. {attenzione}I couldn’t add {env} to {gitignore}. The key could end up in a commit.",
+	"chiave_annuncio_sostituita_non_ignorato": "{nome_chiave} replaced in .env. I couldn’t add .env to .gitignore. The key could end up in a commit. {nome} is back at work."
 }

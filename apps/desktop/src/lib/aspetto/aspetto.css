@@ -65,7 +65,9 @@
 	overflow-anchor: none;
 }
 
-/* #398 (giudizio dell'app, m1): al testo grande l'invito del campo della chiave non ci sta tutto; si vede che è tagliato (puntini) invece di fermarsi a metà parola. */
+/* #398 (giudizio dell'app, m1): al testo grande l'invito del campo della chiave non ci sta tutto. I puntini li dà `input[placeholder]` (campo.css) a campo senza fuoco; col fuoco
+   (la carta arriva così) Chromium non li dipinge e taglia l'invito, e lo stile non lo cambia (provato: `puntini-invito` nelle prove del 27/12). Questa regola vale dove il browser
+   dipinge i puntini sul segnaposto. */
 .chiave__campo > .conferma__campo::placeholder {
 	text-overflow: ellipsis;
 }

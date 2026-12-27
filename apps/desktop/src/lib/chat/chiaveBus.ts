@@ -22,14 +22,24 @@ const inAttesa = new Map<string, { r: RichiestaChiave; quando: number }>();
 const ATTESA_MASSIMA_MS = 30_000;
 let partito = false;
 
+/** Una richiesta che la pagina butta va chiusa anche dal lato Rust: se no la CLI aspetta 25 minuti una persona che non c'è. Un errore (la richiesta non c'è più) non conta. */
+function chiudiNelLatoRust(id: string): void {
+	void rispondiAlleChiavi(id, { fermata: true }).catch(() => undefined);
+}
+
 function pulisci(adesso = Date.now()): void {
-	for (const [id, x] of inAttesa) if (adesso - x.quando > ATTESA_MASSIMA_MS) inAttesa.delete(id);
+	for (const [id, x] of inAttesa)
+		if (adesso - x.quando > ATTESA_MASSIMA_MS) {
+			inAttesa.delete(id);
+			chiudiNelLatoRust(id);
+		}
 }
 
 function offri(r: RichiestaChiave): void {
 	// nessuna chat sta lavorando: la richiesta non è di nessuno, e non resta per la prossima (una carta di una chat non compare mai in un'altra)
 	if (ascoltatori.size === 0) {
 		inAttesa.delete(r.id);
+		chiudiNelLatoRust(r.id);
 		return;
 	}
 	for (const a of ascoltatori)
@@ -70,7 +80,11 @@ export function ascoltaLeChiavi(a: AscoltatoreDiChiavi): () => void {
 	return () => {
 		ascoltatori.delete(a);
 		// l'ultima chat che lavorava se n'è andata: ciò che aspettava non è più di nessuno
-		if (ascoltatori.size === 0) inAttesa.clear();
+		if (ascoltatori.size === 0) {
+			const ids = [...inAttesa.keys()];
+			inAttesa.clear();
+			for (const id of ids) chiudiNelLatoRust(id);
+		}
 	};
 }
 

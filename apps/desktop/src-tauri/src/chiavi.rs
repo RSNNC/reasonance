@@ -330,7 +330,8 @@ fn valore_per_il_file(v: &str) -> Result<String, String> {
 	if v.chars().all(semplice) {
 		return Ok(v.to_string());
 	}
-	let ambiguo = v.contains('\r') || v.contains("${") || v.contains("\\\\") || v.contains('\0');
+	// un `\` subito prima dell'apice che chiude (`K='abc\'`) è un apice escapato per Node e python-dotenv: il valore resterebbe aperto
+	let ambiguo = v.contains('\r') || v.contains("${") || v.contains("\\\\") || v.contains('\0') || v.ends_with('\\');
 	if !ambiguo && !v.contains('\'') {
 		return Ok(format!("'{v}'"));
 	}
@@ -573,7 +574,7 @@ mod tests {
 		// a capo veri dentro gli apici singoli (una chiave PEM), mai `\n` da leggere come due segni
 		assert_eq!(valore_per_il_file("-----BEGIN\nAB\n-----END").unwrap(), "'-----BEGIN\nAB\n-----END'");
 		// dove Node e python-dotenv non possono leggere lo stesso valore, non si scrive
-		for v in ["a\\\\b", "a${X}b", "l'a\"b", "a\\'b", "a\rb"] {
+		for v in ["a\\\\b", "a${X}b", "l'a\"b", "a\\'b", "a\rb", "abc\\", "p4ss w\\"] {
 			assert!(valore_per_il_file(v).is_err(), "{v:?} non si può scrivere senza cambiarlo");
 		}
 	}
@@ -795,6 +796,17 @@ mod tests {
 				assert_eq!(j["K"], v, "python-dotenv legge un'altra cosa da {testo:?}");
 				assert_eq!(j["Z"], "dopo");
 			}
+		}
+		// il perché del rifiuto di un valore che finisce con `\`: scritto fra apici, `K='abc\'` Node lo legge giusto ma python-dotenv no (per lui `\'` è un apice escapato, l'apice di chiusura non c'è:
+		// la riga non si legge e la chiave sparisce, e con un'altra riga con apici sotto si porta via anche quelle). Un file solo per tutti i programmi: si rifiuta
+		assert!(valore_per_il_file("abc\\").is_err());
+		let file = d.join(".env.barra");
+		std::fs::write(&file, "K='abc\\'\nZ=dopo\nQ='x'\n").unwrap();
+		let f = file.to_string_lossy().to_string();
+		if python {
+			let o = programma("python3", &["-c", "import dotenv,json,sys;print(json.dumps(dotenv.dotenv_values(sys.argv[1]),ensure_ascii=False))", &f]).unwrap();
+			let j: Value = serde_json::from_slice(&o.stdout).unwrap();
+			assert_ne!(j["K"], "abc\\", "python-dotenv leggerebbe il valore giusto: il rifiuto non servirebbe");
 		}
 		std::fs::remove_dir_all(d).unwrap();
 	}

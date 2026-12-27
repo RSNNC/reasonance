@@ -462,6 +462,23 @@ test('gli annunci della richiesta non attaccano la frase dell’AI alla carta (m
 	expect(detto).not.toMatch(/\.Claude ti chiede/);
 });
 
+/** Con un valore che il `.env` non può tenere ritentare fallirebbe di nuovo: il comando non dice «Riprova», non parte (nemmeno con Invio) e torna quando il campo cambia. */
+async function ritentareNonServe(page: Page): Promise<void> {
+	await expect(carta(page).getByRole('button', { name: 'Riprova' })).toHaveCount(0);
+	await expect(salva(page)).toHaveText('Salva');
+	await expect(salva(page)).toBeDisabled();
+	const prima = (await chiamate(page, 'chiave_rispondi')).length;
+	await campoChiave(page).press('Enter');
+	await page.waitForTimeout(300);
+	expect(
+		(await chiamate(page, 'chiave_rispondi')).length,
+		'Invio non ripete lo stesso valore'
+	).toBe(prima);
+	await campoChiave(page).press('End');
+	await campoChiave(page).pressSequentially('x');
+	await expect(salva(page)).toBeEnabled();
+}
+
 // I tre casi limite (27/12, parole 23-25): ognuno ha la sua frase, non «Non sono riuscito a salvare la chiave in .env. È ancora nel campo.»
 const FRASE_DI_SCRITTURA = 'Non sono riuscito a salvare la chiave in .env. È ancora nel campo.';
 
@@ -479,6 +496,7 @@ test('un valore che un .env non può tenere senza cambiarlo: la sua frase, la ch
 	await expect(errore).not.toHaveText(FRASE_DI_SCRITTURA);
 	await expect(campoChiave(page)).toHaveValue(CHIAVE);
 	expect(await envFinto(page)).toEqual({});
+	await ritentareNonServe(page);
 });
 
 test('un .env con un apice che non si chiude: la sua frase, il file non si tocca, la chiave resta nel campo', async ({
@@ -495,6 +513,10 @@ test('un .env con un apice che non si chiude: la sua frase, il file non si tocca
 	await expect(errore).not.toHaveText(FRASE_DI_SCRITTURA);
 	await expect(campoChiave(page)).toHaveValue(CHIAVE);
 	expect(await envFinto(page)).toEqual({});
+	// chi sistema il file può salvare di nuovo: il comando è «Salva» (non «Riprova») e resta attivo
+	await expect(carta(page).getByRole('button', { name: 'Riprova' })).toHaveCount(0);
+	await expect(salva(page)).toHaveText('Salva');
+	await expect(salva(page)).toBeEnabled();
 });
 
 test('il .gitignore che non si è potuto aggiornare: la riga dice che la chiave potrebbe finire in un commit, e lo sente anche il lettore', async ({
@@ -509,6 +531,40 @@ test('il .gitignore che non si è potuto aggiornare: la riga dice che la chiave 
 	);
 	await expect(page.locator('body')).toContainText(
 		'STRIPE_SECRET_KEY salvata in .env. Non sono riuscito ad aggiungere .env a .gitignore. La chiave potrebbe finire in un commit. Claude riprende.'
+	);
+	await expect(riga(page).locator('.chiave-riga__attenzione')).toHaveText(
+		'Non sono riuscito ad aggiungere .env a .gitignore. La chiave potrebbe finire in un commit.'
+	);
+	expect(await envFinto(page)).toEqual({ STRIPE_SECRET_KEY: CHIAVE });
+	await finisce(page);
+});
+
+test('la chiave sostituita con il .gitignore che non si è potuto aggiornare: lo stesso rischio, nella riga in rosso e per il lettore (2º giro, 27/12)', async ({
+	page
+}) => {
+	await apri(page, claude({ esiste: true, nonIgnorato: true }));
+	await chiedi(page);
+	await campoChiave(page).fill(CHIAVE);
+	await salva(page).click();
+	await expect(riga(page)).toHaveText(
+		'STRIPE_SECRET_KEY sostituita in .env. Non sono riuscito ad aggiungere .env a .gitignore. La chiave potrebbe finire in un commit.'
+	);
+	const rosso = riga(page).locator('.chiave-riga__attenzione');
+	await expect(rosso).toHaveText(
+		'Non sono riuscito ad aggiungere .env a .gitignore. La chiave potrebbe finire in un commit.'
+	);
+	// il rosso è quello dell'avviso, non quello della riga
+	const colori = await page.evaluate(() => {
+		const r = document.querySelector('#turni .chiave-riga');
+		const a = r?.querySelector('.chiave-riga__attenzione');
+		return {
+			riga: r ? getComputedStyle(r).color : '',
+			avviso: a ? getComputedStyle(a).color : ''
+		};
+	});
+	expect(colori.avviso).not.toBe(colori.riga);
+	await expect(page.locator('body')).toContainText(
+		'STRIPE_SECRET_KEY sostituita in .env. Non sono riuscito ad aggiungere .env a .gitignore. La chiave potrebbe finire in un commit. Claude riprende.'
 	);
 	expect(await envFinto(page)).toEqual({ STRIPE_SECRET_KEY: CHIAVE });
 	await finisce(page);
