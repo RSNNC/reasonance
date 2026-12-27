@@ -89,15 +89,18 @@
 		);
 		arriva(carta, { quando: true });
 		campo.focus({ preventScroll: true });
-		// il campo della chat si riprende il fuoco da sé dopo l'invio (e la finestra lo ridà alla pagina quando una cosa nuova nasce): se nei primi istanti il fuoco non è
-		// nella carta e non è andato altrove per volontà di chi scrive (è sul corpo della pagina o sul campo della chat), torna dove si risponde
-		const riprendi = setTimeout(() => {
+		// il fuoco non sempre resta: la pagina se lo riprende mentre il turno nasce (il campo della chat dopo l'invio, la finestra che lo ridà al corpo), e dove la carta
+		// nasce mentre ciò che la contiene non è ancora focalizzabile `focus()` non fa niente. Per un secondo e mezzo, se non è nella carta e non è andato altrove per volontà di
+		// chi scrive (è sul corpo della pagina o sul campo della chat), torna dove si risponde
+		let prove = 0;
+		const riprendi = setInterval(() => {
 			const a = document.activeElement;
-			if (fase === 'aperta' && (a === document.body || a?.id === 'domanda'))
-				campo?.focus({ preventScroll: true });
-		}, 700);
+			if (fase !== 'aperta' || (a && carta?.contains(a))) return clearInterval(riprendi);
+			if (a === document.body || a?.id === 'domanda') campo?.focus({ preventScroll: true });
+			if (++prove > 25) clearInterval(riprendi);
+		}, 60);
 		return () => {
-			clearTimeout(riprendi);
+			clearInterval(riprendi);
 			ridaiLaLineaEIComandi();
 		};
 	});

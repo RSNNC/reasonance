@@ -476,6 +476,13 @@ export class Turno {
 	/** Gli usi dello strumento delle chiavi (`ask_secret`) visti in questo turno: né il passo né il suo risultato sono passi da mostrare, la carta è nel blocco `chiave` (#398). */
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna, non stato dell'interfaccia
 	#passiDelleChiavi = new Set<string>();
+	/**
+	 * Le richieste di chiave a cui la persona ha appena risposto e la cui risposta non è ancora tornata dal lato Rust: finché non torna, la fine del turno e la chiusura dal lato Rust
+	 * non le chiudono. L'AI riprende appena il lato Rust ha scritto il `.env`, e con un'AI veloce (o un finto modello) il suo `done` può arrivare **prima** della risposta del comando:
+	 * la carta si chiudeva «non salvata» quando la chiave era stata salvata (giornata tipo, 27/12).
+	 */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- contabilità interna, non stato dell'interfaccia
+	#chiaviInRisposta = new Set<string>();
 	/** L'id del messaggio con cui è cominciato il turno di adesso: i messaggi in attesa stanno sotto di lui (#396). */
 	#domandaDelTurno: string | undefined;
 	/** «Ferma e manda ora» ha scelto questo messaggio: appena il turno è fermato parte lui (#396). */
@@ -2194,7 +2201,7 @@ export class Turno {
 	#chiudiLeChiaviAperte(stato: StatoChiave, avvisaRust = false): void {
 		for (const risposta of this.messages)
 			for (const b of risposta.blocks)
-				if (b.kind === 'chiave' && b.stato === 'aperta') {
+				if (b.kind === 'chiave' && b.stato === 'aperta' && !this.#chiaviInRisposta.has(b.id)) {
 					const id = b.richiesta;
 					if (avvisaRust && id) void rispondiAlleChiavi(id, { fermata: true }).catch(() => {});
 					this.#chiudiChiave(b, stato);
@@ -2205,7 +2212,7 @@ export class Turno {
 	#chiaveChiusaDalLatoRust(c: ChiusuraChiave): void {
 		for (const risposta of this.messages)
 			for (const b of risposta.blocks)
-				if (b.kind === 'chiave' && b.richiesta === c.id)
+				if (b.kind === 'chiave' && b.richiesta === c.id && !this.#chiaviInRisposta.has(b.id))
 					this.#chiudiChiave(b, statoDellaChiusura(b, c, Date.now()));
 	}
 
@@ -2216,16 +2223,26 @@ export class Turno {
 	salvaLaChiave = async (id: string, valore: string): Promise<void> => {
 		const b = this.#bloccoChiave(id);
 		if (!b || b.stato !== 'aperta' || !b.richiesta) throw new Error('key request already closed');
-		const r = await rispondiAlleChiavi(b.richiesta, { valore });
-		this.#chiudiChiave(b, statoDopoIlSalvataggio(b), r.ignorato_ora);
+		this.#chiaviInRisposta.add(b.id);
+		try {
+			const r = await rispondiAlleChiavi(b.richiesta, { valore });
+			this.#chiudiChiave(b, statoDopoIlSalvataggio(b), r.ignorato_ora);
+		} finally {
+			this.#chiaviInRisposta.delete(b.id);
+		}
 	};
 
 	/** «Non ora»: la richiesta si chiude senza una chiave e l'AI continua senza. */
 	nonOraPerLaChiave = async (id: string): Promise<void> => {
 		const b = this.#bloccoChiave(id);
 		if (!b || b.stato !== 'aperta') return;
-		if (b.richiesta) await rispondiAlleChiavi(b.richiesta, {}).catch(() => undefined);
-		this.#chiudiChiave(b, 'no');
+		this.#chiaviInRisposta.add(b.id);
+		try {
+			if (b.richiesta) await rispondiAlleChiavi(b.richiesta, {}).catch(() => undefined);
+			this.#chiudiChiave(b, 'no');
+		} finally {
+			this.#chiaviInRisposta.delete(b.id);
+		}
 	};
 
 	#finishTurn(): void {

@@ -53,7 +53,7 @@
 		nomeAi?: string;
 		/** L'AI ha fatto una domanda e aspetta (#356): il nome di chi chiede. Il campo diventa «Rispondi a Claude». */
 		rispondeA?: string;
-		/** L'AI aspetta una chiave (#398): la chiave va nel riquadro della richiesta, non nel campo, e l'invito lo dice (parole 11). */
+		/** L'AI aspetta una chiave (#398): la chiave va nel riquadro sopra, non nel campo, e l'invito lo dice (parole 11). */
 		perLaChiave?: boolean;
 		canAttach?: boolean;
 		canAttachPdf?: boolean;

@@ -80,6 +80,11 @@ export interface ChiaviFinte {
 	erroreAllaPrima?: boolean;
 	/** Questo salvataggio ha aggiunto `.env` al `.gitignore` (`ignorato_ora`). */
 	ignorato?: boolean;
+	/**
+	 * La risposta del comando `chiave_rispondi` arriva dopo questi millisecondi, mentre l'AI ha già ripreso (il lato Rust scrive il `.env` e risponde alla CLI subito): la fine del
+	 * turno arriva **prima** del comando, come con un'AI veloce (giornata tipo, 27/12). La carta deve chiudersi «salvata», non «non salvata».
+	 */
+	rispostaLentaMs?: number;
 	/** Dopo quanti minuti la richiesta si chiude da sé (di serie 25). */
 	minuti?: number;
 }
@@ -1901,7 +1906,12 @@ export async function computer(page: Page, c: Computer): Promise<void> {
 							if (valore) (w.__envFinto as Record<string, string>)[r.nome] = valore;
 							const esito = valore ? 'salvata' : 'non-ora';
 							if (turni[r.sid]) recita(r.sid, r.canale, r.resto(esito), false, turni[r.sid]!.coda);
-							return Promise.resolve({ ignorato_ora: !!valore && c.chiavi?.ignorato === true });
+							const risposta = { ignorato_ora: !!valore && c.chiavi?.ignorato === true };
+							return c.chiavi?.rispostaLentaMs
+								? new Promise((ok) =>
+										window.setTimeout(() => ok(risposta), c.chiavi!.rispostaLentaMs)
+									)
+								: Promise.resolve(risposta);
 						}
 						case 'preview_serve':
 							if (c.serverMorto && args.upstream)

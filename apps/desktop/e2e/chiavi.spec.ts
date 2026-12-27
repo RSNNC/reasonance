@@ -112,10 +112,7 @@ test('la carta arriva al posto del passo: chi chiede, il nome, a che cosa serve,
 	await expect(punti(page).last()).toHaveAttribute('data-aspetta', /^(|true)$/);
 	await expect(punti(page).last()).toHaveAttribute('aria-label', /aspetta una chiave/);
 	// il campo della chat non è il posto della chiave, e lo dice
-	await expect(campo(page)).toHaveAttribute(
-		'placeholder',
-		'La chiave va nel riquadro della richiesta, non in chat'
-	);
+	await expect(campo(page)).toHaveAttribute('placeholder', 'Chiave solo nel riquadro sopra');
 	// il lettore di schermo sente la richiesta con il motivo dell'AI e dove va la chiave
 	await expect(page.getByRole('status').or(annunci(page)).first()).toBeAttached();
 	await expect(page.locator('body')).toContainText(
@@ -329,7 +326,7 @@ test('la cartella non si scrive: l’errore, la chiave resta nel campo, «Riprov
 	await salva(page).click();
 	const errore = carta(page).getByRole('alert');
 	await expect(errore).toHaveText(
-		'Impossibile scrivere nel file .env. La chiave è ancora nel campo.'
+		'Non sono riuscito a salvare la chiave in .env. È ancora nel campo.'
 	);
 	await expect(carta(page)).toBeVisible();
 	await expect(campoChiave(page)).toHaveValue(CHIAVE);
@@ -406,4 +403,19 @@ test('il passo dello strumento non è un passo: «Che cosa ha fatto» non nomina
 		.catch(() => undefined);
 	await expect(page.locator('#turni')).not.toContainText('ask_secret');
 	await expect(page.locator('#turni')).not.toContainText('reasonance-browser');
+});
+
+test('l’AI ha già finito quando torna la risposta del comando: la carta si chiude «salvata», non «non salvata»', async ({
+	page
+}) => {
+	// il lato Rust scrive il .env e risponde alla CLI; l'AI riprende e finisce prima che il comando risponda alla pagina (un'AI veloce, un finto modello)
+	await apri(page, claude({ rispostaLentaMs: 1500 }));
+	await chiedi(page);
+	await campoChiave(page).fill(CHIAVE);
+	await salva(page).click();
+	// il turno finisce mentre la risposta del comando non è ancora tornata
+	await finisce(page);
+	await expect(page.locator('#turni .turno__esito .fatto')).toHaveText('Fatto');
+	await expect(riga(page)).toHaveText('STRIPE_SECRET_KEY salvata in .env', { timeout: 5000 });
+	expect(await envFinto(page)).toEqual({ STRIPE_SECRET_KEY: CHIAVE });
 });

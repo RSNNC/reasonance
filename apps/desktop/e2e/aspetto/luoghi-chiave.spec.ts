@@ -131,13 +131,30 @@ async function controlla(
 						coperto = 'sotto il campo della chat o la linea';
 			}
 		}
-		return { sfora: el.scrollWidth > el.clientWidth, fuori, piccoli, coperto };
+		// n7: a carta aperta l'invito del campo della chat («Chiave solo nel riquadro sopra») sta in due righe al più, anche al 200% a 320×568 e 390×844 (con le parole di prima erano quattro).
+		// In una riga non ci sta: 398 px di testo in 210-280 px di campo al 200%, 213 px in 190 px a 800×600
+		let invito = '';
+		const ta = document.querySelector<HTMLTextAreaElement>('#domanda');
+		if (conCarta && ta) {
+			const cs = getComputedStyle(ta);
+			const prova = document.createElement('span');
+			prova.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${cs.font}`;
+			prova.textContent = ta.placeholder;
+			document.body.append(prova);
+			const larghezza = prova.getBoundingClientRect().width;
+			prova.remove();
+			const utile = ta.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+			if (larghezza > 2 * utile + 1)
+				invito = `su più righe: ${Math.round(larghezza)} px in ${Math.round(utile)}`;
+		}
+		return { sfora: el.scrollWidth > el.clientWidth, fuori, piccoli, coperto, invito };
 	}, conCarta);
 	expect(misure, `${stato} a ${m.nome} (${tema}) ${nome}`).toEqual({
 		sfora: false,
 		fuori: [],
 		piccoli: [],
-		coperto: ''
+		coperto: '',
+		invito: ''
 	});
 	mkdirSync(FOTO, { recursive: true });
 	await page.screenshot({
@@ -175,7 +192,9 @@ for (const tema of TEMI)
 			await campoChiave(page).fill(CHIAVE);
 			await controlla(page, 'tracciato', tema, m, errori);
 			await carta(page).getByRole('button', { name: 'Salva lo stesso' }).click();
-			await expect(carta(page).getByRole('alert')).toContainText('Impossibile scrivere');
+			await expect(carta(page).getByRole('alert')).toContainText(
+				'Non sono riuscito a salvare la chiave'
+			);
 			await controlla(page, 'errore', tema, m, errori);
 			await carta(page).getByRole('button', { name: 'Riprova' }).click();
 			await expect(riga(page)).toContainText('salvata in .env');

@@ -112,7 +112,27 @@ export function portaInVista(lista: HTMLElement, carta: HTMLElement): { seguiIlF
 	const meta = s.scrollTop + delta;
 	const inFondo = meta >= s.scrollHeight - s.clientHeight - 2;
 	scorriA(s, meta, durata('--t-entrata', carta));
+	// a entrata finita si guarda com'è andata: il layout può cambiare dopo la misura (l'invito del campo della chat, i caratteri, Allega e Detta che spariscono) e con la
+	// carta più alta dello spazio la misura sola non basta (390×844 al 200% con l'avviso «già in Git»: il campo restava 8 px sotto il campo della chat)
+	setTimeout(() => ripassa(lista, carta, aria), durata('--t-entrata', carta) + 80);
 	return { seguiIlFondo: inFondo };
+}
+
+/** Il campo della chiave, dove sta il fuoco, deve stare in vista sopra ciò che lo copre: se non c'è, si scorre di quanto manca (e se non c'è posto sotto la carta, glielo si dà). */
+function ripassa(lista: HTMLElement, carta: HTMLElement, aria: number): void {
+	const campoK = carta.querySelector<HTMLElement>('.chiave__campo');
+	if (!carta.isConnected || !campoK || carta.classList.contains('chiave--via')) return;
+	const s = chiScorre(lista);
+	const sp = spazio(lista, s);
+	const f = R(campoK);
+	const manca =
+		f.bottom + aria > sp.basso ? f.bottom + aria - sp.basso : f.top < sp.alto ? f.top - sp.alto : 0;
+	if (Math.abs(manca) < 1) return;
+	const meta = s.scrollTop + manca;
+	const oltre = meta - (s.scrollHeight - s.clientHeight);
+	if (oltre > 1)
+		carta.style.marginBlockEnd = `${(parseFloat(carta.style.marginBlockEnd) || 0) + Math.ceil(oltre)}px`;
+	scorriA(s, meta, durata('--t-breve', carta));
 }
 
 /** La carta è troppo alta per ciò che la lista lascia in vista (con meno di tre righe d'aria sopra, la sua prima riga finirebbe sotto il bordo sfumato)? */

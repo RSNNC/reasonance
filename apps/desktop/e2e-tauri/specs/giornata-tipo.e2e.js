@@ -1161,10 +1161,15 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 			const e = document.activeElement;
 			return `${e?.tagName}#${e?.id} .${String(e?.className).slice(0, 40)}`;
 		});
-		assicura(
-			await browser.execute(() => document.activeElement?.closest('.chiave') !== null),
-			`il fuoco non è nel campo della chiave: ce l'ha ${chiHaIlFuoco}`
-		);
+		// il fuoco arriva da sé nel campo della chiave (la pagina può riprenderselo per un attimo mentre il turno nasce): al più un secondo e mezzo
+		await browser
+			.waitUntil(() => browser.execute(() => document.activeElement?.closest('.chiave') !== null), {
+				timeout: 1500,
+				interval: 50
+			})
+			.catch(() => {
+				throw new Error(`il fuoco non è nel campo della chiave: ce l'ha ${chiHaIlFuoco}`);
+			});
 		// la chiave si scrive come si incolla, tutta insieme, e si salva
 		await browser.execute(
 			(el, v) => {
@@ -1183,7 +1188,7 @@ describe('La giornata tipo (#426): dal terminale dentro un progetto, con Claude'
 		assicura(
 			riga === 'STRIPE_SECRET_KEY salvata in .env' ||
 				riga.startsWith('STRIPE_SECRET_KEY salvata in .env.'),
-			`la riga dice: «${riga}»; il turno: «${(await testo(await $('#turni'))).slice(-500)}»`
+			`la riga dice: «${riga}»`
 		);
 		await foto('chiave-salvata');
 		await aspettaRisposta(1, { contiene: 'Ho ricevuto la chiave' });

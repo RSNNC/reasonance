@@ -256,7 +256,7 @@ function motivoDelSalto() {
 				'aspetta una chiave'
 			);
 			expect(await (await $('#domanda')).getAttribute('placeholder')).toContain(
-				'La chiave va nel riquadro della richiesta, non in chat'
+				'Chiave solo nel riquadro sopra'
 			);
 			await scatta('01-claude-carta');
 			await scriviLaChiave(CHIAVE_UNO);
