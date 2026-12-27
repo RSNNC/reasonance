@@ -65,6 +65,11 @@
 	overflow-anchor: none;
 }
 
+/* #398 (giudizio dell'app, m1): al testo grande l'invito del campo della chiave non ci sta tutto; si vede che è tagliato (puntini) invece di fermarsi a metà parola. */
+.chiave__campo > .conferma__campo::placeholder {
+	text-overflow: ellipsis;
+}
+
 /* a P2: «Impostazioni» spento nel benvenuto: `.comando[disabled]` (0,2,0) vince su `.comando--discreto` e gli dava il bordo della
    linea, così il comando spento si vedeva più di uno acceso. Resta discreto anche spento. */
 .comando--discreto[disabled] {

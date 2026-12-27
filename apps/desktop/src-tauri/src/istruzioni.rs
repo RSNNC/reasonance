@@ -27,6 +27,9 @@ pub(crate) struct Contesto<'a> {
 	pub cartella: Option<&'a str>,
 	/// Il modello ha davvero gli strumenti dell'anteprima (`browser_*`) in questa sessione.
 	pub anteprima: bool,
+	/// Lo strumento delle chiavi (`ask_secret`, #398) è davvero offerto: l'indirizzo MCP di questa chat è per-chat (c'è una cartella) e la CLI è fra quelle che aspettano
+	/// la persona (`chiavi::cli_che_aspettano`). Il canale API e le altre CLI non lo hanno, e il testo non lo nomina.
+	pub chiavi: bool,
 }
 
 const TITOLO: &str = "# Working inside Reasonance";
@@ -91,7 +94,7 @@ pub(crate) fn per_il_modello(c: &Contesto<'_>) -> String {
 	}
 	parti.push(DOMANDE.to_string());
 	parti.push(if c.anteprima { ANTEPRIMA } else { ANTEPRIMA_SENZA_STRUMENTI }.to_string());
-	if c.anteprima && c.cartella.is_some() {
+	if c.chiavi {
 		parti.push(CHIAVI.to_string());
 	}
 	parti.join("\n\n")
@@ -310,7 +313,7 @@ mod tests {
 
 	#[test]
 	fn il_testo_dice_dove_lavora_e_che_cosa_ha() {
-		let con = per_il_modello(&Contesto { cartella: Some("/home/a/sito"), anteprima: true });
+		let con = per_il_modello(&Contesto { cartella: Some("/home/a/sito"), anteprima: true, chiavi: true });
 		assert!(con.contains("inside Reasonance"));
 		assert!(con.contains("`/home/a/sito`"));
 		for strumento in ["browser_snapshot", "browser_click", "browser_type", "browser_upload", "browser_read", "browser_wait", "browser_see", "open_in_system_browser"] {
@@ -324,7 +327,7 @@ mod tests {
 			assert!(c.contains("python3 -m http.server"), "manca come la pagina statica arriva nell'anteprima");
 			assert!(!c.contains("no server to start"), "la cartella non si serve da sola: non va promesso (15/12/2026)");
 		}
-		let senza = per_il_modello(&Contesto { cartella: None, anteprima: false });
+		let senza = per_il_modello(&Contesto { cartella: None, anteprima: false, chiavi: false });
 		assert!(senza.contains("user's own web browser") && senza.contains("python3 -m http.server"));
 	}
 
@@ -333,8 +336,8 @@ mod tests {
 	#[test]
 	fn il_testo_dice_come_si_chiede_una_cosa_alla_persona() {
 		for c in [
-			Contesto { cartella: Some("/p"), anteprima: true },
-			Contesto { cartella: None, anteprima: false },
+			Contesto { cartella: Some("/p"), anteprima: true, chiavi: true },
+			Contesto { cartella: None, anteprima: false, chiavi: false },
 		] {
 			let t = per_il_modello(&c);
 			assert!(t.contains("last paragraph of your reply"), "manca dove va la domanda");
@@ -349,16 +352,21 @@ mod tests {
 	/// #398: lo strumento delle chiavi si nomina solo dove c'è (server di Reasonance e cartella).
 	#[test]
 	fn le_chiavi_si_chiedono_con_lo_strumento_solo_dove_c_e() {
-		let con = per_il_modello(&Contesto { cartella: Some("/p"), anteprima: true });
+		let con = per_il_modello(&Contesto { cartella: Some("/p"), anteprima: true, chiavi: true });
 		assert!(con.contains("`ask_secret`") && con.contains("Never ask the person to paste a secret in the chat"));
-		for c in [Contesto { cartella: None, anteprima: true }, Contesto { cartella: Some("/p"), anteprima: false }] {
+		// con la cartella e l'anteprima ma senza lo strumento (il canale API, Antigravity, Qwen: l'indirizzo non è per-chat, o la CLI non aspetta) il testo non lo nomina
+		for c in [
+			Contesto { cartella: None, anteprima: true, chiavi: false },
+			Contesto { cartella: Some("/p"), anteprima: false, chiavi: false },
+			Contesto { cartella: Some("/p"), anteprima: true, chiavi: false },
+		] {
 			assert!(!per_il_modello(&c).contains("ask_secret"));
 		}
 	}
 
 	#[test]
 	fn senza_strumenti_non_promette_strumenti_che_non_ci_sono() {
-		let senza = per_il_modello(&Contesto { cartella: None, anteprima: false });
+		let senza = per_il_modello(&Contesto { cartella: None, anteprima: false, chiavi: false });
 		assert!(!senza.contains("browser_"), "parla di strumenti che questa sessione non ha");
 		assert!(senza.contains("no tools"));
 		assert!(!senza.contains("folder you are working in"), "senza cartella non ne inventa una");
@@ -367,7 +375,7 @@ mod tests {
 	#[test]
 	fn il_testo_descrive_e_non_ordina() {
 		// la lezione della #261: l'imperativo gridato sembra una prompt injection e il modello lo scarta
-		for testo in [per_il_modello(&Contesto { cartella: Some("/p"), anteprima: true }), del_server_mcp()] {
+		for testo in [per_il_modello(&Contesto { cartella: Some("/p"), anteprima: true, chiavi: true }), del_server_mcp()] {
 			for grido in ["IMPORTANT", "MUST", "NEVER", "ALWAYS", "You must"] {
 				assert!(!testo.contains(grido), "«{grido}» nel testo per il modello");
 			}

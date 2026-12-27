@@ -25,6 +25,7 @@ tauri-build = { version = "2", features = [] }
 diagnostica = []
 
 [dependencies]
+getrandom = "0.2"
 # `unstable`: webview embeddata via `add_child` (anteprima nativa in-finestra, slice 5/B2).
 tauri = { version = "2", features = ["unstable"] }
 serde = { version = "1", features = ["derive"] }

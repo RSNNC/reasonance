@@ -728,6 +728,25 @@
 		};
 	});
 
+	// ---------- La carta della chiave (#398): la lista la segue in un verso solo ----------
+	// La carta si porta in vista da sé (`aspetto/chiave.ts`, `portaInVista`) e lo dice; mentre sale la lista non torna in fondo per conto suo (saltava e risaliva), e quando si
+	// chiude resta in fondo scendendo con lei.
+	onMount(() => {
+		if (!lista) return;
+		const arrivata = (e: Event) => {
+			const { ms } = (e as CustomEvent<{ seguiIlFondo: boolean; ms: number }>).detail;
+			passaggioScendeFinoA = performance.now() + ms + 150;
+			scorrimentoNostroFinoA = passaggioScendeFinoA;
+		};
+		const inChiusura = () => tienilaInFondo(durata('--t-uscita'));
+		lista.addEventListener('chiave-arrivata', arrivata);
+		lista.addEventListener('chiave-in-chiusura', inChiusura);
+		return () => {
+			lista?.removeEventListener('chiave-arrivata', arrivata);
+			lista?.removeEventListener('chiave-in-chiusura', inChiusura);
+		};
+	});
+
 	// ---------- La domanda dell'AI (#356): il fuoco va nel campo, dove si risponde ----------
 	let campoEl: { fuoco: () => void } | undefined = $state();
 
@@ -1573,7 +1592,10 @@
 <p class="solo-lettore" role="status">{turno.turnStatus}</p>
 <!-- l'annunciatore (#379): c'è sempre, così il primo annuncio non si perde; le frasi si aggiungono e poi si tolgono -->
 <div class="solo-lettore annunci" aria-live="polite" aria-relevant="additions">
-	{#each turno.annunci as a (a.id)}<p>{a.testo}</p>{/each}
+	<!-- eslint-disable svelte/no-useless-mustaches -- uno spazio fra le frasi: chi legge il testo della regione non le trova attaccate -->
+	{#each turno.annunci as a (a.id)}<p>{a.testo}</p>
+		{' '}{/each}
+	<!-- eslint-enable svelte/no-useless-mustaches -->
 </div>
 
 <MenuProgetto

@@ -32,6 +32,11 @@ export interface OpzioniArrivo {
 	 * in `--t-rapido`) e sale in `--t-breve`, invece di `--t-uscita` e `--t-entrata`.
 	 */
 	rapido?: boolean;
+	/**
+	 * Il fuoco che entra nel pezzo lo fa arrivare subito (`rivela`, di serie sì: ciò che è tagliato si vede). La carta della chiave (#398) prende il fuoco da sé appena arriva, e
+	 * il fuoco di un campo di testo è sempre «da tastiera»: con la rivelazione l'arrivo finiva in un fotogramma e la carta compariva intera, senza salire né sfumare.
+	 */
+	rivela?: boolean;
 }
 
 /** Quanto aspettare, in millisecondi, prima che il pezzo parta. */
@@ -132,7 +137,7 @@ export function arriva(nodo: HTMLElement, opz: OpzioniArrivo | boolean = true): 
 		for (const a of animazioni) a.finish();
 		nodo.removeAttribute('data-arriva');
 	};
-	nodo.addEventListener('focusin', rivela);
+	if (o.rivela !== false) nodo.addEventListener('focusin', rivela);
 	void Promise.allSettled(animazioni.map((a) => a.finished)).then(() => {
 		nodo.removeEventListener('focusin', rivela);
 		nodo.removeAttribute('data-arriva');

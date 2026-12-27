@@ -16,7 +16,12 @@
 	import Icona from '../../aspetto/Icona.svelte';
 	import { arriva } from '../../aspetto/arrivo';
 	import { durata, ridotto, token } from '../../aspetto/movimento';
-	import { chiudiLaCarta, portaInVista, ridaiLaLineaEIComandi } from '../../aspetto/chiave';
+	import {
+		chiudiLaCarta,
+		portaInVista,
+		ridaiLaLineaEIComandi,
+		ripassa
+	} from '../../aspetto/chiave';
 	import { indirizzoInParole } from '../../chat/chiave';
 	import { apriNelBrowser } from '../../chat/markdown';
 	import type { ChiaveUiBlock } from '../../chat/types';
@@ -62,6 +67,8 @@
 	let erroreEl = $state<HTMLElement>();
 	/** Dopo un errore di scrittura «Salva» diventa «Riprova». */
 	let riprova = $state(false);
+	/** Il fuoco era nella carta quando la persona ha risposto (col mouse: sul comando premuto, che poi si spegne e lo perde): a carta chiusa va al campo della chat. */
+	let fuocoDaRidare = false;
 
 	const tracciato = $derived(blocco.tracciato);
 	const descrive = $derived(
@@ -87,7 +94,7 @@
 				detail: { seguiIlFondo, ms: durata('--t-entrata', carta) }
 			})
 		);
-		arriva(carta, { quando: true });
+		arriva(carta, { quando: true, rivela: false });
 		campo.focus({ preventScroll: true });
 		// il fuoco non sempre resta: la pagina se lo riprende mentre il turno nasce (il campo della chat dopo l'invio, la finestra che lo ridà al corpo), e dove la carta
 		// nasce mentre ciò che la contiene non è ancora focalizzabile `focus()` non fa niente. Per un secondo e mezzo, se non è nella carta e non è andato altrove per volontà di
@@ -127,6 +134,7 @@
 		if (!campo || !campo.value.trim() || salvando || fase !== 'aperta') return;
 		salvando = true;
 		errore = false;
+		fuocoDaRidare = !!carta?.contains(document.activeElement);
 		try {
 			await onSalva?.(blocco.id, campo.value);
 			// il blocco è chiuso: `$effect` qui sotto chiude la carta
@@ -134,6 +142,7 @@
 			// la cartella non si lascia scrivere: la chiave resta nel campo, «Salva» diventa «Riprova» (la richiesta resta aperta nel lato Rust)
 			errore = true;
 			riprova = true;
+			fuocoDaRidare = false;
 			campo.focus({ preventScroll: true });
 		} finally {
 			salvando = false;
@@ -141,9 +150,22 @@
 	}
 	async function nonOra(): Promise<void> {
 		if (salvando || fase !== 'aperta') return;
+		fuocoDaRidare = !!carta?.contains(document.activeElement);
 		await onNonOra?.(blocco.id);
 	}
 	// l'errore di scrittura apre il suo posto mentre sfuma: la carta cresce senza scatto
+	// e il campo della chiave resta in vista: la carta cresce di una riga d'errore, e la lista che segue il fondo non deve portarlo fuori dalla cima
+	$effect(() => {
+		if (!errore) return;
+		const t = setTimeout(
+			() => {
+				const lista = document.getElementById('turni');
+				if (lista && carta && fase === 'aperta') ripassa(lista, carta);
+			},
+			durata('--t-medio') + 150
+		);
+		return () => clearTimeout(t);
+	});
 	$effect(() => {
 		const el = erroreEl;
 		if (!errore || !el || ridotto()) return;
@@ -182,7 +204,7 @@
 		} catch {
 			/* niente selezione */
 		}
-		const aveva = carta.contains(document.activeElement);
+		const aveva = fuocoDaRidare || carta.contains(document.activeElement);
 		// lo spazio dato sotto la carta quando non c'era posto (`portaInVista`) si chiude con lei
 		const h1 = carta.offsetHeight + (parseFloat(carta.style.marginBlockEnd) || 0);
 		carta.style.marginBlockEnd = '';
@@ -222,7 +244,7 @@
 	}
 </script>
 
-{#snippet nomeVariabile()}<code class="chiave__nome"
+{#snippet nomeVariabile(chip: boolean)}<code class={chip ? 'chiave__nome' : undefined}
 		>{#each blocco.nome.split('_') as parte, k (k)}{parte}{#if k < blocco.nome.split('_').length - 1}_<wbr
 				/>{/if}{/each}</code
 	>{/snippet}
@@ -233,10 +255,13 @@
 	>{/snippet}
 <!-- una frase del messaggio, con il nome della variabile e i nomi dei file al posto dei loro segni -->
 {#snippet frase(
-	testo: string
-)}{#each pezzi(testo) as p, k (k)}{#if p.segno === undefined}{p.testo}{:else if p.segno === 0}{@render nomeVariabile()}{:else if p.segno === 1}{@render nomeDelFile(
-				'.env'
-			)}{:else}{@render nomeDelFile('.gitignore')}{/if}{/each}{/snippet}
+	testo: string,
+	chip = false
+)}{#each pezzi(testo) as p, k (k)}{#if p.segno === undefined}{p.testo}{:else if p.segno === 0}{@render nomeVariabile(
+				chip
+			)}{:else if p.segno === 1}{@render nomeDelFile('.env')}{:else}{@render nomeDelFile(
+				'.gitignore'
+			)}{/if}{/each}{/snippet}
 
 {#snippet rigaDiEsito()}
 	{@const stato = blocco.stato}
@@ -248,7 +273,7 @@
 		data-chiave-riga={stato}
 	>
 		{#if salvata}<Icona nome="lucchetto" />{/if}<span
-			>{#if stato === 'salvata' && tracciato}{@const [prima, coda] = m
+			>{#if stato === 'salvata' && (tracciato || blocco.nonIgnorato)}{@const [prima, coda] = m
 					.chiave_salvata_tracciato({ nome_chiave: NOME, env: ENV, attenzione: SEGNI[2] })
 					.split(SEGNI[2])}{@render frase(prima ?? '')}<span class="chiave-riga__attenzione"
 					>{coda}</span
@@ -282,7 +307,7 @@
 			bind:this={carta}
 		>
 			<p class="chiave__chi" id="{id}-chi">
-				{@render frase(m.chiave_chi({ nome: nomeAi, nome_chiave: NOME }))}
+				{@render frase(m.chiave_chi({ nome: nomeAi, nome_chiave: NOME }), true)}
 			</p>
 			<p class="chiave__perche">{blocco.scopo}</p>
 			{#if blocco.dove}

@@ -145,6 +145,8 @@ test('«Salva»: la chiave va nel .env, la carta diventa una riga, l’AI ripren
 	await expect(carta(page)).toHaveCount(0);
 	await expect(riga(page)).toHaveCount(1);
 	await expect(riga(page)).toHaveText('STRIPE_SECRET_KEY salvata in .env');
+	// I1: col mouse il fuoco va nel campo della chat, come con la tastiera (il comando premuto si spegne e lo perde)
+	await expect(campo(page)).toBeFocused();
 	// l'AI riprende (il passo torna sotto la riga) e finisce
 	await finisce(page);
 	await expect(page.locator('#turni')).toContainText('Ho collegato il modulo a Stripe');
@@ -217,6 +219,17 @@ test('«Non ora»: nessuna chiave, una riga lo dice, l’AI continua senza', asy
 	await nonOra(page).click();
 	await expect(carta(page)).toHaveCount(0);
 	await expect(riga(page)).toHaveText('Non hai dato STRIPE_SECRET_KEY. Claude continua senza.');
+	await expect(campo(page)).toBeFocused();
+	// I2: il nome sta nella riga, attaccato al punto: non è un riquadro con il suo spazio (niente chip, niente rientro), e a 1440 la riga è una riga sola
+	await expect(page.locator('#turni .chiave-riga .chiave__nome')).toHaveCount(0);
+	const nome = await riga(page)
+		.locator('code')
+		.first()
+		.evaluate((e) => {
+			const s = getComputedStyle(e);
+			return { dentro: s.paddingLeft, fondo: s.backgroundColor, blocco: s.display };
+		});
+	expect(nome).toEqual({ dentro: '0px', fondo: 'rgba(0, 0, 0, 0)', blocco: 'inline' });
 	await finisce(page);
 	await expect(page.locator('#turni')).toContainText('senza la chiave non si attiva');
 	expect(await envFinto(page)).toEqual({});
@@ -307,6 +320,7 @@ test('.env è già in Git: «Non ora» è il comando principale, «Salva lo stes
 	);
 	await foto(page, '08-tracciato');
 	await stesso.click();
+	await expect(campo(page)).toBeFocused();
 	await expect(riga(page)).toHaveText(
 		'STRIPE_SECRET_KEY salvata in .env. Chi consulta la cronologia del progetto potrebbe leggerla.'
 	);
@@ -338,6 +352,7 @@ test('la cartella non si scrive: l’errore, la chiave resta nel campo, «Riprov
 	await nessunaTraccia(page);
 	await salva(page).click();
 	await expect(riga(page)).toHaveText('STRIPE_SECRET_KEY salvata in .env');
+	await expect(campo(page)).toBeFocused();
 	expect(await envFinto(page)).toEqual({ STRIPE_SECRET_KEY: CHIAVE });
 	await finisce(page);
 });
@@ -418,4 +433,31 @@ test('l’AI ha già finito quando torna la risposta del comando: la carta si ch
 	await expect(page.locator('#turni .turno__esito .fatto')).toHaveText('Fatto');
 	await expect(riga(page)).toHaveText('STRIPE_SECRET_KEY salvata in .env', { timeout: 5000 });
 	expect(await envFinto(page)).toEqual({ STRIPE_SECRET_KEY: CHIAVE });
+});
+
+test('a 1440 la riga di «Non ora» sta in una riga sola, con il nome attaccato al punto (I2 del giudizio dell’app)', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await apri(page);
+	await chiedi(page);
+	await nonOra(page).click();
+	await expect(riga(page)).toHaveText('Non hai dato STRIPE_SECRET_KEY. Claude continua senza.');
+	const righe = await riga(page).evaluate((e) => {
+		const s = getComputedStyle(e);
+		return e.getBoundingClientRect().height / parseFloat(s.lineHeight);
+	});
+	expect(righe, 'la riga è una riga sola').toBeLessThan(1.5);
+});
+
+test('gli annunci della richiesta non attaccano la frase dell’AI alla carta (m2): c’è uno spazio fra le frasi', async ({
+	page
+}) => {
+	await apri(page);
+	await chiedi(page);
+	const detto = await page.evaluate(() =>
+		[...document.querySelectorAll('[aria-live]')].map((e) => e.textContent ?? '').join(' ')
+	);
+	expect(detto).toContain('ti chiede una chiave: STRIPE_SECRET_KEY');
+	expect(detto).not.toMatch(/\.Claude ti chiede/);
 });

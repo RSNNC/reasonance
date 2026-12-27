@@ -54,6 +54,31 @@ describe('il passo dello strumento: lo riconosco nel flusso di ogni CLI', () => 
 	test('Antigravity: call_mcp_tool con ToolName', () => {
 		expect(eLaRichiestaDiUnaChiave('call_mcp_tool', { ToolName: 'ask_secret' })).toBe(true);
 	});
+	test('le forme vere: Codex dice `reasonance_browser` (la chiave della config), Antigravity `reasonance_reasonance-browser` (il plugin davanti)', () => {
+		// dal flusso vero di Codex (rollout del 27/12/2026): "server":"reasonance_browser", e il modello lo vede come mcp__reasonance_browser__ask_secret
+		expect(
+			eLaRichiestaDiUnaChiave('mcp_tool_call', {
+				type: 'mcp_tool_call',
+				server: 'reasonance_browser',
+				tool: 'ask_secret',
+				arguments: { name: 'K', purpose: 'x' }
+			})
+		).toBe(true);
+		expect(eLaRichiestaDiUnaChiave('mcp__reasonance_browser__ask_secret', {})).toBe(true);
+		// Antigravity, dalla sua fixture (`tests/fixtures/azioni/antigravity.jsonl`): ServerName «reasonance_reasonance-browser»
+		expect(
+			eLaRichiestaDiUnaChiave('call_mcp_tool', {
+				ServerName: 'reasonance_reasonance-browser',
+				ToolName: 'ask_secret',
+				Arguments: {}
+			})
+		).toBe(true);
+		// il server di qualcun altro, anche con un nome che gli somiglia, no
+		for (const server of ['reasonance-browser-finto', 'altro_reasonance_browser', '1password'])
+			expect(eLaRichiestaDiUnaChiave('mcp_tool_call', { server, tool: 'ask_secret' }), server).toBe(
+				false
+			);
+	});
 	test('lo stesso nome di un altro server MCP (un gestore di password) non è questo', () => {
 		expect(eLaRichiestaDiUnaChiave('mcp__1password__ask_secret', {})).toBe(false);
 		expect(

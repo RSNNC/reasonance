@@ -119,7 +119,8 @@ export function portaInVista(lista: HTMLElement, carta: HTMLElement): { seguiIlF
 }
 
 /** Il campo della chiave, dove sta il fuoco, deve stare in vista sopra ciò che lo copre: se non c'è, si scorre di quanto manca (e se non c'è posto sotto la carta, glielo si dà). */
-function ripassa(lista: HTMLElement, carta: HTMLElement, aria: number): void {
+export function ripassa(lista: HTMLElement, carta: HTMLElement, aria?: number): void {
+	aria ??= parseFloat(getComputedStyle(radice()).fontSize) * 0.75;
 	const campoK = carta.querySelector<HTMLElement>('.chiave__campo');
 	if (!carta.isConnected || !campoK || carta.classList.contains('chiave--via')) return;
 	const s = chiScorre(lista);

@@ -16,17 +16,37 @@ export interface AscoltatoreDiChiavi {
 }
 
 const ascoltatori = new Set<AscoltatoreDiChiavi>();
-/** Le richieste che nessuno ha ancora preso (la loro chat non sa ancora l'id della sessione). */
-const inAttesa = new Map<string, RichiestaChiave>();
+/** Le richieste che nessuno ha ancora preso (la loro chat non sa ancora l'id della sessione), con quando sono arrivate. Una chat che non lavora più non le ha. */
+const inAttesa = new Map<string, { r: RichiestaChiave; quando: number }>();
+/** Quanto una richiesta aspetta che la sua chat sappia l'id: oltre, non è di nessuna chat che lavora. */
+const ATTESA_MASSIMA_MS = 30_000;
 let partito = false;
 
+function pulisci(adesso = Date.now()): void {
+	for (const [id, x] of inAttesa) if (adesso - x.quando > ATTESA_MASSIMA_MS) inAttesa.delete(id);
+}
+
 function offri(r: RichiestaChiave): void {
+	// nessuna chat sta lavorando: la richiesta non è di nessuno, e non resta per la prossima (una carta di una chat non compare mai in un'altra)
+	if (ascoltatori.size === 0) {
+		inAttesa.delete(r.id);
+		return;
+	}
 	for (const a of ascoltatori)
 		if (a.richiesta(r)) {
 			inAttesa.delete(r.id);
 			return;
 		}
-	inAttesa.set(r.id, r);
+	if (!inAttesa.has(r.id)) inAttesa.set(r.id, { r, quando: Date.now() });
+}
+
+/** Una richiesta arriva dal lato Rust (`chiave-richiesta`): chi ascolta la prende, o aspetta. Le prove la mandano da qui. */
+export const richiestaArrivata = (r: RichiestaChiave): void => offri(r);
+
+/** Il lato Rust ha chiuso una richiesta senza la persona (`chiave-chiusa`). */
+export function chiusuraArrivata(c: ChiusuraChiave): void {
+	inAttesa.delete(c.id);
+	for (const a of ascoltatori) a.chiusa(c);
 }
 
 /** Da dove arrivano gli eventi: nell'app vera il bus di Tauri; nelle prove, `dentro()` (il computer finto dei test, `__emetti`). */
@@ -34,11 +54,8 @@ async function parti(): Promise<void> {
 	if (partito || !inTauri()) return;
 	partito = true;
 	const { listen } = await import('@tauri-apps/api/event');
-	await listen<RichiestaChiave>('chiave-richiesta', (e) => offri(e.payload));
-	await listen<ChiusuraChiave>('chiave-chiusa', (e) => {
-		inAttesa.delete(e.payload.id);
-		for (const a of ascoltatori) a.chiusa(e.payload);
-	});
+	await listen<RichiestaChiave>('chiave-richiesta', (e) => richiestaArrivata(e.payload));
+	await listen<ChiusuraChiave>('chiave-chiusa', (e) => chiusuraArrivata(e.payload));
 }
 
 /** Chi ascolta le richieste di chiavi, finché non chiama la funzione che torna. Riofferisce quelle che aspettavano. */
@@ -48,15 +65,19 @@ export function ascoltaLeChiavi(a: AscoltatoreDiChiavi): () => void {
 	void parti().catch(() => {
 		partito = false;
 	});
-	for (const r of [...inAttesa.values()]) offri(r);
+	pulisci();
+	for (const { r } of [...inAttesa.values()]) offri(r);
 	return () => {
 		ascoltatori.delete(a);
+		// l'ultima chat che lavorava se n'è andata: ciò che aspettava non è più di nessuno
+		if (ascoltatori.size === 0) inAttesa.clear();
 	};
 }
 
 /** La sessione di una chat adesso si sa: le richieste che aspettavano si offrono di nuovo. */
 export function riOffri(): void {
-	for (const r of [...inAttesa.values()]) offri(r);
+	pulisci();
+	for (const { r } of [...inAttesa.values()]) offri(r);
 }
 
 /**

@@ -13,7 +13,6 @@
 //! Il valore non passa mai per un registro, un evento o una risposta: entra da `chiave_rispondi` ed esce solo nel file.
 
 use std::collections::HashMap;
-use std::hash::{BuildHasher, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -72,12 +71,18 @@ fn stato() -> &'static Mutex<Stato> {
 	S.get_or_init(|| Mutex::new(Stato::default()))
 }
 
-/// 128 bit a caso, in esadecimale: le chiavi del `RandomState` della libreria standard vengono dal sistema.
+/// 128 bit a caso, in esadecimale, dal generatore del sistema (`getrandom`): l'id di una richiesta e il nome di un file temporaneo non si
+/// indovinano.
 fn casuale() -> String {
-	let a = std::collections::hash_map::RandomState::new().build_hasher().finish();
-	let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-	h.write_u64(a);
-	format!("{a:016x}{:016x}", h.finish())
+	let mut b = [0u8; 16];
+	getrandom::getrandom(&mut b).expect("il sistema non dà numeri casuali");
+	b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Le CLI che aspettano la persona quanto serve: verificato il 26/12/2026 con attese di 400 s (Claude Code, Codex, opencode); lo strumento
+/// c'è solo per loro. Per le altre (Antigravity, Qwen, Qoder) non c'è un limite di attesa provato: la via di prima, senza lo strumento.
+pub fn cli_che_aspettano(cli: &str) -> bool {
+	matches!(cli, "claude" | "codex" | "opencode")
 }
 
 /// L'indirizzo MCP di una chat con la sua cartella. Lo stesso codice a ogni lancio nella stessa cartella: Codex tiene il server nel
@@ -178,7 +183,7 @@ pub async fn chiedi(codice: &str, args: &Value) -> (String, bool) {
 		minuti: ATTESA.as_secs() / 60,
 	};
 	stato().lock().unwrap().attese.insert(id.clone(), Attesa { chat, nome: nome.clone(), risposta: tx });
-	if app.emit("chiave-richiesta", &richiesta).is_err() {
+	if app.emit_to("main", "chiave-richiesta", &richiesta).is_err() {
 		stato().lock().unwrap().attese.remove(&id);
 		return ("Reasonance cannot show the private field right now.".into(), true);
 	}
@@ -221,46 +226,66 @@ struct ChiudiSeAperta<'a> {
 impl Drop for ChiudiSeAperta<'_> {
 	fn drop(&mut self) {
 		if stato().lock().unwrap().attese.remove(self.id).is_some() {
-			let _ = self.app.emit("chiave-chiusa", json!({ "id": self.id, "motivo": self.motivo.get() }));
+			let _ = self.app.emit_to("main", "chiave-chiusa", json!({ "id": self.id, "motivo": self.motivo.get() }));
 		}
 	}
 }
 
 /// La risposta della persona. Con `valore` lo scrive nel `.env`; senza è «Non ora»; con `fermata` la richiesta si chiude
-/// senza risposta («Ferma», la chat che finisce). Un errore di scrittura lascia la richiesta aperta: la carta lo dice e si
-/// può riprovare.
+/// senza risposta («Ferma», la chat che finisce). Solo la finestra principale risponde. Un errore di scrittura lascia la richiesta
+/// aperta: la carta lo dice e si può riprovare.
 #[tauri::command]
-pub async fn chiave_rispondi(id: String, valore: Option<String>, fermata: Option<bool>) -> Result<RispostaChiave, String> {
-	let (cartella, nome) = {
-		let s = stato().lock().unwrap();
-		let a = s.attese.get(&id).ok_or("questa richiesta non c'è più")?;
-		(a.chat.cartella.clone(), a.nome.clone())
-	};
-	let mut ignorato_ora = false;
-	let esito = if fermata.unwrap_or(false) {
-		Esito::Fermata
-	} else if let Some(v) = valore.as_deref().map(|v| v.trim()).filter(|v| !v.is_empty()) {
-		let c = cartella.clone();
-		let (n, v) = (nome.clone(), v.to_string());
-		ignorato_ora = tokio::task::spawn_blocking(move || salva(&c, &n, &v))
-			.await
-			.map_err(|e| e.to_string())?
-			.map_err(|e| e.to_string())?;
-		Esito::Salvata
-	} else {
-		Esito::NonOra
-	};
-	if let Some(a) = stato().lock().unwrap().attese.remove(&id) {
-		let _ = a.risposta.send(esito);
-	}
-	Ok(RispostaChiave { ignorato_ora })
+pub async fn chiave_rispondi(
+	webview: tauri::Webview,
+	id: String,
+	valore: Option<String>,
+	fermata: Option<bool>,
+) -> Result<RispostaChiave, String> {
+	crate::webview_guard::ensure_main(&webview)?;
+	rispondi(&id, valore, fermata.unwrap_or(false)).await
 }
 
-/// Che cosa torna all'interfaccia dopo una risposta: se Reasonance ha appena aggiunto `.env` al `.gitignore` (la riga dopo «Salva» lo dice).
-/// Mai il valore.
+/// L'errore di `chiave_rispondi` per una richiesta che non c'è più (scaduta, la CLI se n'è andata, già risposta): un codice, non una frase, perché la pagina lo riconosce (`chat/chiave.ts`).
+pub const RICHIESTA_CHIUSA: &str = "request-closed";
+
+/// La risposta, senza la finestra (le prove la chiamano da qui). **La richiesta si toglie dalla mappa prima di scrivere**: la scadenza dei 25
+/// minuti e la chat che finisce non possono più chiuderla a metà (né il `.env` si scrive per una richiesta che non c'è più). Se la scrittura
+/// non riesce la richiesta torna al suo posto, a meno che nel frattempo la CLI non se ne sia andata: allora non c'è più.
+async fn rispondi(id: &str, valore: Option<String>, fermata: bool) -> Result<RispostaChiave, String> {
+	let attesa = stato().lock().unwrap().attese.remove(id).ok_or(RICHIESTA_CHIUSA)?;
+	let nulla = RispostaChiave { ignorato_ora: false, non_ignorato: false };
+	if fermata {
+		let _ = attesa.risposta.send(Esito::Fermata);
+		return Ok(nulla);
+	}
+	let Some(v) = valore.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(String::from) else {
+		let _ = attesa.risposta.send(Esito::NonOra);
+		return Ok(nulla);
+	};
+	let (cartella, nome) = (attesa.chat.cartella.clone(), attesa.nome.clone());
+	let scritto = tokio::task::spawn_blocking(move || salva(&cartella, &nome, &v)).await.map_err(|e| e.to_string());
+	match scritto.and_then(|r| r) {
+		Ok(salvato) => {
+			// se intanto la CLI se n'è andata la chiave è comunque nel `.env`: la persona lo sa dalla carta
+			let _ = attesa.risposta.send(Esito::Salvata);
+			Ok(RispostaChiave { ignorato_ora: salvato.ignorato_ora, non_ignorato: salvato.non_ignorato })
+		}
+		Err(e) => {
+			if attesa.risposta.is_closed() {
+				return Err(RICHIESTA_CHIUSA.into());
+			}
+			stato().lock().unwrap().attese.insert(id.to_string(), attesa);
+			Err(e)
+		}
+	}
+}
+
+/// Che cosa torna all'interfaccia dopo una risposta: se Reasonance ha appena aggiunto `.env` al `.gitignore`, e se non ci è riuscito (la chiave è
+/// nel `.env` ma git potrebbe vederla). Mai il valore.
 #[derive(Serialize)]
 pub struct RispostaChiave {
 	pub ignorato_ora: bool,
+	pub non_ignorato: bool,
 }
 
 /// Chiude le richieste aperte di una chat senza risposta (la chat si è fermata o è finita). Torna gli id chiusi.
@@ -272,7 +297,7 @@ pub fn chiudi_della_chat(sessione: &str) -> Vec<String> {
 			let _ = a.risposta.send(Esito::Fermata);
 		}
 		if let Some(app) = APP.get() {
-			let _ = app.emit("chiave-chiusa", json!({ "id": id, "motivo": MOTIVO_CHIUSA }));
+			let _ = app.emit_to("main", "chiave-chiusa", json!({ "id": id, "motivo": MOTIVO_CHIUSA }));
 		}
 	}
 	ids
@@ -291,76 +316,160 @@ fn c_e_gia(cartella: &Path, nome: &str) -> bool {
 	std::fs::read_to_string(cartella.join(".env")).is_ok_and(|t| t.lines().any(|r| assegna(r, nome)))
 }
 
-/// Il valore come lo leggono dotenv (Node), python-dotenv e Docker Compose: così com'è se è semplice; fra apici singoli
-/// (niente `$` espansi) se ha altri caratteri; fra doppi apici con `\n` se va a capo (una chiave PEM).
-fn valore_per_il_file(v: &str) -> String {
+/// Come si scrive un valore nel `.env` perché lo leggano **uguale** Node (`dotenv`, `node --env-file`) e python-dotenv: provati insieme, con un valore per ogni caso
+/// (`tests` qui sotto li lancia davvero). Senza apici se è semplice (lettere, cifre e `_-./+=:@,`); fra apici singoli se può (niente `'`, niente `\\`, `${`,
+/// ritorno a capo con `\r`): a capo vero compreso, per una chiave PEM; fra doppi apici crudi, senza niente da proteggere, se ha un `'` ma niente `"`, `\`, `${`.
+/// Python-dotenv cambia i `\\` e `\'` fra apici singoli, espande `${…}` dappertutto e legge `\"` e `\n` anche fra doppi apici, Node no: dove le due letture non
+/// possono coincidere il valore **non si scrive** (errore, e la carta lo dice: la chiave resta nel campo).
+fn valore_per_il_file(v: &str) -> Result<String, String> {
 	let semplice = |c: char| c.is_ascii_alphanumeric() || "_-./+=:@,".contains(c);
 	if v.chars().all(semplice) {
-		v.to_string()
-	} else if !v.contains('\'') && !v.contains('\n') && !v.contains('\r') {
-		format!("'{v}'")
-	} else {
-		let mut s = String::from("\"");
-		for c in v.replace("\r\n", "\n").chars() {
-			match c {
-				'\\' => s.push_str("\\\\"),
-				'"' => s.push_str("\\\""),
-				'\n' => s.push_str("\\n"),
-				'$' => s.push_str("\\$"),
-				c => s.push(c),
-			}
+		return Ok(v.to_string());
+	}
+	let ambiguo = v.contains('\r') || v.contains("${") || v.contains("\\\\") || v.contains('\0');
+	if !ambiguo && !v.contains('\'') {
+		return Ok(format!("'{v}'"));
+	}
+	if !ambiguo && !v.contains('"') && !v.contains('\\') {
+		return Ok(format!("\"{v}\""));
+	}
+	Err("questo valore non si può scrivere in un .env senza cambiarlo".into())
+}
+
+/// Una riga `NOME=…` (anche con `export`): il nome, se c'è.
+fn nome_assegnato(riga: &str) -> Option<&str> {
+	let r = riga.trim_start();
+	let r = r.strip_prefix("export ").map(str::trim_start).unwrap_or(r);
+	let fine = r.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-'))?;
+	(fine > 0 && r[fine..].trim_start().starts_with('=')).then(|| &r[..fine])
+}
+
+/// Dentro `s` c'è l'apice che chiude (non preceduto da `\`)?
+fn chiude(s: &str, apice: char) -> bool {
+	let mut dopo_barra = false;
+	for c in s.chars() {
+		if dopo_barra {
+			dopo_barra = false;
+		} else if c == '\\' {
+			dopo_barra = true;
+		} else if c == apice {
+			return true;
 		}
-		s.push('"');
-		s
+	}
+	false
+}
+
+/// L'ultima riga del valore che comincia alla riga `i`: la stessa, o, se il valore è fra apici e l'apice che chiude sta più avanti (a capo veri dentro), quella.
+/// `None` se l'apice non si chiude mai.
+fn ultima_riga_del_valore(righe: &[&str], i: usize) -> Option<usize> {
+	let dopo = righe[i].split_once('=')?.1.trim_start();
+	let Some(apice) = dopo.chars().next().filter(|c| matches!(c, '\'' | '"' | '`')) else {
+		return Some(i);
+	};
+	let mut resto = &dopo[1..];
+	let mut k = i;
+	loop {
+		if chiude(resto, apice) {
+			return Some(k);
+		}
+		k += 1;
+		resto = righe.get(k)?;
 	}
 }
 
-/// Il testo nuovo del `.env`: la riga di `nome` sostituita al suo posto (le altre con lo stesso nome tolte), o in fondo.
-fn env_con(prima: &str, nome: &str, valore: &str) -> String {
-	let riga = format!("{nome}={}", valore_per_il_file(valore));
-	let mut fuori = Vec::new();
+/// Il testo nuovo del `.env`: la riga di `nome` sostituita al suo posto (le altre con lo stesso nome tolte), o in fondo. Un valore vecchio su più righe (fra apici,
+/// con a capo veri) si toglie intero, fino all'apice che chiude; se non si chiude mai il file non si tocca (errore). Le altre variabili restano com'erano, anche su più righe.
+fn env_con(prima: &str, nome: &str, valore: &str) -> Result<String, String> {
+	let riga = format!("{nome}={}", valore_per_il_file(valore)?);
+	let righe: Vec<&str> = prima.lines().collect();
+	let mut fuori: Vec<String> = Vec::new();
 	let mut messa = false;
-	for r in prima.lines() {
-		if assegna(r, nome) {
-			if !messa {
-				fuori.push(riga.clone());
-				messa = true;
+	let mut i = 0;
+	while i < righe.len() {
+		let r = righe[i];
+		if nome_assegnato(r).is_some() {
+			let fine = ultima_riga_del_valore(&righe, i);
+			if nome_assegnato(r) == Some(nome) {
+				let fine = fine.ok_or("il .env ha un valore fra apici che non si chiude: non lo tocco")?;
+				if !messa {
+					fuori.push(riga.clone());
+					messa = true;
+				}
+				i = fine + 1;
+				continue;
 			}
-		} else {
-			fuori.push(r.to_string());
+			// un'altra variabile: com'è, con le righe del suo valore (se non si chiude, il resto del file)
+			let fine = fine.unwrap_or(righe.len() - 1);
+			fuori.extend(righe[i..=fine].iter().map(|x| x.to_string()));
+			i = fine + 1;
+			continue;
 		}
+		fuori.push(r.to_string());
+		i += 1;
 	}
 	if !messa {
 		fuori.push(riga);
 	}
 	let mut t = fuori.join("\n");
 	t.push('\n');
-	t
+	Ok(t)
 }
 
-/// Scrive la chiave nel `.env` della cartella (un file nuovo è leggibile solo dalla persona) e fa ignorare `.env` da git.
-/// Torna vero se ha appena aggiunto `.env` al `.gitignore`.
-fn salva(cartella: &Path, nome: &str, valore: &str) -> std::io::Result<bool> {
+/// Che cosa è successo oltre la scrittura del `.env`.
+struct Salvato {
+	/// `.env` è appena entrato nel `.gitignore`.
+	ignorato_ora: bool,
+	/// Il `.gitignore` non si è potuto aggiornare: la chiave è nel `.env` e git potrebbe vederla.
+	non_ignorato: bool,
+}
+
+/// La cartella privata dei file temporanei di Reasonance dentro il progetto (`.reasonance/`, 0700, fuori da git come il file della chat): il file temporaneo
+/// con la chiave sta nello stesso file system del `.env` (la rinomina è atomica) e, se il processo muore a metà, non finisce fra i file del progetto.
+fn cartella_privata(cartella: &Path) -> std::io::Result<PathBuf> {
+	let dir = cartella.join(crate::chat_file::RADICE);
+	match std::fs::symlink_metadata(&dir) {
+		Ok(m) if m.is_dir() => {}
+		Ok(_) => return Err(std::io::Error::other(".reasonance non è una cartella")),
+		Err(_) => {
+			std::fs::create_dir(&dir)?;
+			#[cfg(unix)]
+			{
+				use std::os::unix::fs::PermissionsExt;
+				std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+			}
+		}
+	}
+	crate::istruzioni::nascondi_a_git(cartella, &["**/.reasonance/"]);
+	Ok(dir)
+}
+
+/// Scrive la chiave nel `.env` della cartella (un file nuovo è leggibile solo dalla persona) e fa ignorare `.env` da git. Un errore qui è **recuperabile**: il `.env`
+/// non è stato toccato. Un errore solo del `.gitignore`, a `.env` scritto, non è un errore: si dice nel risultato.
+fn salva(cartella: &Path, nome: &str, valore: &str) -> Result<Salvato, String> {
 	let file = cartella.join(".env");
 	let prima = match std::fs::read_to_string(&file) {
 		Ok(t) => t,
 		Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-		Err(e) => return Err(e),
+		Err(e) => return Err(e.to_string()),
 	};
-	let nuovo = env_con(&prima, nome, valore);
+	let nuovo = env_con(&prima, nome, valore)?;
 	let collegamento = std::fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_symlink());
 	if collegamento {
 		// un collegamento si segue: si scrive dove punta, non lo si sostituisce con un file
-		std::fs::write(&file, nuovo)?;
+		std::fs::write(&file, nuovo).map_err(|e| e.to_string())?;
 	} else {
-		let tmp = cartella.join(format!(".env.reasonance-{}", casuale()));
-		scrivi_privato(&tmp, &nuovo, std::fs::metadata(&file).ok())?;
+		let tmp = cartella_privata(cartella).map_err(|e| e.to_string())?.join(format!("env-{}.tmp", casuale()));
+		scrivi_privato(&tmp, &nuovo, std::fs::metadata(&file).ok()).map_err(|e| e.to_string())?;
 		if let Err(e) = std::fs::rename(&tmp, &file) {
 			let _ = std::fs::remove_file(&tmp);
-			return Err(e);
+			return Err(e.to_string());
 		}
 	}
-	fai_ignorare(cartella)
+	// da qui la chiave è sul disco: ciò che va storto con git non cancella il salvataggio
+	match fai_ignorare(cartella) {
+		Ok(ignorato_ora) => Ok(Salvato { ignorato_ora, non_ignorato: false }),
+		Err(_) => Ok(Salvato { ignorato_ora: false, non_ignorato: true }),
+	}
 }
 
 #[cfg(unix)]
@@ -454,18 +563,23 @@ mod tests {
 
 	#[test]
 	fn i_valori_si_leggono_come_li_hanno_scritti() {
-		assert_eq!(valore_per_il_file("sk_live_123"), "sk_live_123");
-		assert_eq!(valore_per_il_file("a b$HOME#x"), "'a b$HOME#x'");
-		assert_eq!(valore_per_il_file("l'altra"), "\"l'altra\"");
-		assert_eq!(valore_per_il_file("-----BEGIN\nAB\n-----END"), "\"-----BEGIN\\nAB\\n-----END\"");
+		assert_eq!(valore_per_il_file("sk_live_123").unwrap(), "sk_live_123");
+		assert_eq!(valore_per_il_file("a b$HOME#x").unwrap(), "'a b$HOME#x'");
+		assert_eq!(valore_per_il_file("l'altra").unwrap(), "\"l'altra\"");
+		// a capo veri dentro gli apici singoli (una chiave PEM), mai `\n` da leggere come due segni
+		assert_eq!(valore_per_il_file("-----BEGIN\nAB\n-----END").unwrap(), "'-----BEGIN\nAB\n-----END'");
+		// dove Node e python-dotenv non possono leggere lo stesso valore, non si scrive
+		for v in ["a\\\\b", "a${X}b", "l'a\"b", "a\\'b", "a\rb"] {
+			assert!(valore_per_il_file(v).is_err(), "{v:?} non si può scrivere senza cambiarlo");
+		}
 	}
 
 	#[test]
 	fn la_riga_si_sostituisce_al_suo_posto_e_i_doppioni_se_ne_vanno() {
 		let prima = "# chiavi\nA=1\nexport STRIPE=vecchia\nB=2\nSTRIPE = altra\nSTRIPE_X=3";
-		assert_eq!(env_con(prima, "STRIPE", "nuova"), "# chiavi\nA=1\nSTRIPE=nuova\nB=2\nSTRIPE_X=3\n");
-		assert_eq!(env_con("", "K", "v"), "K=v\n");
-		assert_eq!(env_con("A=1", "K", "v"), "A=1\nK=v\n");
+		assert_eq!(env_con(prima, "STRIPE", "nuova").unwrap(), "# chiavi\nA=1\nSTRIPE=nuova\nB=2\nSTRIPE_X=3\n");
+		assert_eq!(env_con("", "K", "v").unwrap(), "K=v\n");
+		assert_eq!(env_con("A=1", "K", "v").unwrap(), "A=1\nK=v\n");
 	}
 
 	#[test]
@@ -473,7 +587,7 @@ mod tests {
 		let d = cartella();
 		assert_eq!(git(&d, &["init", "-q"]), Some(0));
 		std::fs::write(d.join(".gitignore"), "node_modules").unwrap();
-		assert!(salva(&d, "STRIPE_SECRET_KEY", "sk_test_1").unwrap(), "aggiunto adesso: lo dice");
+		assert!(salva(&d, "STRIPE_SECRET_KEY", "sk_test_1").unwrap().ignorato_ora, "aggiunto adesso: lo dice");
 		assert_eq!(std::fs::read_to_string(d.join(".env")).unwrap(), "STRIPE_SECRET_KEY=sk_test_1\n");
 		assert_eq!(std::fs::read_to_string(d.join(".gitignore")).unwrap(), "node_modules\n.env\n");
 		assert_eq!(git(&d, &["check-ignore", "-q", ".env"]), Some(0));
@@ -483,7 +597,7 @@ mod tests {
 			assert_eq!(std::fs::metadata(d.join(".env")).unwrap().permissions().mode() & 0o777, 0o600);
 		}
 		// una seconda volta: la riga cambia, il .gitignore no, nessun file temporaneo resta
-		assert!(!salva(&d, "STRIPE_SECRET_KEY", "sk_test_2").unwrap(), "già ignorato: non c'è niente da dire");
+		assert!(!salva(&d, "STRIPE_SECRET_KEY", "sk_test_2").unwrap().ignorato_ora, "già ignorato: non c'è niente da dire");
 		assert_eq!(std::fs::read_to_string(d.join(".env")).unwrap(), "STRIPE_SECRET_KEY=sk_test_2\n");
 		assert_eq!(std::fs::read_to_string(d.join(".gitignore")).unwrap(), "node_modules\n.env\n");
 		let resti: Vec<_> = std::fs::read_dir(&d)
@@ -500,7 +614,7 @@ mod tests {
 	#[test]
 	fn fuori_da_git_non_si_crea_un_gitignore() {
 		let d = cartella();
-		assert!(!salva(&d, "K", "v").unwrap());
+		assert!(!salva(&d, "K", "v").unwrap().ignorato_ora);
 		assert!(!d.join(".gitignore").exists());
 		std::fs::remove_dir_all(d).unwrap();
 	}
@@ -543,7 +657,7 @@ mod tests {
 
 	#[tokio::test]
 	async fn una_risposta_a_una_richiesta_che_non_c_e_e_un_errore() {
-		assert!(chiave_rispondi("nessuna".into(), Some("v".into()), None).await.is_err());
+		assert!(rispondi("nessuna", Some("v".into()), false).await.is_err());
 	}
 
 	#[tokio::test]
@@ -563,7 +677,7 @@ mod tests {
 		let d = cartella();
 		assert_eq!(git(&d, &["init", "-q"]), Some(0));
 		std::fs::write(d.join(".gitignore"), "# segreti\n.env\n").unwrap();
-		assert!(!salva(&d, "K", "v").unwrap());
+		assert!(!salva(&d, "K", "v").unwrap().ignorato_ora);
 		assert_eq!(std::fs::read_to_string(d.join(".gitignore")).unwrap(), "# segreti\n.env\n");
 		std::fs::remove_dir_all(d).unwrap();
 	}
@@ -581,22 +695,22 @@ mod tests {
 			rx
 		};
 		let rx = attesa("r-si", "K");
-		let r = chiave_rispondi("r-si".into(), Some("sk_test_finta_398".into()), None).await.unwrap();
+		let r = rispondi("r-si", Some("sk_test_finta_398".into()), false).await.unwrap();
 		assert!(r.ignorato_ora);
 		assert_eq!(rx.await.unwrap(), Esito::Salvata);
 		// il valore non sta nella risposta all'interfaccia
 		assert!(!serde_json::to_string(&r).unwrap().contains("sk_test_finta_398"));
 		// la seconda volta `.env` è già ignorato
 		let rx = attesa("r-no", "K");
-		let r = chiave_rispondi("r-no".into(), Some("sk_test_finta_398_bis".into()), None).await.unwrap();
+		let r = rispondi("r-no", Some("sk_test_finta_398_bis".into()), false).await.unwrap();
 		assert!(!r.ignorato_ora);
 		assert_eq!(rx.await.unwrap(), Esito::Salvata);
 		// «Non ora» e «Ferma» non scrivono niente e non dicono altro
 		let rx = attesa("r-non-ora", "K");
-		assert!(!chiave_rispondi("r-non-ora".into(), None, None).await.unwrap().ignorato_ora);
+		assert!(!rispondi("r-non-ora", None, false).await.unwrap().ignorato_ora);
 		assert_eq!(rx.await.unwrap(), Esito::NonOra);
 		let rx = attesa("r-ferma", "K");
-		assert!(!chiave_rispondi("r-ferma".into(), Some("non-scritto".into()), Some(true)).await.unwrap().ignorato_ora);
+		assert!(!rispondi("r-ferma", Some("non-scritto".into()), true).await.unwrap().ignorato_ora);
 		assert_eq!(rx.await.unwrap(), Esito::Fermata);
 		assert_eq!(std::fs::read_to_string(d.join(".env")).unwrap(), "K=sk_test_finta_398_bis\n");
 		std::fs::remove_dir_all(d).unwrap();
@@ -610,10 +724,137 @@ mod tests {
 			"r-errore".into(),
 			Attesa { chat: Chat { sessione: "chat-e".into(), cartella: d.join("non-esiste") }, nome: "K".into(), risposta: tx },
 		);
-		let e = chiave_rispondi("r-errore".into(), Some("sk_test_finta_398".into()), None).await.err().unwrap();
+		let e = rispondi("r-errore", Some("sk_test_finta_398".into()), false).await.err().unwrap();
 		assert!(!e.contains("sk_test_finta_398"), "l'errore non porta il valore");
 		assert!(stato().lock().unwrap().attese.contains_key("r-errore"), "la richiesta resta aperta");
 		stato().lock().unwrap().attese.remove("r-errore");
 		std::fs::remove_dir_all(d).unwrap();
+	}
+
+	fn attesa_di_prova(id: &str, sessione: &str, cartella: &Path, nome: &str) -> oneshot::Receiver<Esito> {
+		let (tx, rx) = oneshot::channel();
+		stato().lock().unwrap().attese.insert(
+			id.into(),
+			Attesa { chat: Chat { sessione: sessione.into(), cartella: cartella.to_path_buf() }, nome: nome.into(), risposta: tx },
+		);
+		rx
+	}
+
+	#[test]
+	fn un_valore_vecchio_su_piu_righe_si_toglie_intero() {
+		let prima = "A=1\nK=\"riga uno\nriga due\nriga tre\"\nB=2\n";
+		assert_eq!(env_con(prima, "K", "nuova").unwrap(), "A=1\nK=nuova\nB=2\n");
+		// apici singoli, con un commento dopo la chiusura
+		let prima = "K='a\nb' # vecchia\nZ=3";
+		assert_eq!(env_con(prima, "K", "n").unwrap(), "K=n\nZ=3\n");
+		// un'altra variabile su più righe resta com'è, anche se dentro ha una riga che sembra la nostra
+		let prima = "PEM=\"-----BEGIN\nK=finta\n-----END\"\nK=vecchia\n";
+		assert_eq!(env_con(prima, "K", "n").unwrap(), "PEM=\"-----BEGIN\nK=finta\n-----END\"\nK=n\n");
+		// l'apice che non chiude mai: il file non si tocca
+		assert!(env_con("K=\"aperto\nsenza fine\n", "K", "n").is_err());
+		// `export` e `\"` dentro il valore
+		assert_eq!(env_con("export K=\"a \\\" b\nc\"\nQ=1", "K", "n").unwrap(), "K=n\nQ=1\n");
+	}
+
+	/// Node (`util.parseEnv`, lo stesso di `--env-file`) e python-dotenv leggono ciò che abbiamo scritto: lo stesso valore, per ogni caso. Dove un programma manca, la prova lo dice e salta
+	/// quella lettura (qui ci sono tutti e due).
+	#[test]
+	fn quello_che_scriviamo_lo_leggono_uguale_node_e_python_dotenv() {
+		let valori = [
+			"sk_test_abc", "a b", "a #b", "x#y", "a$HOME", "p@$$w0rd!", "a\\b", "a\\nb", "caffè", "a=b", "a`b", " ab ", "l'altra", "a'b$c",
+			"-----BEGIN KEY-----\nAB\nCD\n-----END KEY-----", "a\"b", "a\nb",
+		];
+		let d = cartella();
+		let programma = |nome: &str, args: &[&str]| std::process::Command::new(nome).args(args).output().ok().filter(|o| o.status.success());
+		let node = programma("node", &["--version"]).is_some();
+		let python = programma("python3", &["-c", "import dotenv"]).is_some();
+		if !node {
+			eprintln!("node manca: la lettura di Node non si prova");
+		}
+		if !python {
+			eprintln!("python-dotenv manca: la lettura di python non si prova");
+		}
+		for v in valori {
+			let Ok(testo) = env_con("Z=dopo\n", "K", v) else { continue };
+			let file = d.join(".env.prova");
+			std::fs::write(&file, &testo).unwrap();
+			let f = file.to_string_lossy().to_string();
+			if node {
+				let o = programma("node", &["-e", "const f=require('node:fs').readFileSync(process.argv[1],'utf8');console.log(JSON.stringify(require('node:util').parseEnv(f)))", &f]).unwrap();
+				let j: Value = serde_json::from_slice(&o.stdout).unwrap();
+				assert_eq!(j["K"], v, "Node legge un'altra cosa da {testo:?}");
+				assert_eq!(j["Z"], "dopo");
+			}
+			if python {
+				let o = programma("python3", &["-c", "import dotenv,json,sys;print(json.dumps(dotenv.dotenv_values(sys.argv[1]),ensure_ascii=False))", &f]).unwrap();
+				let j: Value = serde_json::from_slice(&o.stdout).unwrap();
+				assert_eq!(j["K"], v, "python-dotenv legge un'altra cosa da {testo:?}");
+				assert_eq!(j["Z"], "dopo");
+			}
+		}
+		std::fs::remove_dir_all(d).unwrap();
+	}
+
+	#[tokio::test]
+	async fn la_richiesta_si_toglie_prima_di_scrivere_e_senza_richiesta_non_si_scrive() {
+		let d = cartella();
+		// la scadenza o la chat che finisce l'hanno già chiusa: la persona risponde dopo, e niente va sul disco
+		let rx = attesa_di_prova("r-chiusa", "chat-atomica", &d, "K");
+		assert_eq!(chiudi_della_chat("chat-atomica"), vec!["r-chiusa".to_string()]);
+		assert_eq!(rx.await.unwrap(), Esito::Fermata);
+		assert_eq!(rispondi("r-chiusa", Some("sk_test_finta_398".into()), false).await.err().as_deref(), Some(RICHIESTA_CHIUSA));
+		assert!(!d.join(".env").exists(), "il .env non si scrive per una richiesta che non c'è più");
+		// una scrittura che riesce toglie la richiesta dalla mappa
+		let rx = attesa_di_prova("r-ok", "chat-atomica", &d, "K");
+		rispondi("r-ok", Some("sk_test_finta_398".into()), false).await.unwrap();
+		assert_eq!(rx.await.unwrap(), Esito::Salvata);
+		assert!(!stato().lock().unwrap().attese.contains_key("r-ok"));
+		// il file temporaneo con la chiave non resta fra i file del progetto
+		let resti: Vec<_> = std::fs::read_dir(&d).unwrap().filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with(".env.")).collect();
+		assert!(resti.is_empty(), "{resti:?}");
+		std::fs::remove_dir_all(d).unwrap();
+	}
+
+	#[tokio::test]
+	async fn un_valore_che_non_si_scrive_uguale_e_un_errore_e_la_richiesta_resta_aperta() {
+		let d = cartella();
+		let _rx = attesa_di_prova("r-valore", "chat-valore", &d, "K");
+		let e = rispondi("r-valore", Some("a\\\\b${X}".into()), false).await.err().unwrap();
+		assert!(e.contains("senza cambiarlo") && !e.contains("${X}"), "l'errore non porta il valore: {e}");
+		assert!(stato().lock().unwrap().attese.contains_key("r-valore"));
+		assert!(!d.join(".env").exists());
+		stato().lock().unwrap().attese.remove("r-valore");
+		std::fs::remove_dir_all(d).unwrap();
+	}
+
+	#[tokio::test]
+	async fn un_gitignore_che_non_si_aggiorna_non_cancella_il_salvataggio_e_lo_dice() {
+		let d = cartella();
+		assert_eq!(git(&d, &["init", "-q"]), Some(0));
+		std::fs::create_dir(d.join(".gitignore")).unwrap(); // un `.gitignore` che non si può scrivere
+		let rx = attesa_di_prova("r-git", "chat-git", &d, "K");
+		let r = rispondi("r-git", Some("sk_test_finta_398".into()), false).await.unwrap();
+		assert!(r.non_ignorato && !r.ignorato_ora);
+		assert_eq!(rx.await.unwrap(), Esito::Salvata);
+		assert_eq!(std::fs::read_to_string(d.join(".env")).unwrap(), "K=sk_test_finta_398\n");
+		std::fs::remove_dir_all(d).unwrap();
+	}
+
+	#[test]
+	fn lo_strumento_c_e_solo_per_le_cli_che_aspettano() {
+		for c in ["claude", "codex", "opencode"] {
+			assert!(cli_che_aspettano(c), "{c}");
+		}
+		for c in ["antigravity", "qwen", "qoder", "gemini", ""] {
+			assert!(!cli_che_aspettano(c), "{c}");
+		}
+	}
+
+	#[test]
+	fn i_numeri_casuali_sono_lunghi_e_diversi() {
+		let (a, b) = (casuale(), casuale());
+		assert_eq!(a.len(), 32);
+		assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+		assert_ne!(a, b);
 	}
 }

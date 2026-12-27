@@ -124,8 +124,8 @@ mod tests {
 		// legge intere
 		use crate::istruzioni::{del_server_mcp, per_il_modello, Contesto};
 		let testi = [
-			per_il_modello(&Contesto { cartella: Some("/home/a/sito"), anteprima: true }),
-			per_il_modello(&Contesto { cartella: None, anteprima: false }),
+			per_il_modello(&Contesto { cartella: Some("/home/a/sito"), anteprima: true, chiavi: true }),
+			per_il_modello(&Contesto { cartella: None, anteprima: false, chiavi: false }),
 			del_server_mcp(),
 		];
 		for testo in testi {

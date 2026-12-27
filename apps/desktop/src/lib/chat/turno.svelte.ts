@@ -49,6 +49,8 @@ import {
 	chiaveRiaperta,
 	chiaviAperte,
 	eLaRichiestaDiUnaChiave,
+	haLaChiaveProvvisoria,
+	RICHIESTA_CHIUSA,
 	statoDellaChiusura,
 	statoDopoIlSalvataggio,
 	type ChiusuraChiave,
@@ -1585,7 +1587,8 @@ export class Turno {
 	 * non sapeva più di avere un turno aperto.
 	 */
 	#lasciaLaChat(): void {
-		this.#chiudiLeChiaviAperte('ferma');
+		// la richiesta del lato Rust si chiude subito (la CLI se ne va): non resta aperta 25 minuti
+		this.#chiudiLeChiaviAperte('ferma', true);
 		this.#lasciata = true;
 		this.#interrupting = true;
 		clearTimeout(this.#interruptFallback);
@@ -2140,7 +2143,12 @@ export class Turno {
 	#chiaveArrivata(r: RichiestaChiave): boolean {
 		if (this.#smontata) return false;
 		const sua = !!this.#lastSessionId && r.sessione === this.#lastSessionId;
-		if (!sua && !this.streaming && !this.#avvioInCorso) return false;
+		// un'altra sessione solo per la chiave di processo provvisoria di Codex, opencode e Antigravity (la chat conosce l'id vero), e solo mentre questa chat lavora
+		const provvisoria =
+			!sua &&
+			(this.streaming || this.#avvioInCorso) &&
+			haLaChiaveProvvisoria(cliDellaScelta(this.selezione));
+		if (!sua && !provvisoria) return false;
 		const risposta = this.#ensureAssistant();
 		if (risposta.blocks.some((b) => b.kind === 'chiave' && b.richiesta === r.id)) return true;
 		const prima = risposta.blocks.find((b) => b.kind === 'chiave' && b.stato === 'aperta');
@@ -2167,7 +2175,7 @@ export class Turno {
 		const p = { nome, nome_chiave: b.nome };
 		switch (stato) {
 			case 'salvata':
-				return b.tracciato
+				return b.tracciato || b.nonIgnorato
 					? m.chiave_annuncio_salvata_tracciato(p)
 					: b.ignorato
 						? m.chiave_annuncio_salvata_gitignore(p)
@@ -2184,11 +2192,12 @@ export class Turno {
 	}
 
 	/** Chiude una richiesta: lo stato dice com'è finita, e il blocco non porta mai il valore. */
-	#chiudiChiave(b: ChiaveUiBlock, stato: StatoChiave, ignorato = false): void {
+	#chiudiChiave(b: ChiaveUiBlock, stato: StatoChiave, ignorato = false, nonIgnorato = false): void {
 		if (b.stato !== 'aperta') return;
 		b.stato = stato;
 		delete b.richiesta;
 		if (ignorato && stato === 'salvata') b.ignorato = true;
+		if (nonIgnorato && (stato === 'salvata' || stato === 'sostituita')) b.nonIgnorato = true;
 		this.annuncia(this.#fraseDellaChiusura(b, stato));
 		this.#persisti();
 		// la prossima richiesta, se l'AI ne aveva chieste due, ha la sua carta adesso
@@ -2226,7 +2235,15 @@ export class Turno {
 		this.#chiaviInRisposta.add(b.id);
 		try {
 			const r = await rispondiAlleChiavi(b.richiesta, { valore });
-			this.#chiudiChiave(b, statoDopoIlSalvataggio(b), r.ignorato_ora);
+			this.#chiudiChiave(b, statoDopoIlSalvataggio(b), r.ignorato_ora, r.non_ignorato);
+		} catch (e) {
+			// la richiesta non c'è più (scaduta, la CLI se n'è andata) o il turno è finito: non c'è nessuno che aspetti, e la carta non resta lì con un errore che non si può
+			// riparare. Resta aperta solo per un errore di scrittura vero su una richiesta ancora aperta
+			if (!this.streaming || String(e).includes(RICHIESTA_CHIUSA)) {
+				this.#chiudiChiave(b, 'ferma');
+				return;
+			}
+			throw e;
 		} finally {
 			this.#chiaviInRisposta.delete(b.id);
 		}
@@ -2246,7 +2263,8 @@ export class Turno {
 	};
 
 	#finishTurn(): void {
-		this.#chiudiLeChiaviAperte('ferma');
+		// il turno è finito: la richiesta rimasta aperta (la CLI se n'è andata) si chiude anche dal lato Rust
+		this.#chiudiLeChiaviAperte('ferma', true);
 		this.#chiusoIl = performance.now();
 		clearTimeout(this.#interruptFallback);
 		for (const b of this.#streamBlocks.values()) this.#finalize(b);

@@ -271,6 +271,8 @@ async fn agentic_loop(l: AgenticLoop) {
 	let istruzioni = crate::istruzioni::per_il_modello(&crate::istruzioni::Contesto {
 		cartella: l.cwd.as_deref(),
 		anteprima: l.cwd.is_some(),
+		// nel canale API lo strumento delle chiavi non c'è (non passa dal server MCP per-chat): il testo non lo nomina
+		chiavi: false,
 	});
 
 	// #61: comunica UNA volta la finestra di contesto del modello — l'indicatore la usa come

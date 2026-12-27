@@ -682,9 +682,11 @@ pub async fn agent_start(
 	// La config inline di opencode: ci viaggiano gli strumenti e le istruzioni, in UNA variabile.
 	let mut opencode_cfg = serde_json::Map::new();
 	// Una chat con la sua cartella ha un indirizzo suo: lì c'è anche lo strumento delle chiavi (#398), che sa dove sta il `.env`.
+	// Solo per le CLI che aspettano la persona quanto serve (provato con 400 s: Claude Code, Codex, opencode); per le altre l'indirizzo è quello di sempre, senza lo strumento.
+	let con_chiavi = cwd.is_some() && crate::chiavi::cli_che_aspettano(&cli);
 	let mcp_url = crate::mcp_server::url().map(|base| match cwd.as_deref() {
-		Some(dir) => crate::chiavi::url_della_chat(&base, &session_id, dir),
-		None => base,
+		Some(dir) if con_chiavi => crate::chiavi::url_della_chat(&base, &session_id, dir),
+		_ => base,
 	});
 	let mut extra: Vec<String> = Vec::new();
 	// Che cosa va nella cartella-plugin di Antigravity (#261 le regole, #262 il server): si scrive UNA volta, dopo.
@@ -725,6 +727,7 @@ pub async fn agent_start(
 	let mut istruzioni = crate::istruzioni::per_il_modello(&crate::istruzioni::Contesto {
 		cartella: cwd.as_deref(),
 		anteprima: strumenti,
+		chiavi: strumenti && con_chiavi,
 	});
 	if let Some(in_piu) = system_prompt.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
 		istruzioni.push_str("\n\n");

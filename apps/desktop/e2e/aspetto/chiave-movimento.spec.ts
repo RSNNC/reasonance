@@ -199,6 +199,18 @@ for (const m of MISURE) {
 				(c) => c.passo === null && c.carta === null && c.fondo > 0 && c.cima > 0
 			).length;
 			salva(`arrivo-${m.nome}`, { campioni: arrivo.length, vuoti });
+			// B1 del giudizio dell'app: la carta entra da trasparente (non compare intera in un fotogramma), sfuma e sale in un verso solo, e il passo che se ne va non resta
+			// leggibile sopra la carta quando lei è già piena
+			const conCarta = arrivo.filter((c) => c.carta !== null);
+			expect(conCarta[0]?.carta, 'la carta compare intera al primo fotogramma').toBeLessThan(0.5);
+			expect(
+				conCarta.every((c, i) => i === 0 || c.carta! >= conCarta[i - 1]!.carta! - 0.02),
+				'l’opacità della carta non scende mentre entra'
+			).toBe(true);
+			expect(
+				conCarta.filter((c) => c.carta! > 0.8 && (c.passo ?? 0) > 0.3).length,
+				'il passo resta leggibile sopra la carta già piena'
+			).toBe(0);
 			// la carta intera, o almeno il suo campo, è in vista e il fuoco è lì (I1)
 			await expect(carta(page).locator('input')).toBeFocused();
 			await campiona(page);

@@ -118,6 +118,8 @@ export interface ChiaveUiBlock {
 	stato: StatoChiave;
 	/** Solo `salvata`: Reasonance ha aggiunto `.env` al `.gitignore` con questo salvataggio. */
 	ignorato?: true;
+	/** Solo `salvata` e `sostituita`: il `.gitignore` non si è potuto aggiornare, la chiave è nel `.env` e git potrebbe vederla (la riga lo dice come per «`.env` già in Git»). */
+	nonIgnorato?: true;
 	/** Quando è arrivata la richiesta (ms epoch). */
 	at: number;
 }

@@ -125,7 +125,8 @@ async function controlla(
 				const lista = document.querySelector('#turni')?.getBoundingClientRect();
 				const colonna = getComputedStyle(document.querySelector('#turni')!).overflowY === 'visible';
 				const alto = colonna ? 0 : (lista?.top ?? 0);
-				if (k.top < alto - 1 || k.bottom > innerHeight + 1) coperto = 'fuori dalla lista';
+				if (k.top < alto - 1 || k.bottom > innerHeight + 1)
+					coperto = `fuori dalla lista (campo ${Math.round(k.top)}-${Math.round(k.bottom)}, lista da ${Math.round(alto)}, schermo ${innerHeight})`;
 				for (const r of sopra)
 					if (k.bottom > r.top + 1 && k.top < r.bottom - 1)
 						coperto = 'sotto il campo della chat o la linea';

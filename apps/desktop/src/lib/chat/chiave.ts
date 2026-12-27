@@ -8,10 +8,11 @@
  */
 import type { ChiaveUiBlock, StatoChiave, UiBlock } from './types';
 
+/** L'errore di `chiave_rispondi` per una richiesta che non c'è più (`chiavi::RICHIESTA_CHIUSA`). */
+export const RICHIESTA_CHIUSA = 'request-closed';
+
 /** Il nome dello strumento, com'è nel lato Rust (`chiavi::STRUMENTO`). */
 export const STRUMENTO_CHIAVI = 'ask_secret';
-/** Il server MCP di Reasonance (`mcp_inject.rs`): le CLI nominano lo strumento con questo nome davanti. */
-const SERVER = 'reasonance-browser';
 
 /** Che cosa manda il lato Rust con `chiave-richiesta` (`chiavi.rs`, `Richiesta`): tutto tranne il valore. */
 export interface RichiestaChiave {
@@ -35,34 +36,47 @@ export interface ChiusuraChiave {
 /** Che cosa torna da `chiave_rispondi` (`chiavi.rs`, `RispostaChiave`). Mai il valore. */
 export interface RispostaChiave {
 	ignorato_ora: boolean;
+	/** Il `.gitignore` non si è potuto aggiornare, a `.env` scritto. */
+	non_ignorato: boolean;
 }
 
 const eOggetto = (v: unknown): v is Record<string, unknown> =>
 	typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /**
- * Il passo di un uso di strumento è la richiesta di una chiave? Lo strumento è di Reasonance e lo nominano così, nei flussi veri:
- * Claude `mcp__reasonance-browser__ask_secret`, opencode `reasonance-browser_ask_secret`, Codex `mcp_tool_call` con `server` e `tool` dentro l'input
- * (anche Antigravity, `call_mcp_tool`, con `ToolName`). Un `ask_secret` di un altro server MCP (un gestore di password) non è questo: ha un altro server.
+ * Il server di Reasonance come lo chiamano le CLI (le forme vere, viste nei loro flussi): `reasonance-browser` (Claude Code, opencode, Qwen: il nome nella config),
+ * `reasonance_browser` (Codex: la chiave di `mcp_servers.reasonance_browser`; nel suo flusso `"server":"reasonance_browser"`), `reasonance_reasonance-browser`
+ * (Antigravity: il nome della cartella-plugin davanti, `ServerName` di `call_mcp_tool`).
+ */
+const SERVER = /^(?:reasonance_)?reasonance[-_]browser$/;
+/** Il nome intero dello strumento: `mcp__reasonance-browser__ask_secret` (Claude), `mcp__reasonance_browser__ask_secret` (come lo vede il modello di Codex), `reasonance-browser_ask_secret` (opencode). */
+const NOME_INTERO = /^(?:mcp__)?(?:reasonance_)?reasonance[-_]browser(?:__|_|\.)ask_secret$/;
+
+/**
+ * Il passo di un uso di strumento è la richiesta di una chiave? Lo strumento è di Reasonance e le CLI lo nominano così: o col nome intero (`mcp__…__ask_secret`,
+ * `reasonance-browser_ask_secret`), o dentro un passo che chiama uno strumento MCP: Codex `mcp_tool_call` con `server` e `tool` nell'input, Antigravity `call_mcp_tool` con
+ * `ServerName` e `ToolName`. Un `ask_secret` di un altro server MCP (un gestore di password) non è questo: ha un altro server.
  */
 export function eLaRichiestaDiUnaChiave(toolName: string, input?: unknown): boolean {
+	if (NOME_INTERO.test(toolName)) return true;
+	if (toolName !== 'mcp_tool_call' && toolName !== 'call_mcp_tool') return false;
 	const dentro = eOggetto(input) ? input : {};
-	if (toolName === 'mcp_tool_call' || toolName === 'call_mcp_tool') {
-		const nome = dentro.tool ?? dentro.ToolName;
-		const server = dentro.server ?? dentro.ServerName;
-		// il server può mancare nei dialetti che lo uniscono al nome (`reasonance-browser__ask_secret`)
-		return (
-			(nome === STRUMENTO_CHIAVI && (server === undefined || server === SERVER)) ||
-			(typeof nome === 'string' && nome !== toolName && eLaRichiestaDiUnaChiave(nome))
-		);
-	}
-	return (
-		toolName === `mcp__${SERVER}__${STRUMENTO_CHIAVI}` ||
-		toolName === `${SERVER}_${STRUMENTO_CHIAVI}` ||
-		toolName === `${SERVER}__${STRUMENTO_CHIAVI}` ||
-		toolName === `${SERVER}.${STRUMENTO_CHIAVI}`
-	);
+	const nome = dentro.tool ?? dentro.ToolName;
+	const server = dentro.server ?? dentro.ServerName;
+	if (typeof nome !== 'string') return false;
+	if (nome === STRUMENTO_CHIAVI)
+		return server === undefined || (typeof server === 'string' && SERVER.test(server));
+	// il dialetto che unisce il server al nome
+	return NOME_INTERO.test(nome);
 }
+
+/**
+ * Le CLI che assegnano da sole l'id della sessione (`CapturedIdCliAdapter`): il lato Rust manda la richiesta con la **chiave di processo provvisoria** che la chat non
+ * conosce (conosce l'id vero, che arriva dopo). Solo per loro una richiesta con un'altra sessione può essere della chat che sta lavorando.
+ */
+const CLI_CON_CHIAVE_PROVVISORIA = new Set(['codex', 'opencode', 'antigravity']);
+export const haLaChiaveProvvisoria = (cli: string | null | undefined): boolean =>
+	!!cli && CLI_CON_CHIAVE_PROVVISORIA.has(cli);
 
 /** Il blocco di una richiesta appena arrivata: aperta, senza valore. */
 export function bloccoDellaRichiesta(r: RichiestaChiave, id: string, at: number): ChiaveUiBlock {
